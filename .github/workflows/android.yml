@@ -44,10 +44,13 @@ jobs:
         run: |
           v=$(grep -m1 '^version:' pubspec.yaml | sed 's/^version:[[:space:]]*//')
           base=${v%%+*}; anchor=${v##*+}
-          patch=${base##*.}
-          p=$((patch + ${{ github.run_number }} - anchor)); [ "$p" -lt "$patch" ] && p=$patch
-          echo "name=${base%.*}.$p" >> "$GITHUB_OUTPUT"
-          echo "Versiya: ${base%.*}.$p (yig'ish ${{ github.run_number }})"
+          # har bir raqam 0-9: 8.8.9 dan keyin 8.9.0, 8.9.9 dan keyin 9.0.0
+          IFS=. read -r ma mi pa <<< "$base"
+          b=$((ma * 100 + mi * 10 + pa))
+          n=$((b + ${{ github.run_number }} - anchor)); [ "$n" -lt "$b" ] && n=$b
+          name="$((n / 100)).$((n / 10 % 10)).$((n % 10))"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "Versiya: $name (yig'ish ${{ github.run_number }})"
       - name: Imzo kaliti
         working-directory: app/android
         env:
@@ -117,10 +120,13 @@ jobs:
         run: |
           v=$(grep -m1 '^version:' pubspec.yaml | sed 's/^version:[[:space:]]*//')
           base=${v%%+*}; anchor=${v##*+}
-          patch=${base##*.}
-          p=$((patch + ${{ github.run_number }} - anchor)); [ "$p" -lt "$patch" ] && p=$patch
-          echo "name=${base%.*}.$p" >> "$GITHUB_OUTPUT"
-          echo "Versiya: ${base%.*}.$p (yig'ish ${{ github.run_number }})"
+          # har bir raqam 0-9: 8.8.9 dan keyin 8.9.0, 8.9.9 dan keyin 9.0.0
+          IFS=. read -r ma mi pa <<< "$base"
+          b=$((ma * 100 + mi * 10 + pa))
+          n=$((b + ${{ github.run_number }} - anchor)); [ "$n" -lt "$b" ] && n=$b
+          name="$((n / 100)).$((n / 10 % 10)).$((n % 10))"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "Versiya: $name (yig'ish ${{ github.run_number }})"
       - name: Web versiyani yig'ish
         working-directory: app
         run: |
