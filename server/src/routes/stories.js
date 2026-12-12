@@ -32,6 +32,11 @@ function serializeStory(viewer, s) {
     createdAt: s.created_at,
     expiresAt: s.expires_at,
   };
+  // boshqa odamning reel/postini ulashgan story: "To'liq reelni ko'rish" uchun
+  if (s.post_id) {
+    const p = q.get('SELECT id, type, user_id FROM posts WHERE id=?', s.post_id);
+    if (p && canSeeUser(viewer, p.user_id)) out.post = { id: p.id, type: p.type, user: miniById(p.user_id) };
+  }
   if (s.user_id === viewer) {
     out.viewCount = q.get('SELECT COUNT(*) AS c FROM story_views WHERE story_id=? AND user_id<>?', s.id, viewer).c;
   }
@@ -80,14 +85,26 @@ r.get('/user/:id', (req, res) => {
 });
 
 r.post('/', (req, res) => {
-  const url = str(req.body.url, 300);
+  let url = str(req.body.url, 300);
+  let kind = req.body.kind === 'video' ? 'video' : 'image';
+  let thumb = typeof req.body.thumb === 'string' && req.body.thumb.startsWith('/media/') ? req.body.thumb.slice(0, 300) : '';
+  let postId = null;
+  // post/reel'ni story'ga ulashish: media postning o'zidan olinadi
+  if (req.body.postId) {
+    const p = q.get('SELECT id, user_id FROM posts WHERE id=?', int(req.body.postId));
+    if (!p || !canSeeUser(req.uid, p.user_id)) fail(404, 'post_not_found');
+    const m = q.get('SELECT url, kind, thumb FROM post_media WHERE post_id=? ORDER BY idx LIMIT 1', p.id);
+    if (!m) fail(400, 'bad_media');
+    url = m.url;
+    kind = m.kind === 'video' ? 'video' : 'image';
+    thumb = m.thumb || '';
+    postId = p.id;
+  }
   if (!url.startsWith('/media/')) fail(400, 'bad_media');
   const t = now();
   const info = q.run(
-    'INSERT INTO stories(user_id,url,kind,caption,close_friends,created_at,expires_at,thumb) VALUES(?,?,?,?,?,?,?,?)',
-    req.uid, url, req.body.kind === 'video' ? 'video' : 'image', str(req.body.caption, 300),
-    req.body.closeFriends ? 1 : 0, t, t + DAY,
-    typeof req.body.thumb === 'string' && req.body.thumb.startsWith('/media/') ? req.body.thumb.slice(0, 300) : '',
+    'INSERT INTO stories(user_id,url,kind,caption,close_friends,created_at,expires_at,thumb,post_id) VALUES(?,?,?,?,?,?,?,?,?)',
+    req.uid, url, kind, str(req.body.caption, 300), req.body.closeFriends ? 1 : 0, t, t + DAY, thumb, postId,
   );
   const s = q.get('SELECT * FROM stories WHERE id=?', info.lastInsertRowid);
   res.json({ story: serializeStory(req.uid, s) });

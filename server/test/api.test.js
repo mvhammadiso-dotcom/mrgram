@@ -247,6 +247,19 @@ test('kontaktlardan topish va video muqova (thumb)', async () => {
   assert.equal(r.post.media[0].thumb, img.url);
   r = await api('POST', '/api/stories', a.token, { url: vid.url, kind: 'video', thumb: img.url });
   assert.equal(r.story.thumb, img.url);
+  // boshqa odamning reelini story'ga ulashish: media reeldan olinadi, story reelga bog'lanadi
+  const reelId = (await api('GET', `/api/users/${a.user.username}/posts?type=reel`, b.token)).posts?.[0]?.id
+    ?? (await api('GET', '/api/posts/reels?seed=2', b.token)).posts.find((p) => p.user.id === a.user.id).id;
+  r = await api('POST', '/api/stories', b.token, { postId: reelId });
+  assert.equal(r.status, 200, JSON.stringify(r));
+  assert.equal(r.story.url, vid.url);
+  assert.equal(r.story.kind, 'video');
+  assert.equal(r.story.thumb, img.url);
+  assert.equal(r.story.post.id, reelId);
+  assert.equal(r.story.post.type, 'reel');
+  assert.equal(r.story.post.user.username, a.user.username);
+  r = await api('POST', '/api/stories', b.token, { postId: 999999 });
+  assert.equal(r.status, 404);
 });
 
 test('email kod bilan tasdiqlash, parolni tiklash va 6 belgili nom', async () => {

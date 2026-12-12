@@ -36,9 +36,17 @@ const Map<String, List<String>> _t = {
   'perm_microphone': ['Mikrofon', 'Микрофон', 'Microphone'],
   'perm_microphone_hint': ['Ovozli video va ovozli xabarlar uchun', 'Для видео со звуком и голосовых сообщений', 'For videos with sound and voice messages'],
   'perm_photos': ['Galereya', 'Галерея', 'Photos'],
-  'perm_photos_hint': ["Rasm va videolaringizni ilova ichida ko'rsatish uchun", 'Чтобы показывать ваши фото и видео в приложении', 'To show your photos and videos in the app'],
+  'perm_photos_hint': [
+    "Rasm va videolaringizni ilova ichida ko'rsatish uchun",
+    'Чтобы показывать ваши фото и видео в приложении',
+    'To show your photos and videos in the app',
+  ],
   'perm_notifications': ['Bildirishnomalar', 'Уведомления', 'Notifications'],
-  'perm_notifications_hint': ['Yangi xabar, like va izohlar haqida xabar berish uchun', 'Чтобы сообщать о новых сообщениях, лайках и комментариях', 'To tell you about new messages, likes and comments'],
+  'perm_notifications_hint': [
+    'Yangi xabar, like va izohlar haqida xabar berish uchun',
+    'Чтобы сообщать о новых сообщениях, лайках и комментариях',
+    'To tell you about new messages, likes and comments',
+  ],
   'perm_contacts': ['Kontaktlar', 'Контакты', 'Contacts'],
   'perm_contacts_hint': ["Tanishlaringizni mrgram'da topish uchun", 'Чтобы найти знакомых в mrgram', 'To find people you know on mrgram'],
   'granted': ['Ruxsat berilgan', 'Разрешено', 'Allowed'],
@@ -161,6 +169,8 @@ const Map<String, List<String>> _t = {
   'n_tagged': ['sizni postda belgiladi', 'отметил(а) вас на фото', 'tagged you in a post'],
   'n_comment_like': ['izohingizni yoqtirdi:', 'нравится ваш комментарий:', 'liked your comment:'],
   'n_story_like': ["story'ingizni yoqtirdi", 'нравится ваша история', 'liked your story'],
+  'watch_full_reel': ["To'liq reelni ko'rish", 'Смотреть весь reels', 'Watch full reel'],
+  'view_full_post': ["Postni ko'rish", 'Смотреть публикацию', 'View post'],
   'n_follow_request': ["sizga obuna bo'lishni so'radi", 'хочет подписаться на вас', 'requested to follow you'],
   'no_notifications': ["Hozircha bildirishnomalar yo'q", 'Пока нет уведомлений', 'No notifications yet'],
   'today': ['Bugun', 'Сегодня', 'Today'],
@@ -213,7 +223,11 @@ const Map<String, List<String>> _t = {
   'logout': ['Chiqish', 'Выйти', 'Log out'],
   'logout_q': ['Akkauntdan chiqasizmi?', 'Выйти из аккаунта?', 'Log out of your account?'],
   'delete_account': ["Akkauntni o'chirish", 'Удалить аккаунт', 'Delete account'],
-  'delete_account_q': ["Akkaunt va barcha ma'lumotlar butunlay o'chiriladi. Parolni kiriting:", 'Аккаунт и все данные будут удалены навсегда. Введите пароль:', 'Your account and all data will be permanently deleted. Enter your password:'],
+  'delete_account_q': [
+    "Akkaunt va barcha ma'lumotlar butunlay o'chiriladi. Parolni kiriting:",
+    'Аккаунт и все данные будут удалены навсегда. Введите пароль:',
+    'Your account and all data will be permanently deleted. Enter your password:',
+  ],
   'about': ['Ilova haqida', 'О приложении', 'About'],
   'suggested': ['Siz uchun tavsiyalar', 'Рекомендации для вас', 'Suggested for you'],
   'see_all': ['Hammasi', 'Все', 'See all'],
@@ -230,7 +244,11 @@ const Map<String, List<String>> _t = {
   'tagged': ['Belgilangan', 'Отметки', 'Tagged'],
   'error': ['Xatolik yuz berdi', 'Произошла ошибка', 'Something went wrong'],
   'e_banned': ['Akkauntingiz bloklangan', 'Ваш аккаунт заблокирован', 'Your account has been banned'],
-  'e_too_many_attempts': ["Juda ko'p urinish. 15 daqiqadan keyin qayta urining", 'Слишком много попыток. Повторите через 15 минут', 'Too many attempts. Try again in 15 minutes'],
+  'e_too_many_attempts': [
+    "Juda ko'p urinish. 15 daqiqadan keyin qayta urining",
+    'Слишком много попыток. Повторите через 15 минут',
+    'Too many attempts. Try again in 15 minutes',
+  ],
   // ---- admin ----
   'admin': ['Admin', 'Админ', 'Admin'],
   'dashboard': ['Statistika', 'Статистика', 'Dashboard'],
@@ -258,7 +276,11 @@ const Map<String, List<String>> _t = {
   'password_keep': ["Bo'sh qoldirsangiz, parol o'zgarmaydi", 'Оставьте пустым, чтобы не менять', 'Leave empty to keep the current password'],
   'logout_sessions': ['Barcha qurilmalardan chiqarish', 'Выйти на всех устройствах', 'Log out everywhere'],
   'sessions_closed': ['Sessiyalar yopildi', 'Сеансы завершены', 'Sessions closed'],
-  'delete_user_q': ["Foydalanuvchi va uning barcha ma'lumotlari o'chiriladi. Davom etasizmi?", 'Пользователь и все его данные будут удалены. Продолжить?', 'The user and all their data will be deleted. Continue?'],
+  'delete_user_q': [
+    "Foydalanuvchi va uning barcha ma'lumotlari o'chiriladi. Davom etasizmi?",
+    'Пользователь и все его данные будут удалены. Продолжить?',
+    'The user and all their data will be deleted. Continue?',
+  ],
   'delete_chat_q': ["Chat butunlay o'chirilsinmi?", 'Удалить чат полностью?', 'Delete this chat entirely?'],
   'saved_ok': ['Saqlandi', 'Сохранено', 'Saved'],
   'expired': ["Muddati o'tgan", 'Истекла', 'Expired'],
@@ -269,16 +291,32 @@ const Map<String, List<String>> _t = {
   'target': ['Kimga', 'На кого', 'Target'],
   'joined': ["Qo'shilgan", 'Регистрация', 'Joined'],
   'sessions': ['Sessiyalar', 'Сеансы', 'Sessions'],
-  'admin_privacy_note': ["Diqqat: chatlarni ko'rish jurnalga yoziladi. Foydalanuvchilarni maxfiylik siyosatida bu haqda ogohlantiring.", 'Внимание: просмотр чатов записывается в журнал. Сообщите об этом пользователям в политике конфиденциальности.', 'Note: viewing chats is recorded in the audit log. Tell your users about this in your privacy policy.'],
-  'e_network': ["Server bilan aloqa yo'q. Internetni yoki server manzilini tekshiring", 'Нет связи с сервером. Проверьте интернет или адрес сервера', 'Cannot reach the server. Check your connection or server address'],
+  'admin_privacy_note': [
+    "Diqqat: chatlarni ko'rish jurnalga yoziladi. Foydalanuvchilarni maxfiylik siyosatida bu haqda ogohlantiring.",
+    'Внимание: просмотр чатов записывается в журнал. Сообщите об этом пользователям в политике конфиденциальности.',
+    'Note: viewing chats is recorded in the audit log. Tell your users about this in your privacy policy.',
+  ],
+  'e_network': [
+    "Server bilan aloqa yo'q. Internetni yoki server manzilini tekshiring",
+    'Нет связи с сервером. Проверьте интернет или адрес сервера',
+    'Cannot reach the server. Check your connection or server address',
+  ],
   'e_bad_credentials': ["Login yoki parol noto'g'ri", 'Неверный логин или пароль', 'Incorrect username or password'],
   'e_username_taken': ['Bu foydalanuvchi nomi band', 'Это имя пользователя занято', 'This username is taken'],
   'e_email_taken': ['Bu email band', 'Этот email уже используется', 'This email is already in use'],
-  'e_bad_username': ["Foydalanuvchi nomi kamida 6 belgi: lotin harflari, raqam, nuqta va _", 'Имя пользователя: минимум 6 символов — латиница, цифры, точка и _', 'Username: at least 6 characters — letters, numbers, period and _'],
+  'e_bad_username': [
+    "Foydalanuvchi nomi kamida 6 belgi: lotin harflari, raqam, nuqta va _",
+    'Имя пользователя: минимум 6 символов — латиница, цифры, точка и _',
+    'Username: at least 6 characters — letters, numbers, period and _',
+  ],
   'e_bad_code': ["Kod noto'g'ri", 'Неверный код', 'Incorrect code'],
   'e_code_expired': ["Kod eskirgan. Yangi kod so'rang", 'Код устарел. Запросите новый', 'The code has expired. Request a new one'],
   'e_code_wait': ["Yangi kodni bir daqiqadan keyin so'rash mumkin", 'Новый код можно запросить через минуту', 'You can request a new code in a minute'],
-  'e_mail_failed': ["Email yuborilmadi. Manzilni tekshirib qayta urining", 'Не удалось отправить письмо. Проверьте адрес', "Couldn't send the email. Check the address and try again"],
+  'e_mail_failed': [
+    "Email yuborilmadi. Manzilni tekshirib qayta urining",
+    'Не удалось отправить письмо. Проверьте адрес',
+    "Couldn't send the email. Check the address and try again",
+  ],
   'e_mail_unavailable': ["Email xizmati hali sozlanmagan", 'Почтовый сервис пока не настроен', 'Email service is not set up yet'],
   'verify_email': ['Emailni tasdiqlang', 'Подтвердите email', 'Confirm your email'],
   'code_sent_to': ['{email} manziliga 6 xonali kod yubordik', 'Мы отправили 6-значный код на {email}', 'We sent a 6-digit code to {email}'],
@@ -287,7 +325,11 @@ const Map<String, List<String>> _t = {
   'code_resent': ['Yangi kod yuborildi', 'Новый код отправлен', 'New code sent'],
   'forgot_password': ['Parolni unutdingizmi?', 'Забыли пароль?', 'Forgot password?'],
   'reset_password': ['Parolni tiklash', 'Сброс пароля', 'Reset password'],
-  'reset_hint': ["Akkauntingizdagi emailni kiriting — unga kod yuboramiz", 'Введите email аккаунта — мы отправим на него код', "Enter your account's email and we'll send you a code"],
+  'reset_hint': [
+    "Akkauntingizdagi emailni kiriting — unga kod yuboramiz",
+    'Введите email аккаунта — мы отправим на него код',
+    "Enter your account's email and we'll send you a code",
+  ],
   'send_code': ['Kod yuborish', 'Отправить код', 'Send code'],
   'interested': ['Qiziq', 'Интересно', 'Interested'],
   'not_interested': ['Qiziq emas', 'Не интересно', 'Not interested'],
@@ -298,7 +340,11 @@ const Map<String, List<String>> _t = {
   'saved_to_gallery': ["Galereyaga saqlandi", "Сохранено в галерею", "Saved to gallery"],
   'download': ["Yuklab olish", "Скачать", "Download"],
   'update_available': ['Yangi versiya mavjud', 'Доступна новая версия', 'New version available'],
-  'update_body': ["mrgram {v}-versiya chiqdi. Yangilash uchun bosing", 'Вышла версия mrgram {v}. Нажмите, чтобы обновить', 'mrgram build {v} is out. Tap to update'],
+  'update_body': [
+    "mrgram {v}-versiya chiqdi. Yangilash uchun bosing",
+    'Вышла версия mrgram {v}. Нажмите, чтобы обновить',
+    'mrgram build {v} is out. Tap to update',
+  ],
   'update_app': ['Ilovani yangilash', 'Обновить приложение', 'Update app'],
   'check_updates': ['Yangilanishni tekshirish', 'Проверить обновления', 'Check for updates'],
   'up_to_date': ["Sizda eng so'nggi versiya", 'У вас последняя версия', "You're on the latest version"],
@@ -306,7 +352,11 @@ const Map<String, List<String>> _t = {
   'new_version': ['Yangi versiya: {v}', 'Новая версия: {v}', 'New version: {v}'],
   'download_install': ["Yuklab olish va o'rnatish", 'Скачать и установить', 'Download and install'],
   'downloading': ['Yuklanmoqda… {p}%', 'Загрузка… {p}%', 'Downloading… {p}%'],
-  'auto_check_hint': ["Ilova har soatda yangi versiyani tekshiradi va chiqsa bildirishnoma yuboradi", 'Приложение проверяет обновления каждый час и присылает уведомление', 'The app checks for a new version every hour and notifies you'],
+  'auto_check_hint': [
+    "Ilova har soatda yangi versiyani tekshiradi va chiqsa bildirishnoma yuboradi",
+    'Приложение проверяет обновления каждый час и присылает уведомление',
+    'The app checks for a new version every hour and notifies you',
+  ],
   'last_checked': ['Oxirgi tekshiruv: {t}', 'Последняя проверка: {t}', 'Last checked: {t}'],
   'add_account': ["Akkaunt qo'shish", 'Добавить аккаунт', 'Add account'],
   'switch_failed': ['Bu akkauntga qayta kiring', 'Войдите в этот аккаунт снова', 'Please log in to this account again'],
@@ -342,13 +392,21 @@ const Map<String, List<String>> _t = {
   'new_collection': ["Yangi to'plam", 'Новая подборка', 'New collection'],
   'pinned': ['Qadalgan', 'Закреплено', 'Pinned'],
   'photo': ['Rasm', 'Фото', 'Photo'],
-  'mrgram_about': ["mrgram — mustaqil ijtimoiy tarmoq. Barcha ma'lumotlar o'z serverimizda saqlanadi.", 'mrgram — независимая социальная сеть. Все данные хранятся на нашем сервере.', 'mrgram is an independent social network. All data is stored on our own server.'],
+  'mrgram_about': [
+    "mrgram — mustaqil ijtimoiy tarmoq. Barcha ma'lumotlar o'z serverimizda saqlanadi.",
+    'mrgram — независимая социальная сеть. Все данные хранятся на нашем сервере.',
+    'mrgram is an independent social network. All data is stored on our own server.',
+  ],
 };
 
 String tr(String lang, String key, [Map<String, String>? args]) {
   final row = _t[key];
   if (row == null) return key;
-  final i = switch (lang) { 'ru' => 1, 'en' => 2, _ => 0 };
+  final i = switch (lang) {
+    'ru' => 1,
+    'en' => 2,
+    _ => 0,
+  };
   var s = row[i];
   args?.forEach((k, v) => s = s.replaceAll('{$k}', v));
   return s;

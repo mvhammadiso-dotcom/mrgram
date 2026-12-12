@@ -254,6 +254,8 @@ addColumn('users', 'banned', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('users', 'phone', "TEXT NOT NULL DEFAULT ''");
 addColumn('post_media', 'thumb', "TEXT NOT NULL DEFAULT ''");
 addColumn('stories', 'thumb', "TEXT NOT NULL DEFAULT ''");
+// story'ga ulashilgan post/reel (bosilsa — o'sha reel ochiladi)
+addColumn('stories', 'post_id', 'INTEGER');
 
 /** Bitta tranzaksiya ichida bajarish */
 function tx(fn) {

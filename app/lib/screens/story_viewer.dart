@@ -8,6 +8,8 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
+import 'post_screen.dart';
+import 'reels_screen.dart';
 
 Future<void> openStories(BuildContext context, List<StoryGroup> groups, int start) {
   return Navigator.of(context, rootNavigator: true).push(
@@ -106,6 +108,11 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
   bool _holding = false;
   bool _typing = false;
   VideoPlayerController? _video;
+
+  /// Boshqa odamning reels/posti ulashilgan story'da bir marta bosilganda chiqadigan
+  /// "To'liq reelni ko'rish" pufagi (bosilgan joyda). Ko'rinib turganda story to'xtaydi.
+  Offset? _bubble;
+  bool _opening = false;
   final _reply = TextEditingController();
   final _focus = FocusNode();
 
@@ -144,7 +151,7 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
     super.dispose();
   }
 
-  bool get _shouldRun => widget.active && !widget.paused && !_holding && !_typing;
+  bool get _shouldRun => widget.active && !widget.paused && !_holding && !_typing && _bubble == null && !_opening;
 
   void _sync() {
     if (_shouldRun) {
@@ -162,6 +169,7 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
     if (!mounted || !widget.active) return;
     _progress.stop();
     _progress.value = 0;
+    _bubble = null;
     _video?.dispose();
     _video = null;
     final s = _story;
@@ -176,7 +184,10 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
       try {
         await c.initialize();
         if (!mounted || _video != c) return;
-        _progress.duration = c.value.duration > Duration.zero ? c.value.duration : const Duration(seconds: 15);
+        var d = c.value.duration > Duration.zero ? c.value.duration : const Duration(seconds: 15);
+        // ulashilgan reels uzun bo'lishi mumkin — story'da faqat boshi, qolgani "To'liq reelni ko'rish"da
+        if (s.post != null && d > const Duration(seconds: 15)) d = const Duration(seconds: 15);
+        _progress.duration = d;
         setState(() {});
       } catch (_) {
         _progress.duration = const Duration(seconds: 5);
@@ -206,6 +217,58 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
       _start();
     }
   }
+
+  void _onTap(TapUpDetails d, double width) {
+    if (_bubble != null) {
+      setState(() => _bubble = null);
+      _sync();
+      return;
+    }
+    final x = d.globalPosition.dx;
+    if (_story.post != null && x > width * 0.28 && x < width * 0.72) {
+      HapticFeedback.selectionClick();
+      setState(() => _bubble = d.localPosition);
+      _sync();
+      return;
+    }
+    x < width * 0.3 ? _prev() : _next();
+  }
+
+  /// Ulashilgan reels/postni ochish: reels bo'lsa — vertikal video oynasi, aks holda post ko'rinishi.
+  /// Qaytilganda story davom etadi.
+  Future<void> _openShared() async {
+    final sp = _story.post;
+    if (sp == null || _opening) return;
+    setState(() {
+      _bubble = null;
+      _opening = true;
+    });
+    _sync();
+    try {
+      final r = await Api.instance.get('/posts/${sp.id}');
+      if (!mounted) return;
+      final p = Post.fromJson(r['post'] as Json);
+      await Navigator.of(context, rootNavigator: true).push(
+        ZoomRoute(
+          page: p.firstIsVideo ? ReelsScreen(list: [p], initial: p) : PostListScreen(posts: [p], initial: p),
+        ),
+      );
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    } finally {
+      if (mounted) {
+        setState(() => _opening = false);
+        _sync();
+      }
+    }
+  }
+
+  Widget _sharedLabel(StoryPost sp) => Text(
+    context.t(sp.isReel ? 'watch_full_reel' : 'view_full_post'),
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600, shadows: [Shadow(blurRadius: 8)]),
+  );
 
   Future<void> _sendReply(String text, {bool reaction = false}) async {
     if (text.trim().isEmpty) return;
@@ -311,7 +374,7 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
       children: [
         // ---- kontent ----
         GestureDetector(
-          onTapUp: (d) => d.globalPosition.dx < width * 0.3 ? _prev() : _next(),
+          onTapUp: (d) => _onTap(d, width),
           onLongPressStart: (_) {
             setState(() => _holding = true);
             _sync();
@@ -404,27 +467,60 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
                         },
                       ),
                       const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          g.title ?? g.user.username,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 8)]),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    g.title ?? g.user.username,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 8)]),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  timeAgo(context, s.createdAt),
+                                  style: const TextStyle(color: Colors.white70, shadows: [Shadow(blurRadius: 8)]),
+                                ),
+                                if (s.closeFriends) ...[
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                    decoration: BoxDecoration(gradient: Brand.closeFriends, borderRadius: BorderRadius.circular(8)),
+                                    child: const Icon(Icons.star_rounded, size: 14, color: Colors.white),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            // ulashilgan reels: ism ostida "▶ To'liq reelni ko'rish"
+                            if (s.post != null)
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _openShared,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 1, bottom: 2),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        s.post!.isReel ? Icons.play_arrow_rounded : Icons.grid_view_rounded,
+                                        size: s.post!.isReel ? 17 : 13,
+                                        color: Colors.white,
+                                        shadows: const [Shadow(blurRadius: 8)],
+                                      ),
+                                      const SizedBox(width: 3),
+                                      Flexible(child: _sharedLabel(s.post!)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        timeAgo(context, s.createdAt),
-                        style: const TextStyle(color: Colors.white70, shadows: [Shadow(blurRadius: 8)]),
-                      ),
-                      if (s.closeFriends) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(gradient: Brand.closeFriends, borderRadius: BorderRadius.circular(8)),
-                          child: const Icon(Icons.star_rounded, size: 14, color: Colors.white),
-                        ),
-                      ],
-                      const Spacer(),
                       if (_mine)
                         IconButton(
                           icon: const Icon(Icons.more_horiz_rounded, color: Colors.white),
@@ -445,7 +541,7 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
           Positioned(
             left: 20,
             right: 20,
-            bottom: 130,
+            bottom: s.post != null ? 150 : 130,
             child: Center(
               child: Glass(
                 radius: 18,
@@ -454,6 +550,85 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
                   s.caption,
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+          ),
+        // ---- ulashilgan reels muallifi (media ustida, chap pastda) ----
+        if (s.post != null)
+          Positioned(
+            left: 14,
+            bottom: 86 + MediaQuery.of(context).padding.bottom,
+            child: AnimatedOpacity(
+              opacity: _holding || _typing ? 0 : 1,
+              duration: const Duration(milliseconds: 150),
+              child: GestureDetector(
+                onTap: _openShared,
+                child: MediaGlass(
+                  radius: 14,
+                  padding: const EdgeInsets.fromLTRB(5, 5, 11, 5),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Avatar(user: s.post!.user, size: 22, ring: 'none'),
+                      const SizedBox(width: 6),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: width * 0.5),
+                        child: Text(
+                          s.post!.user.username,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      if (s.post!.isReel) ...[const SizedBox(width: 6), const Icon(Icons.slow_motion_video_rounded, size: 15)],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        // ---- "To'liq reelni ko'rish >" pufagi (bosilgan joyda) ----
+        if (_bubble != null && s.post != null)
+          Positioned(
+            left: _bubble!.dx,
+            top: _bubble!.dy,
+            child: FractionalTranslation(
+              translation: const Offset(-0.5, -1.1),
+              child: TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0.7, end: 1),
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutBack,
+                builder: (_, v, child) => Transform.scale(scale: v, alignment: Alignment.bottomCenter, child: child),
+                child: GestureDetector(
+                  onTap: _openShared,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 16, offset: Offset(0, 4))],
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 11, 10, 11),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                context.t(s.post!.isReel ? 'watch_full_reel' : 'view_full_post'),
+                                style: const TextStyle(color: Colors.black, fontSize: 15, fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(Icons.chevron_right_rounded, color: Colors.black, size: 22),
+                            ],
+                          ),
+                        ),
+                      ),
+                      CustomPaint(size: const Size(16, 8), painter: _BubbleTail()),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -542,4 +717,20 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
       ],
     );
   }
+}
+
+/// Pufak ostidagi kichik uchburchak
+class _BubbleTail extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width, 0)
+      ..lineTo(size.width / 2, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(_BubbleTail old) => false;
 }

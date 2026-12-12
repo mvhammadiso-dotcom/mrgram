@@ -64,30 +64,30 @@ class User {
   String get displayName => name.isNotEmpty ? name : username;
 
   factory User.fromJson(Json j) => User(
-        id: _i(j['id']),
-        username: _s(j['username']),
-        name: _s(j['name']),
-        avatar: _s(j['avatar']),
-        verified: _b(j['verified']),
-        isPrivate: _b(j['isPrivate']),
-        bio: _s(j['bio']),
-        website: _s(j['website']),
-        postCount: _i(j['postCount']),
-        followerCount: _i(j['followerCount']),
-        followingCount: _i(j['followingCount']),
-        followStatus: j['followStatus'] == null ? 'none' : _s(j['followStatus']),
-        followsYou: _b(j['followsYou']),
-        blocked: _b(j['blocked']),
-        closeFriend: _b(j['closeFriend']),
-        canSee: j['canSee'] == null ? true : _b(j['canSee']),
-        story: j['story'] == null ? 'none' : _s(j['story']),
-        mutual: _l(j['mutual']).map(User.fromJson).toList(),
-        email: _s(j['email']),
-        phone: _s(j['phone']),
-        lang: _s(j['lang']),
-        online: _b(j['online']),
-        reason: _s(j['reason']),
-      );
+    id: _i(j['id']),
+    username: _s(j['username']),
+    name: _s(j['name']),
+    avatar: _s(j['avatar']),
+    verified: _b(j['verified']),
+    isPrivate: _b(j['isPrivate']),
+    bio: _s(j['bio']),
+    website: _s(j['website']),
+    postCount: _i(j['postCount']),
+    followerCount: _i(j['followerCount']),
+    followingCount: _i(j['followingCount']),
+    followStatus: j['followStatus'] == null ? 'none' : _s(j['followStatus']),
+    followsYou: _b(j['followsYou']),
+    blocked: _b(j['blocked']),
+    closeFriend: _b(j['closeFriend']),
+    canSee: j['canSee'] == null ? true : _b(j['canSee']),
+    story: j['story'] == null ? 'none' : _s(j['story']),
+    mutual: _l(j['mutual']).map(User.fromJson).toList(),
+    email: _s(j['email']),
+    phone: _s(j['phone']),
+    lang: _s(j['lang']),
+    online: _b(j['online']),
+    reason: _s(j['reason']),
+  );
 }
 
 class MediaItem {
@@ -100,6 +100,7 @@ class MediaItem {
   final int w;
   final int h;
   bool get isVideo => kind == 'video';
+
   /// Asl format saqlanadi: tik (9:16) dan keng (1.91:1) gacha kesilmasdan ko'rsatiladi
   double get aspect => (w > 0 && h > 0) ? (w / h).clamp(0.5625, 1.91) : 1.0;
   factory MediaItem.fromJson(Json j) =>
@@ -150,24 +151,24 @@ class Post {
   bool get firstIsVideo => media.isNotEmpty && media.first.isVideo;
 
   factory Post.fromJson(Json j) => Post(
-        id: _i(j['id']),
-        type: _s(j['type']),
-        user: User.fromJson(j['user'] as Json),
-        caption: _s(j['caption']),
-        location: _s(j['location']),
-        media: _l(j['media']).map(MediaItem.fromJson).toList(),
-        likeCount: j['likeCount'] == null ? null : _i(j['likeCount']),
-        commentCount: _i(j['commentCount']),
-        liked: _b(j['liked']),
-        saved: _b(j['saved']),
-        likedBy: j['likedBy'] == null ? null : User.fromJson(j['likedBy'] as Json),
-        tagged: _l(j['tagged']).map(User.fromJson).toList(),
-        commentsOff: _b(j['commentsOff']),
-        likesHidden: _b(j['likesHidden']),
-        archived: _b(j['archived']),
-        pinned: _b(j['pinned']),
-        createdAt: _i(j['createdAt']),
-      );
+    id: _i(j['id']),
+    type: _s(j['type']),
+    user: User.fromJson(j['user'] as Json),
+    caption: _s(j['caption']),
+    location: _s(j['location']),
+    media: _l(j['media']).map(MediaItem.fromJson).toList(),
+    likeCount: j['likeCount'] == null ? null : _i(j['likeCount']),
+    commentCount: _i(j['commentCount']),
+    liked: _b(j['liked']),
+    saved: _b(j['saved']),
+    likedBy: j['likedBy'] == null ? null : User.fromJson(j['likedBy'] as Json),
+    tagged: _l(j['tagged']).map(User.fromJson).toList(),
+    commentsOff: _b(j['commentsOff']),
+    likesHidden: _b(j['likesHidden']),
+    archived: _b(j['archived']),
+    pinned: _b(j['pinned']),
+    createdAt: _i(j['createdAt']),
+  );
 
   void apply(Post o) {
     likeCount = o.likeCount;
@@ -205,16 +206,16 @@ class Comment {
   int replyCount;
   final int createdAt;
   factory Comment.fromJson(Json j) => Comment(
-        id: _i(j['id']),
-        postId: _i(j['postId']),
-        parentId: j['parentId'] == null ? null : _i(j['parentId']),
-        user: User.fromJson(j['user'] as Json),
-        text: _s(j['text']),
-        likeCount: _i(j['likeCount']),
-        liked: _b(j['liked']),
-        replyCount: _i(j['replyCount']),
-        createdAt: _i(j['createdAt']),
-      );
+    id: _i(j['id']),
+    postId: _i(j['postId']),
+    parentId: j['parentId'] == null ? null : _i(j['parentId']),
+    user: User.fromJson(j['user'] as Json),
+    text: _s(j['text']),
+    likeCount: _i(j['likeCount']),
+    liked: _b(j['liked']),
+    replyCount: _i(j['replyCount']),
+    createdAt: _i(j['createdAt']),
+  );
 }
 
 class Story {
@@ -230,11 +231,15 @@ class Story {
     required this.expiresAt,
     this.viewCount,
     this.thumb = '',
+    this.post,
   });
   final int id;
   final String url;
   final String kind;
   final String thumb;
+
+  /// Boshqa odamning reel/postini ulashgan story — bosilsa o'sha post ochiladi
+  final StoryPost? post;
   final String caption;
   final bool closeFriends;
   bool seen;
@@ -244,18 +249,28 @@ class Story {
   final int? viewCount;
   bool get isVideo => kind == 'video';
   factory Story.fromJson(Json j) => Story(
-        id: _i(j['id']),
-        url: _s(j['url']),
-        kind: _s(j['kind']),
-        caption: _s(j['caption']),
-        closeFriends: _b(j['closeFriends']),
-        seen: _b(j['seen']),
-        liked: _b(j['liked']),
-        createdAt: _i(j['createdAt']),
-        expiresAt: _i(j['expiresAt']),
-        viewCount: j['viewCount'] == null ? null : _i(j['viewCount']),
-        thumb: _s(j['thumb']),
-      );
+    id: _i(j['id']),
+    url: _s(j['url']),
+    kind: _s(j['kind']),
+    caption: _s(j['caption']),
+    closeFriends: _b(j['closeFriends']),
+    seen: _b(j['seen']),
+    liked: _b(j['liked']),
+    createdAt: _i(j['createdAt']),
+    expiresAt: _i(j['expiresAt']),
+    viewCount: j['viewCount'] == null ? null : _i(j['viewCount']),
+    thumb: _s(j['thumb']),
+    post: j['post'] is Map ? StoryPost.fromJson((j['post'] as Map).cast<String, dynamic>()) : null,
+  );
+}
+
+class StoryPost {
+  StoryPost({required this.id, required this.type, required this.user});
+  final int id;
+  final String type;
+  final User user;
+  bool get isReel => type == 'reel';
+  factory StoryPost.fromJson(Json j) => StoryPost(id: _i(j['id']), type: _s(j['type']), user: User.fromJson((j['user'] as Map).cast<String, dynamic>()));
 }
 
 class StoryGroup {
@@ -267,10 +282,7 @@ class StoryGroup {
   final String? title;
   bool get allSeen => stories.every((s) => s.seen);
   bool get hasCloseFriends => stories.any((s) => s.closeFriends);
-  factory StoryGroup.fromJson(Json j) => StoryGroup(
-        user: User.fromJson(j['user'] as Json),
-        stories: _l(j['stories']).map(Story.fromJson).toList(),
-      );
+  factory StoryGroup.fromJson(Json j) => StoryGroup(user: User.fromJson(j['user'] as Json), stories: _l(j['stories']).map(Story.fromJson).toList());
 }
 
 class Highlight {
@@ -279,12 +291,8 @@ class Highlight {
   final String title;
   final String cover;
   final List<Story> stories;
-  factory Highlight.fromJson(Json j) => Highlight(
-        id: _i(j['id']),
-        title: _s(j['title']),
-        cover: _s(j['cover']),
-        stories: _l(j['stories']).map(Story.fromJson).toList(),
-      );
+  factory Highlight.fromJson(Json j) =>
+      Highlight(id: _i(j['id']), title: _s(j['title']), cover: _s(j['cover']), stories: _l(j['stories']).map(Story.fromJson).toList());
 }
 
 class AppNotification {
@@ -307,15 +315,15 @@ class AppNotification {
   final bool read;
   final int createdAt;
   factory AppNotification.fromJson(Json j) => AppNotification(
-        id: _i(j['id']),
-        type: _s(j['type']),
-        actor: User.fromJson(j['actor'] as Json),
-        postId: j['postId'] == null ? null : _i(j['postId']),
-        text: _s(j['text']),
-        thumb: j['thumb'] == null ? null : _s(j['thumb']),
-        read: _b(j['read']),
-        createdAt: _i(j['createdAt']),
-      );
+    id: _i(j['id']),
+    type: _s(j['type']),
+    actor: User.fromJson(j['actor'] as Json),
+    postId: j['postId'] == null ? null : _i(j['postId']),
+    text: _s(j['text']),
+    thumb: j['thumb'] == null ? null : _s(j['thumb']),
+    read: _b(j['read']),
+    createdAt: _i(j['createdAt']),
+  );
 }
 
 class Message {
@@ -344,18 +352,18 @@ class Message {
   List<Json> reactions;
   final int createdAt;
   factory Message.fromJson(Json j) => Message(
-        id: _i(j['id']),
-        conversationId: _i(j['conversationId']),
-        userId: _i(j['userId']),
-        kind: _s(j['kind']),
-        text: _s(j['text']),
-        mediaUrl: _s(j['mediaUrl']),
-        post: j['post'] == null ? null : Post.fromJson(j['post'] as Json),
-        storyId: j['storyId'] == null ? null : _i(j['storyId']),
-        reply: j['reply'] as Json?,
-        reactions: _l(j['reactions']),
-        createdAt: _i(j['createdAt']),
-      );
+    id: _i(j['id']),
+    conversationId: _i(j['conversationId']),
+    userId: _i(j['userId']),
+    kind: _s(j['kind']),
+    text: _s(j['text']),
+    mediaUrl: _s(j['mediaUrl']),
+    post: j['post'] == null ? null : Post.fromJson(j['post'] as Json),
+    storyId: j['storyId'] == null ? null : _i(j['storyId']),
+    reply: j['reply'] as Json?,
+    reactions: _l(j['reactions']),
+    createdAt: _i(j['createdAt']),
+  );
 }
 
 class Conversation {
@@ -387,14 +395,14 @@ class Conversation {
   }
 
   factory Conversation.fromJson(Json j) => Conversation(
-        id: _i(j['id']),
-        isGroup: _b(j['isGroup']),
-        title: _s(j['title']),
-        members: _l(j['members']).map(User.fromJson).toList(),
-        lastMessage: j['lastMessage'] == null ? null : Message.fromJson(j['lastMessage'] as Json),
-        unread: _i(j['unread']),
-        muted: _b(j['muted']),
-        seenUpTo: _i(j['seenUpTo']),
-        updatedAt: _i(j['updatedAt']),
-      );
+    id: _i(j['id']),
+    isGroup: _b(j['isGroup']),
+    title: _s(j['title']),
+    members: _l(j['members']).map(User.fromJson).toList(),
+    lastMessage: j['lastMessage'] == null ? null : Message.fromJson(j['lastMessage'] as Json),
+    unread: _i(j['unread']),
+    muted: _b(j['muted']),
+    seenUpTo: _i(j['seenUpTo']),
+    updatedAt: _i(j['updatedAt']),
+  );
 }

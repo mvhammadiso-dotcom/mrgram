@@ -133,6 +133,9 @@ class _ReelsScreenState extends State<ReelsScreen> {
     final visible = (!_isTab || homeTab.value == widget.tabIndex) && TickerMode.valuesOf(context).enabled;
     final mq = MediaQuery.of(context);
     final current = _reels.isEmpty ? null : _reels[_index.clamp(0, _reels.length - 1)];
+    // Reels bo'limida video pastki menyu ortigacha cho'ziladi (menyu video ustida suzadi);
+    // tugmalar va matn menyudan yuqorida turadi. padding.bottom = menyu balandligi (Scaffold.extendBody).
+    final navInset = _isTab ? mq.padding.bottom : 0.0;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Theme(
@@ -143,7 +146,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
               backgroundColor: Colors.black,
               resizeToAvoidBottomInset: false,
               body: Padding(
-                // video holat paneli ostidan boshlanadi va pastki menyu / izoh qatori ustida tugaydi
+                // video holat paneli ostidan boshlanadi; to'r/profildan ochilganda izoh qatori ustida tugaydi
                 padding: EdgeInsets.only(top: mq.padding.top),
                 child: Column(
                   children: [
@@ -186,6 +189,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
                                     post: _reels[i],
                                     play: visible && i == _index,
                                     preload: visible && i == _index + 1,
+                                    bottomInset: navInset,
                                     heroTag: i == _heroIndex ? widget.heroTag : null,
                                     onEnded: _next,
                                     onHide: () => setState(() => _reels.removeAt(i)),
@@ -197,7 +201,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
                         ),
                       ),
                     ),
-                    if (_isTab) SizedBox(height: mq.padding.bottom + 6) else _CommentBar(post: current, onTap: _openComments),
+                    if (!_isTab) _CommentBar(post: current, onTap: _openComments),
                   ],
                 ),
               ),
@@ -299,8 +303,20 @@ class _Progress extends StatelessWidget {
 }
 
 class _ReelItem extends StatefulWidget {
-  const _ReelItem({super.key, required this.post, required this.play, required this.onEnded, required this.onHide, this.preload = false, this.heroTag});
+  const _ReelItem({
+    super.key,
+    required this.post,
+    required this.play,
+    required this.onEnded,
+    required this.onHide,
+    this.preload = false,
+    this.heroTag,
+    this.bottomInset = 0,
+  });
   final Post post;
+
+  /// Pastdan band joy (Reels bo'limida — suzuvchi menyu balandligi)
+  final double bottomInset;
   final bool play;
   final bool preload;
   final String? heroTag;
@@ -429,27 +445,34 @@ class _ReelItemState extends State<_ReelItem> {
     ]);
   }
 
-  Widget _action(IconData icon, String? label, VoidCallback onTap, {Color color = Colors.white, double size = 28}) => GestureDetector(
+  /// O'ng ustundagi amal: 3D xrom belgi + soni (bir xil kenglikda — ustun tekis turadi)
+  Widget _action(Widget icon, String? label, VoidCallback onTap) => GestureDetector(
     onTap: onTap,
     behavior: HitTestBehavior.opaque,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
-      child: Column(
-        children: [
-          Icon(
+    child: SizedBox(
+      width: 56,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
             icon,
-            color: color,
-            size: size,
-            shadows: const [Shadow(blurRadius: 10, color: Colors.black54)],
-          ),
-          if (label != null) ...[
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600, shadows: [Shadow(blurRadius: 8)]),
-            ),
+            if (label != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  height: 1,
+                  shadows: [Shadow(blurRadius: 6, color: Colors.black54)],
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     ),
   );
@@ -457,7 +480,7 @@ class _ReelItemState extends State<_ReelItem> {
   @override
   Widget build(BuildContext context) {
     final m = p.media.first;
-    const bottom = 14.0;
+    final bottom = 10.0 + widget.bottomInset;
     final c = _c;
     return GestureDetector(
       // bir marta bosish — ovozni yoqish/o'chirish; bosib turish — pauza; ikki marta — like
@@ -511,28 +534,44 @@ class _ReelItemState extends State<_ReelItem> {
           HeartBurst(trigger: _burst),
           _MuteFlash(trigger: _muteFlash),
           Positioned(
-            right: 6,
+            right: 2,
             bottom: bottom,
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 _action(
-                  p.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 220),
+                    transitionBuilder: (child, a) => ScaleTransition(
+                      scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack),
+                      child: child,
+                    ),
+                    child: Glyph3D(
+                      p.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                      key: ValueKey(p.liked),
+                      size: 30,
+                      color: p.liked ? Brand.like : Colors.white,
+                    ),
+                  ),
                   p.likeCount == null ? null : compactNum(p.likeCount!),
                   _like,
-                  color: p.liked ? Brand.like : Colors.white,
                 ),
                 if (!p.commentsOff)
-                  _action(Icons.mode_comment_outlined, compactNum(p.commentCount), () => showComments(context, p).then((_) => setState(() {}))),
-                _action(Icons.near_me_outlined, null, () => showShareSheet(context, p)),
-                _action(p.saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, null, _save),
-                _action(Icons.more_horiz_rounded, null, _more, size: 26),
+                  _action(
+                    const Glyph3D(Icons.mode_comment_outlined, size: 28, color: Colors.white),
+                    compactNum(p.commentCount),
+                    () => showComments(context, p).then((_) => setState(() {})),
+                  ),
+                _action(const Glyph3D(Icons.near_me_outlined, size: 28, color: Colors.white), null, () => showShareSheet(context, p)),
+                _action(Glyph3D(p.saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, size: 28, color: Colors.white), null, _save),
+                _action(const Glyph3D(Icons.more_horiz_rounded, size: 26, color: Colors.white), null, _more),
               ],
             ),
           ),
           Positioned(
-            left: 12,
-            right: 64,
-            bottom: bottom + 6,
+            left: 14,
+            right: 66,
+            bottom: bottom + 9,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -566,7 +605,19 @@ class _ReelItemState extends State<_ReelItem> {
               ],
             ),
           ),
-          if (widget.play && c != null) Positioned(left: 0, right: 0, bottom: 0, child: _Progress(controller: c)),
+          if (widget.play && c != null)
+            widget.bottomInset > 0
+                // Reels bo'limida — suzuvchi menyu ustida ingichka chiziq
+                ? Positioned(
+                    left: 26,
+                    right: 26,
+                    bottom: widget.bottomInset + 2,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(2),
+                      child: _Progress(controller: c),
+                    ),
+                  )
+                : Positioned(left: 0, right: 0, bottom: 0, child: _Progress(controller: c)),
         ],
       ),
     );

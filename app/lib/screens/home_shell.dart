@@ -125,7 +125,7 @@ class HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     final s = AppScope.read(context);
     final me = s.me!;
-    final darkBar = _tab == _reels;
+    final onReels = _tab == _reels;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -155,13 +155,11 @@ class HomeShellState extends State<HomeShell> {
           builder: (context, _) {
             final me = s.me!;
             return Theme(
-              // Reels ustida menyu doim qorong'i shisha
-              data: darkBar ? buildTheme(Brightness.dark) : Theme.of(context),
+              // Reels'da menyu video ustida suzadi: qorong'i liquid glass, oq 3D belgilar
+              data: onReels ? buildTheme(Brightness.dark) : Theme.of(context),
               child: Builder(
                 builder: (context) => LiquidNavBar(
                   index: _tab,
-                  // Reels'da menyu qora fon ustida — xiralashtirish kerak emas (video ustida har kadrda qayta hisoblanmaydi)
-                  solid: darkBar,
                   onTap: _select,
                   items: [
                     NavEntry(Icons.home_outlined, Icons.home_rounded, context.t('home')),
@@ -202,10 +200,8 @@ class NavEntry {
 
 /// Suzuvchi liquid glass menyu: tanlangan bo'lim ostida "linza" sirpanib o'tadi
 class LiquidNavBar extends StatelessWidget {
-  const LiquidNavBar({super.key, required this.index, required this.items, required this.onTap, required this.profile, this.onLongPress, this.solid = false});
+  const LiquidNavBar({super.key, required this.index, required this.items, required this.onTap, required this.profile, this.onLongPress});
 
-  /// true — xiralashtirishsiz to'q panel (Reels qora foni ustida)
-  final bool solid;
   final int index;
   final List<NavEntry> items;
   final ValueChanged<int> onTap;
@@ -223,9 +219,9 @@ class LiquidNavBar extends StatelessWidget {
           child: Glass(
             margin: const EdgeInsets.fromLTRB(18, 0, 18, 8),
             radius: 30,
-            blur: solid ? 0 : 22,
+            blur: 22,
             grouped: true,
-            strength: solid ? 1.6 : 1.1,
+            strength: 1.1,
             padding: const EdgeInsets.all(5),
             child: SizedBox(
               height: 50,
