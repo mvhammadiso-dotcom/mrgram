@@ -101,7 +101,7 @@ class _InboxScreenState extends State<InboxScreen> {
       if (ok != true) return;
       try {
         final r = await Api.instance.post('/dm/group', {'userIds': users.map((u) => u.id).toList(), 'title': title.text.trim()});
-        if (mounted) push(context, ChatScreen(conversation: Conversation.fromJson(r['conversation'] as Json))).then((_) => _load());
+        if (mounted) pushFull(context, ChatScreen(conversation: Conversation.fromJson(r['conversation'] as Json))).then((_) => _load());
       } catch (e) {
         if (mounted) toast(context, context.err(e));
       }
@@ -111,7 +111,7 @@ class _InboxScreenState extends State<InboxScreen> {
     if (u == null || !mounted) return;
     try {
       final r = await Api.instance.post('/dm/direct/${u.id}');
-      if (mounted) push(context, ChatScreen(conversation: Conversation.fromJson(r['conversation'] as Json))).then((_) => _load());
+      if (mounted) pushFull(context, ChatScreen(conversation: Conversation.fromJson(r['conversation'] as Json))).then((_) => _load());
     } catch (e) {
       if (mounted) toast(context, context.err(e));
     }
@@ -119,7 +119,7 @@ class _InboxScreenState extends State<InboxScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final me = AppScope.of(context).me!;
+    final me = AppScope.read(context).me!;
     final q = _q.text.trim().toLowerCase();
     final list = (_convs ?? []).where((c) => q.isEmpty || c.displayTitle.toLowerCase().contains(q)).toList();
     final online = (_convs ?? []).where((c) => !c.isGroup && c.members.isNotEmpty && c.members.first.online).toList();
@@ -160,7 +160,7 @@ class _InboxScreenState extends State<InboxScreen> {
                         children: [
                           for (final c in online)
                             GestureDetector(
-                              onTap: () => push(context, ChatScreen(conversation: c)).then((_) => _load()),
+                              onTap: () => pushFull(context, ChatScreen(conversation: c)).then((_) => _load()),
                               child: SizedBox(
                                 width: 76,
                                 child: Column(children: [
@@ -192,7 +192,7 @@ class _InboxScreenState extends State<InboxScreen> {
                     ),
                   for (final c in list)
                     InkWell(
-                      onTap: () => push(context, ChatScreen(conversation: c)).then((_) => _load()),
+                      onTap: () => pushFull(context, ChatScreen(conversation: c)).then((_) => _load()),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                         child: Row(children: [

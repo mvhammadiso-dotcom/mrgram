@@ -81,46 +81,77 @@ class _CaptureScreenState extends State<CaptureScreen> with WidgetsBindingObserv
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final c = _cam;
-    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+    // "inactive" — ruxsat oynasi chiqqanda ham bo'ladi: kamera faqat ilova fonga ketganda yopiladi
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       if (c != null) {
         _cam = null;
         c.dispose();
         if (mounted) setState(() {});
       }
-    } else if (state == AppLifecycleState.resumed && _wantCamera && _cam == null) {
+    } else if (state == AppLifecycleState.resumed && _wantCamera && _cam == null && !_camDenied) {
       _initCamera();
     }
   }
 
-  Future<void> _initCamera() async {
-    if (_cam != null) return;
+  /// Kamera bir vaqtda faqat bir marta ochiladi (ruxsat oynalari, tez bosishlar paytida ham)
+  Future<void>? _camInit;
+  bool _noCamera = false;
+
+  Future<void> _initCamera() {
+    if (_cam != null) return Future.value();
+    return _camInit ??= _openCamera().whenComplete(() => _camInit = null);
+  }
+
+  Future<void> _openCamera() async {
     final ok = await Permissions.camera();
     if (!mounted) return;
     if (!ok) {
       setState(() => _camDenied = true);
       return;
     }
-    try {
-      if (_cams.isEmpty) _cams = await availableCameras();
-      if (_cams.isEmpty) {
-        setState(() => _camFailed = true);
+    // mikrofon ruxsati oldindan: aks holda kamera ochilayotganda oyna chiqib, ochilish buziladi
+    // (post rejimida kamera faqat surat oladi — mikrofon kerak emas)
+    final audio = _mode != CreateMode.post && await Permissions.request(AppPermission.microphone);
+    if (!mounted) return;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      CameraController? c;
+      try {
+        if (_cams.isEmpty) _cams = await availableCameras();
+        if (_cams.isEmpty) {
+          setState(() {
+            _noCamera = true;
+            _camFailed = true;
+          });
+          return;
+        }
+        _camIndex = _camIndex.clamp(0, _cams.length - 1);
+        c = CameraController(_cams[_camIndex], ResolutionPreset.veryHigh, enableAudio: audio);
+        await c.initialize();
+        if (!mounted || !_wantCamera) {
+          await c.dispose();
+          return;
+        }
+        setState(() {
+          _cam = c;
+          _camDenied = false;
+          _camFailed = false;
+          _noCamera = false;
+        });
         return;
+      } on CameraException catch (e) {
+        await c?.dispose();
+        if (e.code == 'CameraAccessDenied' || e.code == 'CameraAccessDeniedWithoutPrompt') {
+          if (mounted) setState(() => _camDenied = true);
+          return;
+        }
+      } catch (_) {
+        await c?.dispose();
       }
-      _camIndex = _camIndex.clamp(0, _cams.length - 1);
-      final c = CameraController(_cams[_camIndex], ResolutionPreset.veryHigh, enableAudio: true);
-      await c.initialize();
-      if (!mounted || !_wantCamera) {
-        await c.dispose();
-        return;
-      }
-      setState(() {
-        _cam = c;
-        _camDenied = false;
-        _camFailed = false;
-      });
-    } catch (_) {
-      if (mounted) setState(() => _camFailed = true);
+      // kamera hali bo'shamagan bo'lishi mumkin — biroz kutib qayta urinish
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (!mounted) return;
     }
+    if (mounted) setState(() => _camFailed = true);
   }
 
   Future<void> _releaseCamera() async {
@@ -505,8 +536,17 @@ class _CaptureScreenState extends State<CaptureScreen> with WidgetsBindingObserv
           _initCamera();
         },
       );
-    } else if (_camFailed) {
+    } else if (_camFailed && _noCamera) {
       preview = _cameraMessage(context.t('no_camera'), action: context.t('choose_from_device'), onAction: _pickSystem);
+    } else if (_camFailed) {
+      preview = _cameraMessage(
+        context.t('camera_error'),
+        action: context.t('retry'),
+        onAction: () {
+          setState(() => _camFailed = false);
+          _initCamera();
+        },
+      );
     } else if (c == null || !c.value.isInitialized) {
       preview = const Loader();
     } else {

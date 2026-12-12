@@ -418,7 +418,7 @@ class _ReelItemState extends State<_ReelItem> {
       ),
       SheetAction(context.t('copy_link'), Icons.link_rounded, () {
         Clipboard.setData(ClipboardData(text: '${Api.instance.baseUrl}/p/${p.id}'));
-        toast(context, context.t('copy_link'));
+        toast(context, context.t('link_copied'));
       }),
       SheetAction(context.t('save'), p.saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, _save),
       null,

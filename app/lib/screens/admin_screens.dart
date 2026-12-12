@@ -92,7 +92,8 @@ class _AdminShellState extends State<AdminShell> {
 }
 
 PreferredSizeWidget _adminBar(BuildContext context, String title, {List<Widget> actions = const []}) => GlassTopBar(
-      titleWidget: Row(children: [
+      titlePadding: const EdgeInsets.fromLTRB(7, 0, 16, 0),
+      titleWidget: Row(mainAxisSize: MainAxisSize.min, children: [
         GlassChip(context.t('admin'), solid: true),
         const SizedBox(width: 8),
         Flexible(

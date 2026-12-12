@@ -137,7 +137,7 @@ r.post('/:id/reply', (req, res) => {
     );
   }
   const conv = directConversation(req.uid, s.user_id);
-  const msg = sendMessageInternal(req.uid, conv.id, { kind: 'story_reply', text, story_id: s.id, media_url: s.url });
+  const msg = sendMessageInternal(req.uid, conv.id, { kind: 'story_reply', text, story_id: s.id, media_url: s.kind === 'video' ? s.thumb || s.url : s.url });
   res.json({ ok: true, conversationId: conv.id, message: msg });
 });
 

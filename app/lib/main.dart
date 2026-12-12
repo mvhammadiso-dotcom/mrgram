@@ -11,13 +11,16 @@ import 'screens/auth_screen.dart';
 import 'screens/home_shell.dart';
 import 'ui/common.dart';
 import 'ui/glass.dart';
+import 'ui/liquid_glass.dart';
 
 /// Ilova bo'ylab navigatsiya (bildirishnoma bosilganda ekran ochish uchun)
 final rootNavigatorKey = GlobalKey<NavigatorState>();
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  // haqiqiy liquid glass (Android/iOS, Impeller) — bir necha millisekund
+  await LiquidGlassShader.init();
   final state = AppState()..init();
   VolumeKeys.init(onUp: () => globalMuted.value = false);
   runApp(AppScope(state: state, child: const MrgramApp()));
@@ -60,9 +63,30 @@ class _MrgramAppState extends State<MrgramApp> with WidgetsBindingObserver {
     }
   }
 
+  /// Ilova ildizi faqat shular o'zgarganda qayta quriladi (hisoblagich yoki yangi xabarda emas)
+  Object _signature(AppState s) => (s.ready, s.isAdmin, s.me?.id, s.themeMode, s.lang);
+  AppState? _state;
+  Object? _sig;
+
+  void _onState() {
+    final sig = _signature(_state!);
+    if (sig != _sig) setState(() => _sig = sig);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final s = AppScope.read(context);
+    if (!identical(s, _state)) {
+      _state?.removeListener(_onState);
+      _state = s..addListener(_onState);
+      _sig = _signature(s);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final s = AppScope.of(context);
+    final s = _state!;
     return MaterialApp(
       navigatorKey: rootNavigatorKey,
       title: 'mrgram',
@@ -72,26 +96,31 @@ class _MrgramAppState extends State<MrgramApp> with WidgetsBindingObserver {
       darkTheme: buildTheme(Brightness.dark),
       builder: (context, child) {
         final dark = context.isDark;
-        SystemChrome.setSystemUIOverlayStyle(SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          systemNavigationBarColor: Colors.transparent,
-          statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
-          systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
-        ));
+        SystemChrome.setSystemUIOverlayStyle(
+          SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            systemNavigationBarColor: Colors.transparent,
+            statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+            systemNavigationBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+          ),
+        );
         // Tizimdagi juda katta shrift sozlamasi tugma va ro'yxatlarni sig'dirmay qo'ymasligi uchun cheklanadi
         final mq = MediaQuery.of(context);
         return MediaQuery(
           data: mq.copyWith(textScaler: mq.textScaler.clamp(minScaleFactor: 0.9, maxScaleFactor: 1.05)),
-          child: BackdropGroup(child: GlassBackground(child: child!)),
+          child: LangScope(
+            lang: s.lang,
+            child: BackdropGroup(child: GlassBackground(child: child!)),
+          ),
         );
       },
       home: !s.ready
           ? const _Splash()
           : s.isAdmin
-              ? const AdminShell()
-              : s.me == null
-              ? const AuthScreen()
-              : HomeShell(key: ValueKey(s.me!.id)),
+          ? const AdminShell()
+          : s.me == null
+          ? const AuthScreen()
+          : HomeShell(key: ValueKey(s.me!.id)),
     );
   }
 }
@@ -100,12 +129,8 @@ class _Splash extends StatelessWidget {
   const _Splash();
   @override
   Widget build(BuildContext context) => const Scaffold(
-        body: Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            MrgramMark(size: 88),
-            SizedBox(height: 16),
-            MrgramLogo(size: 34),
-          ]),
-        ),
-      );
+    body: Center(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [MrgramMark(size: 88), SizedBox(height: 16), MrgramLogo(size: 34)]),
+    ),
+  );
 }

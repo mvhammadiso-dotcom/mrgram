@@ -10,16 +10,21 @@ import '../ui/common.dart';
 import '../ui/glass.dart';
 
 Future<void> openStories(BuildContext context, List<StoryGroup> groups, int start) {
-  return Navigator.of(context, rootNavigator: true).push(PageRouteBuilder(
-    opaque: false,
-    barrierColor: Colors.black,
-    transitionDuration: const Duration(milliseconds: 250),
-    pageBuilder: (_, _, _) => StoryViewer(groups: groups, start: start),
-    transitionsBuilder: (_, a, _, child) => FadeTransition(
-      opacity: a,
-      child: ScaleTransition(scale: Tween(begin: 0.92, end: 1.0).animate(CurvedAnimation(parent: a, curve: Curves.easeOut)), child: child),
+  return Navigator.of(context, rootNavigator: true).push(
+    PageRouteBuilder(
+      opaque: false,
+      barrierColor: Colors.black,
+      transitionDuration: const Duration(milliseconds: 250),
+      pageBuilder: (_, _, _) => StoryViewer(groups: groups, start: start),
+      transitionsBuilder: (_, a, _, child) => FadeTransition(
+        opacity: a,
+        child: ScaleTransition(
+          scale: Tween(begin: 0.92, end: 1.0).animate(CurvedAnimation(parent: a, curve: Curves.easeOut)),
+          child: child,
+        ),
+      ),
     ),
-  ));
+  );
 }
 
 class StoryViewer extends StatefulWidget {
@@ -70,14 +75,8 @@ class _StoryViewerState extends State<StoryViewer> {
                 controller: _pages,
                 itemCount: widget.groups.length,
                 onPageChanged: (i) => setState(() => _group = i),
-                itemBuilder: (_, i) => _GroupView(
-                  key: ValueKey(i),
-                  group: widget.groups[i],
-                  active: i == _group,
-                  paused: _drag > 0,
-                  onDone: _nextGroup,
-                  onBack: _prevGroup,
-                ),
+                itemBuilder: (_, i) =>
+                    _GroupView(key: ValueKey(i), group: widget.groups[i], active: i == _group, paused: _drag > 0, onDone: _nextGroup, onBack: _prevGroup),
               ),
             ),
           ),
@@ -235,25 +234,44 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
     final r = await Api.instance.get('/stories/${_story.id}/viewers');
     final viewers = (r['viewers'] as List).cast<Json>();
     if (!mounted) return;
-    await showGlassSheet(context, (ctx) => Column(mainAxisSize: MainAxisSize.min, children: [
+    await showGlassSheet(
+      context,
+      (ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
           Padding(
             padding: const EdgeInsets.all(12),
-            child: Text('${ctx.t('viewers')} · ${viewers.length}', style: TextStyle(fontWeight: FontWeight.w700, color: ctx.fg)),
+            child: Text(
+              '${ctx.t('viewers')} · ${viewers.length}',
+              style: TextStyle(fontWeight: FontWeight.w700, color: ctx.fg),
+            ),
           ),
           Flexible(
-            child: ListView(shrinkWrap: true, children: [
-              for (final v in viewers)
-                UserTile(
-                  user: User.fromJson(v['user'] as Json),
-                  showFollow: false,
-                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                    if ((v['reaction'] as String? ?? '').isNotEmpty) Text(v['reaction'] as String, style: const TextStyle(fontSize: 20)),
-                    if (v['liked'] == true) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.favorite_rounded, color: Brand.like)),
-                  ]),
-                ),
-            ]),
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final v in viewers)
+                  UserTile(
+                    user: User.fromJson(v['user'] as Json),
+                    showFollow: false,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if ((v['reaction'] as String? ?? '').isNotEmpty) Text(v['reaction'] as String, style: const TextStyle(fontSize: 20)),
+                        if (v['liked'] == true)
+                          const Padding(
+                            padding: EdgeInsets.only(left: 6),
+                            child: Icon(Icons.favorite_rounded, color: Brand.like),
+                          ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ]));
+        ],
+      ),
+    );
     if (mounted) {
       setState(() => _holding = false);
       _sync();
@@ -288,182 +306,240 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
     if (g.stories.isEmpty) return const SizedBox.shrink();
     final s = _story;
     final width = MediaQuery.of(context).size.width;
-    return Stack(fit: StackFit.expand, children: [
-      // ---- kontent ----
-      GestureDetector(
-        onTapUp: (d) => d.globalPosition.dx < width * 0.3 ? _prev() : _next(),
-        onLongPressStart: (_) {
-          setState(() => _holding = true);
-          _sync();
-        },
-        onLongPressEnd: (_) {
-          setState(() => _holding = false);
-          _sync();
-        },
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(18),
-          child: Container(
-            color: Colors.black,
-            child: s.isVideo
-                ? (_video != null && _video!.value.isInitialized
-                    ? FittedBox(
-                        fit: BoxFit.cover,
-                        child: SizedBox(width: _video!.value.size.width, height: _video!.value.size.height, child: VideoPlayer(_video!)),
-                      )
-                    : const Center(child: CircularProgressIndicator(color: Colors.white)))
-                : NetImage(s.url, fit: BoxFit.cover),
-          ),
-        ),
-      ),
-      // yuqoridagi soya
-      const IgnorePointer(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Colors.black54, Colors.transparent, Colors.transparent, Colors.black45],
-              stops: [0, 0.18, 0.75, 1],
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // ---- kontent ----
+        GestureDetector(
+          onTapUp: (d) => d.globalPosition.dx < width * 0.3 ? _prev() : _next(),
+          onLongPressStart: (_) {
+            setState(() => _holding = true);
+            _sync();
+          },
+          onLongPressEnd: (_) {
+            setState(() => _holding = false);
+            _sync();
+          },
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: Container(
+              color: Colors.black,
+              child: s.isVideo
+                  ? (_video != null && _video!.value.isInitialized
+                        ? FittedBox(
+                            fit: BoxFit.cover,
+                            child: SizedBox(
+                              width: _video!.value.size.width,
+                              height: _video!.value.size.height,
+                              child: IgnorePointer(child: VideoPlayer(_video!)),
+                            ),
+                          )
+                        : const Center(child: CircularProgressIndicator(color: Colors.white)))
+                  : NetImage(s.url, fit: BoxFit.cover),
             ),
           ),
         ),
-      ),
-      // ---- progress va sarlavha ----
-      SafeArea(
-        child: AnimatedOpacity(
-          opacity: _holding ? 0 : 1,
-          duration: const Duration(milliseconds: 150),
-          child: Column(children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-              child: Row(children: [
-                for (var i = 0; i < g.stories.length; i++)
-                  Expanded(
-                    child: Container(
-                      height: 3,
-                      margin: const EdgeInsets.symmetric(horizontal: 2),
-                      decoration: BoxDecoration(color: Colors.white30, borderRadius: BorderRadius.circular(2)),
-                      child: i < _index
-                          ? Container(decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(2)))
-                          : i == _index
-                              ? AnimatedBuilder(
-                                  animation: _progress,
-                                  builder: (_, _) => FractionallySizedBox(
-                                    alignment: Alignment.centerLeft,
-                                    widthFactor: _progress.value,
-                                    child: Container(decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(2))),
-                                  ),
-                                )
-                              : null,
-                    ),
+        // yuqoridagi soya
+        const IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Colors.black54, Colors.transparent, Colors.transparent, Colors.black45],
+                stops: [0, 0.18, 0.75, 1],
+              ),
+            ),
+          ),
+        ),
+        // ---- progress va sarlavha ----
+        SafeArea(
+          child: AnimatedOpacity(
+            opacity: _holding ? 0 : 1,
+            duration: const Duration(milliseconds: 150),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < g.stories.length; i++)
+                        Expanded(
+                          child: Container(
+                            height: 3,
+                            margin: const EdgeInsets.symmetric(horizontal: 2),
+                            decoration: BoxDecoration(color: Colors.white30, borderRadius: BorderRadius.circular(2)),
+                            child: i < _index
+                                ? Container(
+                                    decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(2)),
+                                  )
+                                : i == _index
+                                ? AnimatedBuilder(
+                                    animation: _progress,
+                                    builder: (_, _) => FractionallySizedBox(
+                                      alignment: Alignment.centerLeft,
+                                      widthFactor: _progress.value,
+                                      child: Container(
+                                        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(2)),
+                                      ),
+                                    ),
+                                  )
+                                : null,
+                          ),
+                        ),
+                    ],
                   ),
-              ]),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 4, 0),
-              child: Row(children: [
-                Avatar(user: g.user, size: 34, ring: 'none', onTap: () {
-                  Navigator.pop(context);
-                  openProfile(context, g.user.username);
-                }),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(g.title ?? g.user.username,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 8)])),
                 ),
-                const SizedBox(width: 8),
-                Text(timeAgo(context, s.createdAt), style: const TextStyle(color: Colors.white70, shadows: [Shadow(blurRadius: 8)])),
-                if (s.closeFriends) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(gradient: Brand.closeFriends, borderRadius: BorderRadius.circular(8)),
-                    child: const Icon(Icons.star_rounded, size: 14, color: Colors.white),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 4, 0),
+                  child: Row(
+                    children: [
+                      Avatar(
+                        user: g.user,
+                        size: 34,
+                        ring: 'none',
+                        onTap: () {
+                          Navigator.pop(context);
+                          openProfile(context, g.user.username);
+                        },
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          g.title ?? g.user.username,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 8)]),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        timeAgo(context, s.createdAt),
+                        style: const TextStyle(color: Colors.white70, shadows: [Shadow(blurRadius: 8)]),
+                      ),
+                      if (s.closeFriends) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(gradient: Brand.closeFriends, borderRadius: BorderRadius.circular(8)),
+                          child: const Icon(Icons.star_rounded, size: 14, color: Colors.white),
+                        ),
+                      ],
+                      const Spacer(),
+                      if (_mine)
+                        IconButton(
+                          icon: const Icon(Icons.more_horiz_rounded, color: Colors.white),
+                          onPressed: _ownerMenu,
+                        ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded, color: Colors.white),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ],
                   ),
-                ],
-                const Spacer(),
-                if (_mine) IconButton(icon: const Icon(Icons.more_horiz_rounded, color: Colors.white), onPressed: _ownerMenu),
-                IconButton(icon: const Icon(Icons.close_rounded, color: Colors.white), onPressed: () => Navigator.pop(context)),
-              ]),
-            ),
-          ]),
-        ),
-      ),
-      if (s.caption.isNotEmpty)
-        Positioned(
-          left: 20,
-          right: 20,
-          bottom: 130,
-          child: Center(
-            child: Glass(
-              radius: 18,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Text(s.caption, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600)),
+                ),
+              ],
             ),
           ),
         ),
-      // ---- pastki panel ----
-      Positioned(
-        left: 0,
-        right: 0,
-        bottom: 0,
-        child: SafeArea(
-          top: false,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(12, 8, 12, 10 + MediaQuery.of(context).viewInsets.bottom),
-            child: _mine
-                ? Align(
-                    alignment: Alignment.centerLeft,
-                    child: GestureDetector(
-                      onTap: _showViewers,
-                      child: Glass(
-                        radius: 20,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          const Icon(Icons.visibility_outlined, color: Colors.white, size: 18),
-                          const SizedBox(width: 6),
-                          Text('${s.viewCount ?? 0} ${context.t('views')}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-                        ]),
-                      ),
-                    ),
-                  )
-                : Column(mainAxisSize: MainAxisSize.min, children: [
-                    if (_typing)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                          for (final e in ['😂', '😮', '😍', '😢', '👏', '🔥', '🎉', '💯'])
-                            GestureDetector(onTap: () => _sendReply(e, reaction: true), child: Text(e, style: const TextStyle(fontSize: 30))),
-                        ]),
-                      ),
-                    Row(children: [
-                      Expanded(
-                        child: Theme(
-                          data: ThemeData.dark(),
-                          child: GlassField(
-                            controller: _reply,
-                            focusNode: _focus,
-                            radius: 26,
-                            hint: context.t('send_message_story'),
-                            onSubmitted: _sendReply,
+        if (s.caption.isNotEmpty)
+          Positioned(
+            left: 20,
+            right: 20,
+            bottom: 130,
+            child: Center(
+              child: Glass(
+                radius: 18,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                child: Text(
+                  s.caption,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+          ),
+        // ---- pastki panel ----
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: SafeArea(
+            top: false,
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(12, 8, 12, 10 + MediaQuery.of(context).viewInsets.bottom),
+              child: _mine
+                  ? Align(
+                      alignment: Alignment.centerLeft,
+                      child: GestureDetector(
+                        onTap: _showViewers,
+                        child: Glass(
+                          radius: 20,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.visibility_outlined, color: Colors.white, size: 18),
+                              const SizedBox(width: 6),
+                              Text(
+                                '${s.viewCount ?? 0} ${context.t('views')}',
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                      IconButton(
-                        icon: Icon(s.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                            color: s.liked ? Brand.like : Colors.white, size: 28),
-                        onPressed: _toggleLike,
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.send_rounded, color: Colors.white, size: 26),
-                        onPressed: () => _sendReply(_reply.text),
-                      ),
-                    ]),
-                  ]),
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_typing)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              children: [
+                                for (final e in ['😂', '😮', '😍', '😢', '👏', '🔥', '🎉', '💯'])
+                                  GestureDetector(
+                                    onTap: () => _sendReply(e, reaction: true),
+                                    child: Text(e, style: const TextStyle(fontSize: 30)),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Theme(
+                                data: ThemeData.dark(),
+                                child: GlassField(
+                                  controller: _reply,
+                                  focusNode: _focus,
+                                  radius: 26,
+                                  hint: context.t('send_message_story'),
+                                  onSubmitted: _sendReply,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              icon: Icon(
+                                s.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                                color: s.liked ? Brand.like : Colors.white,
+                                size: 28,
+                              ),
+                              onPressed: _toggleLike,
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.send_rounded, color: Colors.white, size: 26),
+                              onPressed: () => _sendReply(_reply.text),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+            ),
           ),
         ),
-      ),
-    ]);
+      ],
+    );
   }
 }

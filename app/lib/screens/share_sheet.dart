@@ -184,7 +184,7 @@ class _ShareViewState extends State<_ShareView> {
                       _QuickAction(icon: Icons.link_rounded, label: context.t('copy_link'), onTap: () {
                         Clipboard.setData(ClipboardData(text: _link));
                         Navigator.pop(context);
-                        toast(context, context.t('copy_link'));
+                        toast(context, context.t('link_copied'));
                       }),
                       _QuickAction(icon: Icons.ios_share_rounded, label: context.t('share'), onTap: () {
                         SharePlus.instance.share(ShareParams(text: _link, subject: 'mrgram'));

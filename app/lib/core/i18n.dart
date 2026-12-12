@@ -50,6 +50,7 @@ const Map<String, List<String>> _t = {
   ],
   'perm_camera_needed': ['Kamera va mikrofonga ruxsat bering', 'Разрешите доступ к камере и микрофону', 'Allow camera and microphone access'],
   'no_camera': ['Kamera topilmadi', 'Камера не найдена', 'No camera found'],
+  'camera_error': ['Kamerani ochib bo\'lmadi', 'Не удалось открыть камеру', 'Couldn\'t open the camera'],
   'tap_hold_hint': ['Bosing — rasm, bosib turing — video', 'Нажмите — фото, удерживайте — видео', 'Tap for photo, hold for video'],
   'tap_record_hint': ['Yozishni boshlash uchun bosing', 'Нажмите, чтобы начать запись', 'Tap to start recording'],
   'choose_from_device': ['Qurilmadan tanlash', 'Выбрать с устройства', 'Choose from device'],
@@ -137,6 +138,8 @@ const Map<String, List<String>> _t = {
   'unpin': ['Qadashni olib tashlash', 'Открепить', 'Unpin'],
   'copy': ['Nusxalash', 'Копировать', 'Copy'],
   'copy_link': ['Havolani nusxalash', 'Копировать ссылку', 'Copy link'],
+  'link_copied': ['Havola nusxalandi', 'Ссылка скопирована', 'Link copied'],
+  'link_open_failed': ['Havolani ochib bo\'lmadi', 'Не удалось открыть ссылку', 'Couldn\'t open the link'],
   'report': ['Shikoyat qilish', 'Пожаловаться', 'Report'],
   'reported': ['Shikoyat yuborildi. Rahmat!', 'Жалоба отправлена. Спасибо!', 'Report sent. Thank you!'],
   'block': ['Bloklash', 'Заблокировать', 'Block'],
@@ -351,7 +354,7 @@ String tr(String lang, String key, [Map<String, String>? args]) {
 }
 
 extension I18nX on BuildContext {
-  String t(String key, [Map<String, String>? args]) => tr(AppScope.of(this).lang, key, args);
+  String t(String key, [Map<String, String>? args]) => tr(LangScope.of(this), key, args);
 
   /// Server xato kodini tushunarli matnga aylantirish
   String err(Object e) {

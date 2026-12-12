@@ -11,7 +11,6 @@ import '../core/models.dart';
 import '../core/realtime.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
-import 'post_screen.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.conversation});
@@ -57,8 +56,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _onEvent(RtEvent e) {
     if (!mounted) return;
-    final cid = (e.data['conversationId'] as num?)?.toInt() ??
-        ((e.data['message'] as Map?)?['conversationId'] as num?)?.toInt();
+    final cid = (e.data['conversationId'] as num?)?.toInt() ?? ((e.data['message'] as Map?)?['conversationId'] as num?)?.toInt();
     if (cid != _conv.id) return;
     switch (e.event) {
       case 'message':
@@ -102,10 +100,7 @@ class _ChatScreenState extends State<ChatScreen> {
       setState(() {
         _conv = Conversation.fromJson(c['conversation'] as Json);
         for (final m in _conv.members) {
-          _readBy[m.id] = (((c['conversation'] as Json)['members'] as List).cast<Json>()
-                  .firstWhere((x) => x['id'] == m.id)['lastRead'] as num?)
-                  ?.toInt() ??
-              0;
+          _readBy[m.id] = (((c['conversation'] as Json)['members'] as List).cast<Json>().firstWhere((x) => x['id'] == m.id)['lastRead'] as num?)?.toInt() ?? 0;
         }
         _messages
           ..clear()
@@ -189,21 +184,28 @@ class _ChatScreenState extends State<ChatScreen> {
   void _messageMenu(Message m) {
     if (m.kind == 'deleted' || m.kind == 'system') return;
     HapticFeedback.mediumImpact();
-    showGlassSheet(context, (ctx) => SafeArea(
-          top: false,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+    showGlassSheet(
+      context,
+      (ctx) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 14),
-              child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                for (final e in ['❤️', '😂', '😮', '😢', '😡', '👍'])
-                  GestureDetector(
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      _react(m, e);
-                    },
-                    child: Text(e, style: const TextStyle(fontSize: 32)),
-                  ),
-              ]),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  for (final e in ['❤️', '😂', '😮', '😢', '😡', '👍'])
+                    GestureDetector(
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        _react(m, e);
+                      },
+                      child: Text(e, style: const TextStyle(fontSize: 32)),
+                    ),
+                ],
+              ),
             ),
             ListTile(
               leading: Icon(Icons.reply_rounded, color: ctx.fg),
@@ -231,23 +233,31 @@ class _ChatScreenState extends State<ChatScreen> {
                   await Api.instance.delete('/dm/${_conv.id}/messages/${m.id}');
                 },
               ),
-          ]),
-        ));
+          ],
+        ),
+      ),
+    );
   }
 
   void _chatMenu() {
     showActions(context, [
-      SheetAction(context.t(_conv.muted ? 'unmute' : 'mute'), _conv.muted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined,
-          () async {
+      SheetAction(context.t(_conv.muted ? 'unmute' : 'mute'), _conv.muted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined, () async {
         final r = await Api.instance.patch('/dm/${_conv.id}', {'muted': !_conv.muted});
         setState(() => _conv = Conversation.fromJson(r['conversation'] as Json));
       }),
       if (_conv.isGroup) ...[
-        SheetAction(context.t('members'), Icons.group_outlined, () => showGlassSheet(context, (ctx) => ListView(
+        SheetAction(
+          context.t('members'),
+          Icons.group_outlined,
+          () => showGlassSheet(
+            context,
+            (ctx) => ListView(
               shrinkWrap: true,
               padding: const EdgeInsets.symmetric(vertical: 10),
               children: [for (final u in _conv.members) UserTile(user: u, showFollow: false)],
-            ))),
+            ),
+          ),
+        ),
         SheetAction(context.t('leave_group'), Icons.logout_rounded, () async {
           await Api.instance.delete('/dm/${_conv.id}/members/me');
           if (mounted) Navigator.pop(context);
@@ -266,163 +276,197 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final me = AppScope.of(context).me!;
+    final me = AppScope.read(context).me!;
     final other = !_conv.isGroup && _conv.members.isNotEmpty ? _conv.members.first : null;
     // "Ko'rildi" belgisi qo'yiladigan oxirgi o'z xabarim
     final othersRead = _conv.members.isEmpty ? 0 : _conv.members.map((u) => _readBy[u.id] ?? 0).reduce((a, b) => a < b ? a : b);
     final lastMine = _messages.where((m) => m.userId == me.id).firstOrNull;
     return Scaffold(
+      // yuqorida umumiy fon yo'q: orqaga, suhbatdosh nomi va info — alohida suzuvchi shisha bo'laklar,
+      // xabarlar ularning ostidan ko'rinib o'tadi
       extendBodyBehindAppBar: true,
       appBar: GlassTopBar(
+        titlePadding: EdgeInsets.fromLTRB(other != null ? 4 : 12, 0, 16, 0),
         titleWidget: GestureDetector(
           onTap: () => other != null ? openProfile(context, other.username) : _chatMenu(),
-          child: Row(children: [
-            if (other != null) Avatar(user: other, size: 36, ring: 'none') else const Icon(Icons.group_rounded),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(_conv.displayTitle,
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: context.fg)),
-                if (_otherTyping != null)
-                  Text(context.t('typing'), style: TextStyle(fontSize: 12, color: context.fgMuted, fontStyle: FontStyle.italic))
-                else if (other?.online ?? false)
-                  Text(context.t('online'), style: TextStyle(fontSize: 12, color: context.fgMuted))
-                else if (other != null)
-                  Text(other.username, style: TextStyle(fontSize: 12, color: context.fgMuted)),
-              ]),
-            ),
-          ]),
+          behavior: HitTestBehavior.opaque,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (other != null) Avatar(user: other, size: 36, ring: 'none') else Icon(Icons.group_rounded, color: context.fg),
+              const SizedBox(width: 10),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _conv.displayTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontWeight: FontWeight.w700, color: context.fg),
+                    ),
+                    if (_otherTyping != null)
+                      Text(
+                        context.t('typing'),
+                        style: TextStyle(fontSize: 12, color: context.fgMuted, fontStyle: FontStyle.italic),
+                      )
+                    else if (other?.online ?? false)
+                      Text(context.t('online'), style: TextStyle(fontSize: 12, color: context.fgMuted))
+                    else if (other != null)
+                      Text(other.username, style: TextStyle(fontSize: 12, color: context.fgMuted)),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [GlassIconButton(icon: Icons.info_outline_rounded, onTap: _chatMenu)],
       ),
-      body: Column(children: [
-        Expanded(
-          child: _loading
-              ? const Loader()
-              : ListView.builder(
-                  controller: _scroll,
-                  reverse: true,
-                  padding: EdgeInsets.fromLTRB(10, 10, 10, topInset(context)),
-                  itemCount: _messages.length + 1,
-                  itemBuilder: (_, i) {
-                    if (i == _messages.length) {
-                      return other == null ? const SizedBox(height: 20) : _ChatHeader(user: other);
-                    }
-                    final m = _messages[i];
-                    final prev = i + 1 < _messages.length ? _messages[i + 1] : null;
-                    final showTime = prev == null || m.createdAt - prev.createdAt > 30 * 60 * 1000;
-                    final mine = m.userId == me.id;
-                    return Column(children: [
-                      if (showTime)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          child: Text(_fmtTime(m.createdAt), style: TextStyle(fontSize: 12, color: context.fgMuted)),
-                        ),
-                      if (m.kind == 'system')
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          child: Text(
-                            m.text == 'left_group'
-                                ? '${_member(m.userId)?.username ?? ''} ${context.t('left_group')}'
-                                : context.t(m.text),
-                            style: TextStyle(fontSize: 12, color: context.fgMuted),
-                          ),
-                        )
-                      else
-                        _Bubble(
-                          m: m,
-                          mine: mine,
-                          sender: _conv.isGroup && !mine && (prev == null || prev.userId != m.userId) ? _member(m.userId) : null,
-                          onLongPress: () => _messageMenu(m),
-                          onDoubleTap: () => _react(m, '❤️'),
-                          onSwipeReply: () => setState(() => _replyTo = m),
-                        ),
-                      if (lastMine != null && m.id == lastMine.id && i == 0 && othersRead >= m.id)
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 6, top: 2),
-                            child: Text(context.t('seen'), style: TextStyle(fontSize: 11, color: context.fgMuted)),
-                          ),
-                        ),
-                    ]);
-                  },
-                ),
-        ),
-        // ---- yozish paneli ----
-        SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              if (_replyTo != null)
-                Glass(
-                  radius: 16,
-                  margin: const EdgeInsets.only(bottom: 6),
-                  padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
-                  child: Row(children: [
-                    Icon(Icons.reply_rounded, size: 18, color: context.fg),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _replyTo!.text.isNotEmpty ? _replyTo!.text : context.t('photo'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: context.fg),
-                      ),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(Icons.close_rounded, size: 18, color: context.fgMuted),
-                      onPressed: () => setState(() => _replyTo = null),
-                    ),
-                  ]),
-                ),
-              Glass(
-                radius: 28,
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  GestureDetector(
-                    onTap: () => _sendMedia(ImageSource.camera),
-                    child: Container(
-                      margin: const EdgeInsets.all(4),
-                      width: 38,
-                      height: 38,
-                      child: GlassPill(circle: true, shadow: false, child: Icon(Icons.photo_camera_rounded, color: context.onPill, size: 20)),
-                    ),
+      body: Column(
+        children: [
+          Expanded(
+            child: _loading
+                ? const Loader()
+                : ListView.builder(
+                    controller: _scroll,
+                    reverse: true,
+                    padding: EdgeInsets.fromLTRB(10, topInset(context) + 8, 10, 12),
+                    itemCount: _messages.length + 1,
+                    itemBuilder: (_, i) {
+                      if (i == _messages.length) {
+                        return other == null ? const SizedBox(height: 20) : _ChatHeader(user: other);
+                      }
+                      final m = _messages[i];
+                      final prev = i + 1 < _messages.length ? _messages[i + 1] : null;
+                      final showTime = prev == null || m.createdAt - prev.createdAt > 30 * 60 * 1000;
+                      final mine = m.userId == me.id;
+                      return Column(
+                        children: [
+                          if (showTime)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              child: Text(_fmtTime(m.createdAt), style: TextStyle(fontSize: 12, color: context.fgMuted)),
+                            ),
+                          if (m.kind == 'system')
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Text(
+                                m.text == 'left_group' ? '${_member(m.userId)?.username ?? ''} ${context.t('left_group')}' : context.t(m.text),
+                                style: TextStyle(fontSize: 12, color: context.fgMuted),
+                              ),
+                            )
+                          else
+                            _Bubble(
+                              m: m,
+                              mine: mine,
+                              sender: _conv.isGroup && !mine && (prev == null || prev.userId != m.userId) ? _member(m.userId) : null,
+                              onLongPress: () => _messageMenu(m),
+                              onDoubleTap: () => _react(m, '❤️'),
+                              onSwipeReply: () => setState(() => _replyTo = m),
+                            ),
+                          if (lastMine != null && m.id == lastMine.id && i == 0 && othersRead >= m.id)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: 6, top: 2),
+                                child: Text(context.t('seen'), style: TextStyle(fontSize: 11, color: context.fgMuted)),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
-                  Expanded(
-                    child: TextField(
-                      controller: _input,
-                      minLines: 1,
-                      maxLines: 5,
-                      style: TextStyle(color: context.fg),
-                      textCapitalization: TextCapitalization.sentences,
-                      decoration: InputDecoration(
-                        hintText: context.t('type_message'),
-                        hintStyle: TextStyle(color: context.fgMuted),
-                        border: InputBorder.none,
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
-                        isDense: true,
-                      ),
-                    ),
-                  ),
-                  if (_sending)
-                    const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)))
-                  else if (_input.text.trim().isEmpty) ...[
-                    GlassIconButton(icon: Icons.photo_outlined, onTap: () => _sendMedia(ImageSource.gallery)),
-                    GlassIconButton(icon: Icons.favorite_border_rounded, onTap: () => _send(kind: 'like', text: '❤️')),
-                  ] else
-                    TextButton(
-                      onPressed: () => _send(),
-                      child: Text(context.t('send'), style: const TextStyle(fontWeight: FontWeight.w800)),
-                    ),
-                ]),
-              ),
-            ]),
           ),
-        ),
-      ]),
+          // ---- yozish paneli ----
+          SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (_replyTo != null)
+                    Glass(
+                      radius: 16,
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+                      child: Row(
+                        children: [
+                          Icon(Icons.reply_rounded, size: 18, color: context.fg),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              _replyTo!.text.isNotEmpty ? _replyTo!.text : context.t('photo'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: context.fg),
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(Icons.close_rounded, size: 18, color: context.fgMuted),
+                            onPressed: () => setState(() => _replyTo = null),
+                          ),
+                        ],
+                      ),
+                    ),
+                  Glass(
+                    radius: 28,
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        GestureDetector(
+                          onTap: () => _sendMedia(ImageSource.camera),
+                          child: Container(
+                            margin: const EdgeInsets.all(4),
+                            width: 38,
+                            height: 38,
+                            child: GlassPill(circle: true, shadow: false, child: Icon(Icons.photo_camera_rounded, color: context.onPill, size: 20)),
+                          ),
+                        ),
+                        Expanded(
+                          child: TextField(
+                            controller: _input,
+                            minLines: 1,
+                            maxLines: 5,
+                            style: TextStyle(color: context.fg),
+                            textCapitalization: TextCapitalization.sentences,
+                            decoration: InputDecoration(
+                              hintText: context.t('type_message'),
+                              hintStyle: TextStyle(color: context.fgMuted),
+                              border: InputBorder.none,
+                              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+                              isDense: true,
+                            ),
+                          ),
+                        ),
+                        if (_sending)
+                          const Padding(
+                            padding: EdgeInsets.all(12),
+                            child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                          )
+                        else if (_input.text.trim().isEmpty) ...[
+                          GlassIconButton(icon: Icons.photo_outlined, onTap: () => _sendMedia(ImageSource.gallery)),
+                          GlassIconButton(
+                            icon: Icons.favorite_border_rounded,
+                            onTap: () => _send(kind: 'like', text: '❤️'),
+                          ),
+                        ] else
+                          TextButton(
+                            onPressed: () => _send(),
+                            child: Text(context.t('send'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -442,33 +486,25 @@ class _ChatHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 24),
-      child: Column(children: [
-        Avatar(user: user, size: 88, ring: 'none'),
-        const SizedBox(height: 10),
-        Text(user.displayName, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: context.fg)),
-        Text('${user.username} · mrgram', style: TextStyle(color: context.fgMuted)),
-        const SizedBox(height: 12),
-        GlassButton(
-          label: context.t('profile'),
-          primary: false,
-          expand: false,
-          height: 36,
-          onTap: () => openProfile(context, user.username),
-        ),
-      ]),
+      child: Column(
+        children: [
+          Avatar(user: user, size: 88, ring: 'none'),
+          const SizedBox(height: 10),
+          Text(
+            user.displayName,
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: context.fg),
+          ),
+          Text('${user.username} · mrgram', style: TextStyle(color: context.fgMuted)),
+          const SizedBox(height: 12),
+          GlassButton(label: context.t('profile'), primary: false, expand: false, height: 36, onTap: () => openProfile(context, user.username)),
+        ],
+      ),
     );
   }
 }
 
 class _Bubble extends StatefulWidget {
-  const _Bubble({
-    required this.m,
-    required this.mine,
-    required this.onLongPress,
-    required this.onDoubleTap,
-    required this.onSwipeReply,
-    this.sender,
-  });
+  const _Bubble({required this.m, required this.mine, required this.onLongPress, required this.onDoubleTap, required this.onSwipeReply, this.sender});
   final Message m;
   final bool mine;
   final User? sender;
@@ -492,59 +528,162 @@ class _BubbleState extends State<_Bubble> {
       case 'image':
         content = ClipRRect(
           borderRadius: BorderRadius.circular(18),
-          child: ConstrainedBox(constraints: BoxConstraints(maxWidth: maxW, maxHeight: 320), child: NetImage(m.mediaUrl, fit: BoxFit.cover)),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: maxW, maxHeight: 320),
+            child: NetImage(m.mediaUrl, fit: BoxFit.cover),
+          ),
         );
       case 'video':
         content = ClipRRect(
           borderRadius: BorderRadius.circular(18),
-          child: SizedBox(width: maxW * 0.8, height: 300, child: AutoVideo(url: m.mediaUrl, play: false)),
+          child: SizedBox(
+            width: maxW * 0.8,
+            height: 300,
+            child: AutoVideo(url: m.mediaUrl, play: false),
+          ),
         );
       case 'like':
         content = const Text('❤️', style: TextStyle(fontSize: 44));
       case 'post':
         final p = m.post;
-        content = GestureDetector(
-          onTap: p == null ? null : () => push(context, PostByIdScreen(id: p.id)),
-          child: Glass(
+        if (p == null || p.media.isEmpty) {
+          content = Glass(
             radius: 20,
-            child: SizedBox(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Text(context.t('error'), style: TextStyle(color: context.fgMuted)),
+            ),
+          );
+          break;
+        }
+        final first = p.media.first;
+        final video = first.isVideo;
+        // reel — tik ko'rinishda, rasm — o'z formatida (juda uzun bo'lib ketmasdan)
+        final ar = video ? first.aspect.clamp(0.5625, 0.8) : first.aspect.clamp(0.8, 1.91);
+        content = GestureDetector(
+          onTap: () => openPost(context, p),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: Container(
               width: maxW * 0.85,
-              child: p == null
-                  ? Padding(padding: const EdgeInsets.all(14), child: Text(context.t('error'), style: TextStyle(color: context.fgMuted)))
-                  : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: Row(children: [
-                          Avatar(user: p.user, size: 26, ring: 'none'),
-                          const SizedBox(width: 8),
-                          Text(p.user.username, style: TextStyle(fontWeight: FontWeight.w700, color: context.fg)),
-                        ]),
-                      ),
-                      AspectRatio(
-                        aspectRatio: 1,
-                        child: p.media.first.isVideo ? VideoThumb(url: p.media.first.url, thumb: p.media.first.thumb) : NetImage(p.media.first.url),
-                      ),
-                      if (p.caption.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: RichCaption(text: p.caption, username: p.user.username, maxLines: 2),
+              color: context.isDark ? const Color(0xFF1C1C1E) : const Color(0xFFF2F2F4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AspectRatio(
+                    aspectRatio: ar.toDouble(),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        video ? VideoThumb(url: first.url, thumb: first.thumb) : NetImage(first.url),
+                        Positioned(
+                          top: 0,
+                          left: 0,
+                          right: 0,
+                          child: Container(
+                            padding: const EdgeInsets.fromLTRB(10, 9, 10, 18),
+                            decoration: const BoxDecoration(
+                              gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x8C000000), Color(0x00000000)]),
+                            ),
+                            child: Row(
+                              children: [
+                                Avatar(user: p.user, size: 26, ring: 'none'),
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    p.user.username,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                      shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                    ]),
+                        if (video)
+                          const Center(
+                            child: Icon(
+                              Icons.play_arrow_rounded,
+                              size: 56,
+                              color: Colors.white,
+                              shadows: [Shadow(color: Colors.black54, blurRadius: 12)],
+                            ),
+                          ),
+                        if (video)
+                          const Positioned(
+                            left: 10,
+                            bottom: 10,
+                            child: Icon(
+                              Icons.slow_motion_video_rounded,
+                              size: 22,
+                              color: Colors.white,
+                              shadows: [Shadow(color: Colors.black54, blurRadius: 6)],
+                            ),
+                          ),
+                        if (p.media.length > 1)
+                          const Positioned(
+                            top: 10,
+                            right: 10,
+                            child: Icon(
+                              Icons.collections_rounded,
+                              size: 18,
+                              color: Colors.white,
+                              shadows: [Shadow(color: Colors.black54, blurRadius: 6)],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (p.caption.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+                      child: RichCaption(text: p.caption, username: p.user.username, maxLines: 2),
+                    ),
+                ],
+              ),
             ),
           ),
         );
       case 'story_reply':
-        content = Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
-          Text(context.t('replied_story'), style: TextStyle(fontSize: 12, color: context.fgMuted)),
-          const SizedBox(height: 4),
-          if (m.mediaUrl.isNotEmpty)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: SizedBox(width: 110, height: 180, child: NetImage(m.mediaUrl)),
-            ),
-          const SizedBox(height: 4),
-          _textBubble(context, m.text, mine, maxW),
-        ]);
+        content = Column(
+          crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          children: [
+            Text(context.t('replied_story'), style: TextStyle(fontSize: 12, color: context.fgMuted)),
+            const SizedBox(height: 4),
+            if (m.mediaUrl.isNotEmpty)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                // video story'ning eski javoblarida rasm o'rniga video manzili saqlangan — birinchi kadri ko'rsatiladi
+                child: SizedBox(
+                  width: 120,
+                  height: 200,
+                  child: RegExp(r'\.(mp4|mov|m4v|webm|3gp)$', caseSensitive: false).hasMatch(m.mediaUrl)
+                      ? Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            VideoThumb(url: m.mediaUrl),
+                            const Center(
+                              child: Icon(
+                                Icons.play_arrow_rounded,
+                                size: 40,
+                                color: Colors.white,
+                                shadows: [Shadow(color: Colors.black54, blurRadius: 10)],
+                              ),
+                            ),
+                          ],
+                        )
+                      : NetImage(m.mediaUrl),
+                ),
+              ),
+            const SizedBox(height: 4),
+            _textBubble(context, m.text, mine, maxW),
+          ],
+        );
       case 'deleted':
         content = Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -552,7 +691,10 @@ class _BubbleState extends State<_Bubble> {
             borderRadius: BorderRadius.circular(22),
             border: Border.all(color: context.fgMuted.withValues(alpha: 0.4)),
           ),
-          child: Text(context.t('msg_deleted'), style: TextStyle(color: context.fgMuted, fontStyle: FontStyle.italic)),
+          child: Text(
+            context.t('msg_deleted'),
+            style: TextStyle(color: context.fgMuted, fontStyle: FontStyle.italic),
+          ),
         );
       default:
         content = _textBubble(context, m.text, mine, maxW);
@@ -581,42 +723,46 @@ class _BubbleState extends State<_Bubble> {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Flexible(
-              child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
-                if (widget.sender != null)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 12, bottom: 2, top: 6),
-                    child: Text(widget.sender!.username, style: TextStyle(fontSize: 12, color: context.fgMuted)),
-                  ),
-                if (reply != null)
-                  Container(
-                    margin: const EdgeInsets.only(bottom: 2),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    constraints: BoxConstraints(maxWidth: maxW),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      color: context.isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
+              child: Column(
+                crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                children: [
+                  if (widget.sender != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 12, bottom: 2, top: 6),
+                      child: Text(widget.sender!.username, style: TextStyle(fontSize: 12, color: context.fgMuted)),
                     ),
-                    child: Text(
-                      reply['deleted'] == true ? context.t('msg_deleted') : '${reply['text'] ?? ''}'.isEmpty ? context.t('photo') : '${reply['text']}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 13, color: context.fgMuted),
-                    ),
-                  ),
-                content,
-                if (reactions.isNotEmpty)
-                  Transform.translate(
-                    offset: const Offset(0, -6),
-                    child: Glass(
-                      radius: 12,
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  if (reply != null)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 2),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      constraints: BoxConstraints(maxWidth: maxW),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        color: context.isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
+                      ),
                       child: Text(
-                        reactions.entries.map((e) => e.value > 1 ? '${e.key}${e.value}' : e.key).join(' '),
-                        style: const TextStyle(fontSize: 13),
+                        reply['deleted'] == true
+                            ? context.t('msg_deleted')
+                            : '${reply['text'] ?? ''}'.isEmpty
+                            ? context.t('photo')
+                            : '${reply['text']}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: context.fgMuted),
                       ),
                     ),
-                  ),
-              ]),
+                  content,
+                  if (reactions.isNotEmpty)
+                    Transform.translate(
+                      offset: const Offset(0, -6),
+                      child: Glass(
+                        radius: 12,
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        child: Text(reactions.entries.map((e) => e.value > 1 ? '${e.key}${e.value}' : e.key).join(' '), style: const TextStyle(fontSize: 13)),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ],
         ),
@@ -638,6 +784,9 @@ class _BubbleState extends State<_Bubble> {
         child: GlassPill(radius: 22, shadow: false, child: child),
       );
     }
-    return ConstrainedBox(constraints: BoxConstraints(maxWidth: maxW), child: Glass(radius: 22, shadow: false, child: child));
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxW),
+      child: Glass(radius: 22, shadow: false, child: child),
+    );
   }
 }

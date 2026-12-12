@@ -41,7 +41,7 @@ class _FollowListScreenState extends State<FollowListScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final me = AppScope.of(context).me!;
+    final me = AppScope.read(context).me!;
     final mine = me.username == widget.username;
     return Scaffold(
       extendBodyBehindAppBar: true,

@@ -192,7 +192,7 @@ class _CommentsViewState extends State<CommentsView> {
 
   @override
   Widget build(BuildContext context) {
-    final me = AppScope.of(context).me!;
+    final me = AppScope.read(context).me!;
     final items = <Widget>[];
     for (final c in _comments) {
       items.add(_tile(c));

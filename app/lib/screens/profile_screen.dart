@@ -36,17 +36,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool get _isMe => _user != null && _user!.followStatus == 'self';
 
   @override
+  void dispose() {
+    _app?.removeListener(_onApp);
+    super.dispose();
+  }
+
+  @override
   void initState() {
     super.initState();
     _load();
   }
 
+  AppState? _app;
+
+  void _onApp() {
+    final v = _app!.feedVersion;
+    if (v != _seenVersion) {
+      _seenVersion = v;
+      if (widget.isTab) _load();
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final v = AppScope.of(context).feedVersion;
-    if (_seenVersion != -1 && v != _seenVersion && widget.isTab) _load();
-    _seenVersion = v;
+    final s = AppScope.read(context);
+    if (!identical(s, _app)) {
+      _app?.removeListener(_onApp);
+      _app = s..addListener(_onApp);
+      _seenVersion = s.feedVersion;
+    }
   }
 
   Future<void> _load() async {
@@ -54,12 +73,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
       final r = await Api.instance.get('/users/${widget.username}');
       final u = User.fromJson(r['user'] as Json);
       if (!mounted) return;
+      // yangilanishda eski ro'yxatlar yangisi kelguncha ko'rinib turadi (sahifa sakramaydi)
       setState(() {
         _user = u;
         _error = null;
-        _posts = null;
-        _reels = null;
-        _tagged = null;
+        if (!u.canSee) _posts = null;
+        if (_tab != 1) _reels = null;
+        if (_tab != 2) _tagged = null;
       });
       if (u.canSee) {
         final res = await Future.wait([Api.instance.get('/users/${u.username}/posts'), Api.instance.get('/stories/highlights/${u.id}')]);
@@ -68,20 +88,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
           _posts = (res[0]['posts'] as List).cast<Json>().map(Post.fromJson).toList();
           _highlights = (res[1]['highlights'] as List).cast<Json>().map(Highlight.fromJson).toList();
         });
-        _loadTab(_tab);
+        _loadTab(_tab, force: true);
       }
     } catch (e) {
       if (mounted) setState(() => _error = e);
     }
   }
 
-  Future<void> _loadTab(int i) async {
+  Future<void> _loadTab(int i, {bool force = false}) async {
     final u = _user;
     if (u == null || !u.canSee) return;
-    if (i == 1 && _reels == null) {
+    if (i == 1 && (_reels == null || force)) {
       final r = await Api.instance.get('/users/${u.username}/reels');
       if (mounted) setState(() => _reels = (r['posts'] as List).cast<Json>().map(Post.fromJson).toList());
-    } else if (i == 2 && _tagged == null) {
+    } else if (i == 2 && (_tagged == null || force)) {
       final r = await Api.instance.get('/users/${u.username}/tagged');
       if (mounted) setState(() => _tagged = (r['posts'] as List).cast<Json>().map(Post.fromJson).toList());
     }
@@ -100,7 +120,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     try {
       final r = await Api.instance.post('/dm/direct/${_user!.id}');
       if (!mounted) return;
-      push(context, ChatScreen(conversation: Conversation.fromJson(r['conversation'] as Json)));
+      pushFull(context, ChatScreen(conversation: Conversation.fromJson(r['conversation'] as Json)));
     } catch (e) {
       if (mounted) toast(context, context.err(e));
     }
@@ -111,7 +131,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     showGlassMenu(anchor, [
       SheetAction(context.t('share_profile'), Icons.ios_share_rounded, () {
         Clipboard.setData(ClipboardData(text: '${Api.instance.baseUrl}/@${u.username}'));
-        toast(context, context.t('copy_link'));
+        toast(context, context.t('link_copied'));
       }),
       SheetAction(context.t(u.closeFriend ? 'remove_close_friend' : 'add_close_friend'), Icons.stars_rounded, () async {
         final r = u.closeFriend ? await Api.instance.delete('/users/${u.username}/close-friend') : await Api.instance.post('/users/${u.username}/close-friend');
@@ -124,7 +144,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         }),
       SheetAction(context.t('copy_link'), Icons.link_rounded, () {
         Clipboard.setData(ClipboardData(text: '${Api.instance.baseUrl}/@${u.username}'));
-        toast(context, context.t('copy_link'));
+        toast(context, context.t('link_copied'));
       }),
       null,
       SheetAction(context.t(u.blocked ? 'unblock' : 'block'), Icons.block_rounded, () async {
@@ -173,7 +193,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           onTap: _isMe ? () => showAccountSwitcher(context) : null,
           behavior: HitTestBehavior.opaque,
           child: Row(
-            mainAxisAlignment: widget.isTab ? MainAxisAlignment.center : MainAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
               if (u?.isPrivate ?? false) ...[Icon(Icons.lock_rounded, size: 14, color: context.fg), const SizedBox(width: 4)],
               Flexible(
@@ -190,10 +210,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ),
         actions: [
           if (_isMe)
-            GlassIconButton(
-              icon: Icons.menu_rounded,
-              dot: AppScope.of(context).updateAvailable,
-              onTap: () => push(context, const SettingsScreen()).then((_) => _load()),
+            ListenableBuilder(
+              listenable: AppScope.read(context),
+              builder: (context, _) => GlassIconButton(
+                icon: Icons.menu_rounded,
+                dot: AppScope.read(context).updateAvailable,
+                onTap: () => push(context, const SettingsScreen()).then((_) => _load()),
+              ),
             )
           else if (u != null)
             Builder(
@@ -361,20 +384,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 10),
           if (u.bio.isNotEmpty) RichCaption(text: u.bio, maxLines: 4),
           if (u.website.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Row(
-                children: [
-                  Icon(Icons.link_rounded, size: 15, color: context.fg),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      u.website.replaceFirst(RegExp(r'^https?://'), ''),
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: context.fg, fontWeight: FontWeight.w600, fontSize: 13.5),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => openUrl(context, u.website),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 3, bottom: 3),
+                child: Row(
+                  children: [
+                    Icon(Icons.link_rounded, size: 15, color: context.fg),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        u.website.replaceFirst(RegExp(r'^https?://'), ''),
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: context.fg, fontWeight: FontWeight.w600, fontSize: 13.5),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           if (u.mutual.isNotEmpty)
@@ -415,7 +442,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const SizedBox(width: 6),
                 _btn(context.t('share_profile'), () {
                   Clipboard.setData(ClipboardData(text: '${Api.instance.baseUrl}/@${u.username}'));
-                  toast(context, context.t('copy_link'));
+                  toast(context, context.t('link_copied'));
                 }),
                 const SizedBox(width: 6),
                 _SquareGlass(icon: Icons.person_add_alt_1_outlined, onTap: () => push(context, const DiscoverPeopleScreen())),

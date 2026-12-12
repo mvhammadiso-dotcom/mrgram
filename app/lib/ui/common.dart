@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import '../core/api.dart';
@@ -15,6 +16,9 @@ import 'glass.dart';
 
 // ---------- navigatsiya ----------
 Future<T?> push<T>(BuildContext context, Widget page) => Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
+
+/// Butun ekranda ochiladigan sahifa (pastki menyu ko'rinmaydi) — masalan, chat
+Future<T?> pushFull<T>(BuildContext context, Widget page) => Navigator.of(context, rootNavigator: true).push<T>(MaterialPageRoute(builder: (_) => page));
 
 void openProfile(BuildContext context, String username) => push(context, ProfileScreen(username: username));
 void openTag(BuildContext context, String tag) => push(context, TagScreen(tag: tag));
@@ -84,6 +88,27 @@ class RichCaption extends StatefulWidget {
   State<RichCaption> createState() => _RichCaptionState();
 }
 
+/// #teg, @foydalanuvchi va havolalar (https://..., www..., sayt.uz)
+final _tokenRe = RegExp(
+  r'([#@][\p{L}\p{N}_.]+)|(https?://\S+|www\.\S+|\b[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.(?:uz|com|ru|org|net|io|me|app|dev|co|info|xyz|tv|site|online|store|pro|tech|kz|tj|kg|edu|gov|link|bio)(?:/\S*)?)',
+  unicode: true,
+);
+
+/// Havolani telefon brauzerida ochish (faqat http/https)
+Future<void> openUrl(BuildContext context, String raw) async {
+  var s = raw.trim();
+  if (s.isEmpty) return;
+  if (!RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://').hasMatch(s)) s = 'https://$s';
+  final uri = Uri.tryParse(s);
+  var ok = false;
+  if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https') && uri.host.isNotEmpty) {
+    try {
+      ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {}
+  }
+  if (!ok && context.mounted) toast(context, context.t('link_open_failed'));
+}
+
 class _RichCaptionState extends State<RichCaption> {
   bool _expanded = false;
   final List<TapGestureRecognizer> _rec = [];
@@ -120,13 +145,19 @@ class _RichCaptionState extends State<RichCaption> {
         ),
       );
     }
-    final re = RegExp(r'([#@][\p{L}\p{N}_.]+)', unicode: true);
     var last = 0;
-    for (final m in re.allMatches(widget.text)) {
+    for (final m in _tokenRe.allMatches(widget.text)) {
       if (m.start > last) spans.add(TextSpan(text: widget.text.substring(last, m.start)));
-      final token = m.group(0)!;
-      final value = token.substring(1).replaceAll(RegExp(r'\.+$'), '');
-      spans.add(TextSpan(text: token, style: link, recognizer: _tap(() => token.startsWith('#') ? openTag(context, value) : openProfile(context, value))));
+      var token = m.group(0)!;
+      if (m.group(1) == null) {
+        // havola: oxiridagi tinish belgilari havolaga kirmaydi
+        final url = token.replaceAll(RegExp(r'[.,!?;:)\]]+$'), '');
+        spans.add(TextSpan(text: url, style: link, recognizer: _tap(() => openUrl(context, url))));
+        if (url.length < token.length) spans.add(TextSpan(text: token.substring(url.length)));
+      } else {
+        final value = token.substring(1).replaceAll(RegExp(r'\.+$'), '');
+        spans.add(TextSpan(text: token, style: link, recognizer: _tap(() => token.startsWith('#') ? openTag(context, value) : openProfile(context, value))));
+      }
       last = m.end;
     }
     if (last < widget.text.length) spans.add(TextSpan(text: widget.text.substring(last)));
@@ -349,11 +380,101 @@ class VideoThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (thumb.isNotEmpty) return NetImage(thumb, fit: fit);
-    return const DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF2C2C2E), Color(0xFF0A0A0B)]),
+    // muqova saqlanmagan (eski yoki muqovasiz yuklangan) video — qora o'rniga videoning birinchi kadri
+    return _FirstFrame(url: url, fit: fit);
+  }
+}
+
+class _ThumbPlaceholder extends StatelessWidget {
+  const _ThumbPlaceholder();
+  @override
+  Widget build(BuildContext context) => const DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF2C2C2E), Color(0xFF0A0A0B)]),
+    ),
+    child: Center(child: Icon(Icons.play_arrow_rounded, color: Colors.white70, size: 34)),
+  );
+}
+
+/// Videoning birinchi kadri (ijro etilmaydi, ovozsiz). Bir vaqtda faqat bir nechtasi ochiladi —
+/// qolganlari oddiy fon bilan turadi, telefon qotmasligi uchun.
+class _FirstFrame extends StatefulWidget {
+  const _FirstFrame({required this.url, required this.fit});
+  final String url;
+  final BoxFit fit;
+  @override
+  State<_FirstFrame> createState() => _FirstFrameState();
+}
+
+class _FirstFrameState extends State<_FirstFrame> {
+  static int _live = 0;
+  static const _max = 4;
+  VideoPlayerController? _c;
+  bool _ready = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _start();
+  }
+
+  @override
+  void didUpdateWidget(_FirstFrame old) {
+    super.didUpdateWidget(old);
+    if (old.url != widget.url) {
+      _stop();
+      _start();
+    }
+  }
+
+  void _start() {
+    final u = Api.instance.media(widget.url);
+    if (u.isEmpty || _live >= _max) return;
+    _live++;
+    final c = VideoPlayerController.networkUrl(Uri.parse(u), videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
+    _c = c;
+    c
+        .initialize()
+        .then((_) async {
+          if (!mounted || _c != c) return;
+          await c.setVolume(0);
+          // ba'zi videolarning 0-kadri qora — sal keyingisi olinadi
+          await c.seekTo(const Duration(milliseconds: 150));
+          if (mounted && _c == c) setState(() => _ready = true);
+        })
+        .catchError((_) {});
+  }
+
+  void _stop() {
+    final c = _c;
+    if (c == null) return;
+    _c = null;
+    _ready = false;
+    _live--;
+    c.dispose();
+  }
+
+  @override
+  void dispose() {
+    _stop();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _c;
+    if (c == null || !_ready || !c.value.isInitialized || c.value.size.isEmpty) return const _ThumbPlaceholder();
+    return ColoredBox(
+      color: Colors.black,
+      child: FittedBox(
+        fit: widget.fit,
+        clipBehavior: Clip.hardEdge,
+        child: SizedBox(
+          width: c.value.size.width,
+          height: c.value.size.height,
+          child: IgnorePointer(child: VideoPlayer(c)),
+        ),
       ),
-      child: Center(child: Icon(Icons.play_arrow_rounded, color: Colors.white70, size: 34)),
     );
   }
 }
@@ -505,7 +626,10 @@ class AutoVideoState extends State<AutoVideo> {
   Widget build(BuildContext context) {
     final v = c;
     if (_failed) {
-      return const ColoredBox(color: Colors.black, child: Center(child: Icon(Icons.error_outline, color: Colors.white54)));
+      return const ColoredBox(
+        color: Colors.black,
+        child: Center(child: Icon(Icons.error_outline, color: Colors.white54)),
+      );
     }
     if (v == null || !v.value.isInitialized) {
       return GestureDetector(
@@ -537,10 +661,17 @@ class AutoVideoState extends State<AutoVideo> {
           ? FittedBox(
               fit: BoxFit.cover,
               clipBehavior: Clip.hardEdge,
-              child: SizedBox(width: v.value.size.width, height: v.value.size.height, child: VideoPlayer(v)),
+              child: SizedBox(
+                width: v.value.size.width,
+                height: v.value.size.height,
+                child: IgnorePointer(child: VideoPlayer(v)),
+              ),
             )
           : Center(
-              child: AspectRatio(aspectRatio: aspect, child: VideoPlayer(v)),
+              child: AspectRatio(
+                aspectRatio: aspect,
+                child: IgnorePointer(child: VideoPlayer(v)),
+              ),
             ),
     );
   }
@@ -607,4 +738,5 @@ double bottomInset(BuildContext context) {
   // Asosiy oynada (Scaffold.extendBody) pastki padding suzuvchi menyu balandligini allaqachon o'z ichiga oladi
   return b >= 56 ? b + 12 : b + 24;
 }
+
 double topInset(BuildContext context) => MediaQuery.of(context).padding.top + GlassTopBar.height;

@@ -40,16 +40,31 @@ class FeedScreenState extends State<FeedScreen> {
     _load();
   }
 
+  AppState? _app;
+
+  /// Boshqa joyda post qo'shilsa/o'chirilsa lenta yangilanadi (boshqa o'zgarishlarda qayta qurilmaydi)
+  void _onApp() {
+    final v = _app!.feedVersion;
+    if (v != _seenVersion) {
+      _seenVersion = v;
+      _load();
+    }
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final v = AppScope.of(context).feedVersion;
-    if (_seenVersion != -1 && v != _seenVersion) _load();
-    _seenVersion = v;
+    final s = AppScope.read(context);
+    if (!identical(s, _app)) {
+      _app?.removeListener(_onApp);
+      _app = s..addListener(_onApp);
+      _seenVersion = s.feedVersion;
+    }
   }
 
   @override
   void dispose() {
+    _app?.removeListener(_onApp);
     _scroll.dispose();
     super.dispose();
   }
@@ -149,7 +164,7 @@ class FeedScreenState extends State<FeedScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final s = AppScope.of(context);
+    final s = AppScope.read(context);
     final me = s.me!;
     final hasMine = _tray.isNotEmpty && _tray.first.user.id == me.id;
     return Scaffold(
@@ -164,10 +179,13 @@ class FeedScreenState extends State<FeedScreen> {
             child: FloatingTopBar(
               leading: FloatingIconButton(icon: Icons.add_rounded, size: 28, onTap: () => openCreate(context).then((_) => _load())),
               title: const MrgramLogo(size: 24),
-              trailing: FloatingIconButton(
-                icon: Icons.favorite_border_rounded,
-                badge: s.unreadNotifications,
-                onTap: () => push(context, const NotificationsScreen()).then((_) => s.refreshCounters()),
+              trailing: ListenableBuilder(
+                listenable: s,
+                builder: (context, _) => FloatingIconButton(
+                  icon: Icons.favorite_border_rounded,
+                  badge: s.unreadNotifications,
+                  onTap: () => push(context, const NotificationsScreen()).then((_) => s.refreshCounters()),
+                ),
               ),
             ),
           ),
@@ -188,10 +206,10 @@ class FeedScreenState extends State<FeedScreen> {
           // ---- stories qatori ----
           SliverToBoxAdapter(
             child: SizedBox(
-              height: 118,
+              height: 116,
               child: ListView(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 4),
                 children: [
                   if (!hasMine)
                     _StoryBubble(user: me, label: context.t('your_story'), ring: 'none', add: true, onTap: () => openStoryCreate(context).then((_) => _load())),
@@ -237,6 +255,7 @@ class FeedScreenState extends State<FeedScreen> {
                   child: PostCard(
                     key: ValueKey(p.id),
                     post: p,
+                    list: _posts,
                     active: i == _activeIndex,
                     onDeleted: () => setState(() => _posts.removeWhere((x) => x.id == p.id)),
                   ),
@@ -298,19 +317,21 @@ class _StoryBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
+      behavior: HitTestBehavior.opaque,
       child: SizedBox(
-        width: 78,
+        width: 84,
         child: Column(
           children: [
             const SizedBox(height: 6),
+            // halqa bo'lmasa ham uning joyi saqlanadi — hamma doiralar bir xil o'lchamda, yozuvlar bir qatorda
             Stack(
               clipBehavior: Clip.none,
               children: [
-                Avatar(user: user, size: 64, ring: ring == 'none' ? 'none' : ring, closeFriends: closeFriends),
+                Avatar(user: user, size: 62, ring: ring, closeFriends: closeFriends, reserveRing: true),
                 if (add)
                   Positioned(
-                    right: 0,
-                    bottom: 0,
+                    right: 2,
+                    bottom: 2,
                     child: GestureDetector(
                       onTap: onAdd ?? onTap,
                       child: Container(
@@ -325,11 +346,20 @@ class _StoryBubble extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 6),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: context.fg, fontWeight: ring == 'unseen' ? FontWeight.w600 : FontWeight.w400),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.15),
+                style: TextStyle(
+                  fontSize: 12,
+                  color: ring == 'seen' ? context.fgMuted : context.fg,
+                  fontWeight: ring == 'unseen' ? FontWeight.w600 : FontWeight.w400,
+                ),
+              ),
             ),
           ],
         ),

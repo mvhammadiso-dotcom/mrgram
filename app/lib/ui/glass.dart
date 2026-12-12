@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -7,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
 import '../core/models.dart';
+import 'liquid_glass.dart';
 
 /// mrgram ranglari: monoxrom (AMOLED qora / toza oq). Rang faqat ma'no uchun:
 /// like — qizil, tasdiqlangan — ko'k, yaqin do'stlar — yashil.
@@ -40,13 +42,23 @@ ThemeData _buildTheme(Brightness b) {
     useMaterial3: true,
     colorScheme: scheme,
     brightness: b,
-    scaffoldBackgroundColor: Colors.transparent,
+    // sahifa foni to'liq: o'tish paytida ostidagi sahifa ko'rinib qolmaydi
+    scaffoldBackgroundColor: dark ? Colors.black : Colors.white,
     splashFactory: InkSparkle.splashFactory,
     splashColor: fg.withValues(alpha: 0.06),
     highlightColor: fg.withValues(alpha: 0.04),
     textTheme: Typography.material2021(platform: TargetPlatform.iOS).englishLike.apply(bodyColor: fg, displayColor: fg),
     // har bir ikonka ostida yumshoq soya — klassik 3D chuqurlik
-    iconTheme: IconThemeData(color: fg, shadows: [Shadow(color: Colors.black.withValues(alpha: dark ? 0.6 : 0.2), offset: const Offset(0, 1.3), blurRadius: dark ? 3 : 2)]),
+    iconTheme: IconThemeData(
+      color: fg,
+      shadows: [
+        Shadow(
+          color: Colors.black.withValues(alpha: dark ? 0.6 : 0.2),
+          offset: const Offset(0, 1.3),
+          blurRadius: dark ? 3 : 2,
+        ),
+      ],
+    ),
     dividerColor: dark ? Colors.white12 : Colors.black12,
     textSelectionTheme: TextSelectionThemeData(cursorColor: fg, selectionColor: fg.withValues(alpha: 0.25), selectionHandleColor: fg),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: fg),
@@ -121,6 +133,7 @@ class Glass extends StatelessWidget {
     final br = BorderRadius.circular(radius);
     final s = strength.clamp(0.0, 2.0);
     final floating = blur > 0;
+    if (floating && LiquidGlassShader.available) return _liquid(context, dark, s);
     // Suzuvchi (blur) shisha shaffofroq — orqadagi kontent ko'rinib turadi
     final colors = tint != null
         ? [tint!.withValues(alpha: 0.55), tint!.withValues(alpha: 0.35)]
@@ -172,6 +185,73 @@ class Glass extends StatelessWidget {
       ),
     );
   }
+}
+
+extension on Glass {
+  /// Haqiqiy liquid glass: orqa fon qirralarda sinadi (Impeller shader)
+  Widget _liquid(BuildContext context, bool dark, double s) {
+    final base = radius <= 24 ? LiquidGlassStyle.button(dark, strength: s) : LiquidGlassStyle.panel(dark, strength: s);
+    final style = tint == null
+        ? base
+        : LiquidGlassStyle(
+            glassThickness: base.glassThickness,
+            bezelWidth: base.bezelWidth,
+            tint: tint!.withValues(alpha: 0.5),
+            innerShadow: base.innerShadow,
+            innerShadowBlur: base.innerShadowBlur,
+            specularOpacity: base.specularOpacity,
+          );
+    final br = BorderRadius.circular(radius);
+    return Padding(
+      padding: margin,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: br,
+          boxShadow: shadow
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: dark ? 0.45 : 0.14),
+                    blurRadius: dark ? 22 : 24,
+                    offset: const Offset(0, 8),
+                  ),
+                  if (!dark) BoxShadow(color: Colors.black.withValues(alpha: 0.05), blurRadius: 2, offset: const Offset(0, 1)),
+                ]
+              : null,
+        ),
+        child: LiquidGlassClip(
+          radius: radius,
+          style: style,
+          backdropKey: grouped ? BackdropGroup.of(context)?.backdropKey : null,
+          child: CustomPaint(
+            foregroundPainter: _LiquidContourPainter(radius: radius, dark: dark),
+            child: Padding(padding: padding, child: child),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shisha chegarasi: bir xil rangli fon ustida ham shakl ko'rinib tursin (juda ingichka chiziq)
+class _LiquidContourPainter extends CustomPainter {
+  const _LiquidContourPainter({required this.radius, required this.dark});
+  final double radius;
+  final bool dark;
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final r = Radius.circular(math.min(radius, size.shortestSide / 2));
+    canvas.drawRRect(
+      RRect.fromRectAndRadius((Offset.zero & size).deflate(0.35), r),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.7
+        ..color = dark ? Colors.white.withValues(alpha: 0.14) : Colors.black.withValues(alpha: 0.09),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_LiquidContourPainter old) => old.radius != radius || old.dark != dark;
 }
 
 /// Liquid glass filtri: orqa fon xiralashadi. Rang matritsasi qo'shilmaydi —
@@ -517,17 +597,39 @@ class Glyph3D extends StatelessWidget {
     final white = base.computeLuminance() > 0.6;
     final top = white ? Colors.white : Color.lerp(base, Colors.white, 0.38)!;
     final bottom = white ? const Color(0xFFBDBDC2) : base;
-    return Stack(alignment: Alignment.center, children: [
-      // soya alohida chiziladi (gradient uni bo'yab yubormasligi uchun)
-      Icon(icon, size: size, color: Colors.transparent, shadows: [
-        Shadow(color: Colors.black.withValues(alpha: dark || white ? 0.6 : 0.22), offset: const Offset(0, 1.4), blurRadius: dark || white ? 3 : 2),
-      ]),
-      ShaderMask(
-        blendMode: BlendMode.srcIn,
-        shaderCallback: (r) => LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [top, bottom]).createShader(r),
-        child: Icon(icon, size: size, color: Colors.white, shadows: const []),
+    // Gradient to'g'ridan-to'g'ri belgi harfiga beriladi (ShaderMask kabi alohida qatlam ochilmaydi — tez)
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Center(
+        child: Text(
+          String.fromCharCode(icon.codePoint),
+          textDirection: TextDirection.ltr,
+          textScaler: TextScaler.noScaling,
+          style: TextStyle(
+            inherit: false,
+            fontSize: size,
+            height: 1,
+            fontFamily: icon.fontFamily,
+            package: icon.fontPackage,
+            fontFamilyFallback: icon.fontFamilyFallback,
+            foreground: Paint()
+              ..shader = LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [top, bottom],
+              ).createShader(Rect.fromLTWH(0, 0, size, size)),
+            shadows: [
+              Shadow(
+                color: Colors.black.withValues(alpha: dark || white ? 0.6 : 0.22),
+                offset: const Offset(0, 1.4),
+                blurRadius: dark || white ? 3 : 2,
+              ),
+            ],
+          ),
+        ),
       ),
-    ]);
+    );
   }
 }
 
@@ -545,13 +647,20 @@ class FloatingTopBar extends StatelessWidget {
       padding: EdgeInsets.fromLTRB(10, MediaQuery.paddingOf(context).top + 3, 10, 0),
       child: SizedBox(
         height: 44,
-        child: Row(children: [
-          leading,
-          const Spacer(),
-          FloatingGlass(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: Center(child: title))),
-          const Spacer(),
-          trailing,
-        ]),
+        child: Row(
+          children: [
+            leading,
+            const Spacer(),
+            FloatingGlass(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: Center(child: title),
+              ),
+            ),
+            const Spacer(),
+            trailing,
+          ],
+        ),
       ),
     );
   }
@@ -564,12 +673,12 @@ class FloatingGlass extends StatelessWidget {
   final bool circle;
   @override
   Widget build(BuildContext context) => Glass(
-        radius: 22,
-        blur: 16,
-        grouped: true,
-        strength: 1.15,
-        child: SizedBox(width: circle ? 44 : null, height: 44, child: child),
-      );
+    radius: 22,
+    blur: 16,
+    grouped: true,
+    strength: 1.15,
+    child: SizedBox(width: circle ? 44 : null, height: 44, child: child),
+  );
 }
 
 /// Suzuvchi doira shaklidagi tugma; nishon (badge) shishadan tashqarida, kesilib qolmaydi
@@ -581,40 +690,57 @@ class FloatingIconButton extends StatelessWidget {
   final double size;
   @override
   Widget build(BuildContext context) {
-    return Stack(clipBehavior: Clip.none, children: [
-      FloatingGlass(
-        circle: true,
-        child: InkResponse(
-          onTap: onTap,
-          radius: 22,
-          child: Center(child: Glyph3D(icon, size: size)),
-        ),
-      ),
-      if (badge > 0)
-        Positioned(
-          right: -3,
-          top: -3,
-          child: IgnorePointer(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              constraints: const BoxConstraints(minWidth: 18),
-              decoration: BoxDecoration(
-                color: Brand.like,
-                borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: context.bg, width: 1.5),
-              ),
-              child: Text(badge > 99 ? '99+' : '$badge',
-                  textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700)),
-            ),
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        FloatingGlass(
+          circle: true,
+          child: InkResponse(
+            onTap: onTap,
+            radius: 22,
+            child: Center(child: Glyph3D(icon, size: size)),
           ),
         ),
-    ]);
+        if (badge > 0)
+          Positioned(
+            right: -3,
+            top: -3,
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                constraints: const BoxConstraints(minWidth: 18),
+                decoration: BoxDecoration(
+                  color: Brand.like,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: context.bg, width: 1.5),
+                ),
+                child: Text(
+                  badge > 99 ? '99+' : '$badge',
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 }
 
-/// Yuqori panel: butun eni bo'ylab shaffof liquid glass qatlami (kontent ostidan ko'rinib turadi)
+/// Yuqori panel: umumiy fon yo'q (shaffof). Orqaga tugmasi, sarlavha va har bir amal tugmasi
+/// alohida-alohida suzuvchi liquid glass bo'laklari — ular orasidan kontent ko'rinib turadi.
 class GlassTopBar extends StatelessWidget implements PreferredSizeWidget {
-  const GlassTopBar({super.key, this.title, this.leading, this.actions = const [], this.titleWidget, this.back = true, this.large});
+  const GlassTopBar({
+    super.key,
+    this.title,
+    this.leading,
+    this.actions = const [],
+    this.titleWidget,
+    this.back = true,
+    this.large,
+    this.titlePadding = const EdgeInsets.symmetric(horizontal: 16),
+    this.center,
+  });
   final String? title;
   final Widget? titleWidget;
   final Widget? leading;
@@ -624,62 +750,80 @@ class GlassTopBar extends StatelessWidget implements PreferredSizeWidget {
   /// Katta sarlavha (asosiy bo'limlar). null — orqaga tugmasi bo'lmasa katta
   final bool? large;
 
+  /// Sarlavha kapsulasining ichki chekkalari (masalan, avatar bilan boshlansa — chapda kichikroq)
+  final EdgeInsetsGeometry titlePadding;
+
+  /// Sarlavha o'rtada turadimi. null — chapda tugma bor asosiy bo'limlarda o'rtada
+  final bool? center;
+
   static const double height = 50;
 
   @override
   Size get preferredSize => const Size.fromHeight(height);
+
+  /// Amal tugmasini alohida shisha bo'lakka joylaydi (tugma o'zi shisha bo'lsa — o'zgarishsiz)
+  static Widget _piece(Widget a) {
+    if (a is GlassButton) return Center(child: a);
+    if (a is Padding && a.child is GlassButton) return Center(child: a.child);
+    return FloatingGlass(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 44),
+        child: Center(widthFactor: 1, child: a),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final canPop = back && Navigator.of(context).canPop();
     final big = large ?? !canPop;
     final top = MediaQuery.paddingOf(context).top;
-    return ClipRect(
-      child: BackdropFilter.grouped(
-        filter: liquidFilter(22),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [context.bg.withValues(alpha: 0.86), context.bg.withValues(alpha: 0.66)],
-            ),
-            border: Border(bottom: BorderSide(color: context.hairline, width: 0.5)),
-          ),
-          child: Padding(
-            padding: EdgeInsets.only(top: top),
-            child: SizedBox(
-              height: height,
-              child: Row(
-                children: [
-                  if (leading != null)
-                    leading!
-                  else if (canPop)
-                    GlassIconButton(icon: Icons.arrow_back_rounded, size: 25, onTap: () => Navigator.of(context).maybePop())
-                  else
-                    const SizedBox(width: 12),
-                  const SizedBox(width: 2),
-                  Expanded(
-                    child:
-                        titleWidget ??
-                        Text(
-                          title ?? '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: big ? 21 : 17,
-                            fontWeight: big ? FontWeight.w800 : FontWeight.w700,
-                            letterSpacing: big ? -0.4 : -0.2,
-                            color: context.fg,
-                          ),
-                        ),
+    final lead = leading != null
+        ? _piece(leading!)
+        : canPop
+        ? FloatingIconButton(icon: Icons.arrow_back_rounded, size: 24, onTap: () => Navigator.of(context).maybePop())
+        : null;
+    final hasTitle = titleWidget != null || (title?.isNotEmpty ?? false);
+    final centered = center ?? (big && leading != null);
+    Widget? pill;
+    if (hasTitle) {
+      pill = FloatingGlass(
+        child: Padding(
+          padding: titlePadding,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            widthFactor: 1,
+            child:
+                titleWidget ??
+                Text(
+                  title!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: big ? 20 : 17,
+                    fontWeight: big ? FontWeight.w800 : FontWeight.w700,
+                    letterSpacing: big ? -0.4 : -0.2,
+                    color: context.fg,
                   ),
-                  ...actions,
-                  const SizedBox(width: 4),
-                ],
-              ),
-            ),
+                ),
           ),
+        ),
+      );
+    }
+    return Padding(
+      padding: EdgeInsets.fromLTRB(10, top + 3, 10, 0),
+      child: SizedBox(
+        height: 44,
+        child: Row(
+          children: [
+            if (lead != null) ...[lead, const SizedBox(width: 8)],
+            Expanded(
+              child: pill == null ? const SizedBox.shrink() : Align(alignment: centered ? Alignment.center : Alignment.centerLeft, child: pill),
+            ),
+            for (final a in actions) ...[const SizedBox(width: 8), _piece(a)],
+            // o'rtadagi sarlavha haqiqatan o'rtada turishi uchun: chapda tugma bo'lib, o'ngda bo'lmasa
+            if (centered && actions.isEmpty && lead != null) const SizedBox(width: 52),
+          ],
         ),
       ),
     );
@@ -991,9 +1135,12 @@ class NetImage extends StatelessWidget {
 
 /// Avatar: story bo'lsa atrofida gradient halqa (ko'rilmagan) yoki kulrang (ko'rilgan)
 class Avatar extends StatelessWidget {
-  const Avatar({super.key, required this.user, this.size = 40, this.ring, this.onTap, this.closeFriends = false});
+  const Avatar({super.key, required this.user, this.size = 40, this.ring, this.onTap, this.closeFriends = false, this.reserveRing = false});
   final User? user;
   final double size;
+
+  /// Halqa bo'lmasa ham uning o'rni bo'sh qoldiriladi (storis qatorida hamma doiralar teng bo'lishi uchun)
+  final bool reserveRing;
 
   /// null bo'lsa user.story dan olinadi
   final String? ring;
@@ -1027,9 +1174,10 @@ class Avatar extends StatelessWidget {
       ),
     );
     Widget w = inner;
+    final gap = size * 0.06 + 1;
+    final stroke = size * 0.05 + 1.2;
+    if (ringState == 'none' && reserveRing) w = Padding(padding: EdgeInsets.all(gap + stroke), child: inner);
     if (ringState != 'none') {
-      final gap = size * 0.06 + 1;
-      final stroke = size * 0.05 + 1.2;
       w = Container(
         padding: EdgeInsets.all(stroke),
         decoration: BoxDecoration(
@@ -1059,11 +1207,12 @@ class VerifiedBadge extends StatelessWidget {
   );
 }
 
-/// Ko'rilmagan story halqasi: xrom (metall) monoxrom gradient
-Gradient storyRing(BuildContext context) => SweepGradient(
-  colors: context.isDark
-      ? const [Colors.white, Color(0xFF8E8E93), Colors.white, Color(0xFFB0B0B5), Colors.white]
-      : const [Color(0xFF0A0A0A), Color(0xFF6E6E73), Color(0xFF0A0A0A), Color(0xFF48484A), Color(0xFF0A0A0A)],
+/// Ko'rilmagan story halqasi: aralash rangli — mrgram'ning o'z sovuq "aurora" ranglari
+/// (zumrad → moviy → ko'k → binafsha). Ko'rilgani — rangsiz kulrang halqa.
+Gradient storyRing(BuildContext context) => const SweepGradient(
+  transform: GradientRotation(-0.9),
+  colors: [Color(0xFF00E5B0), Color(0xFF00B8FF), Color(0xFF3A63FF), Color(0xFF8A3DFF), Color(0xFF00E5B0)],
+  stops: [0.0, 0.27, 0.52, 0.78, 1.0],
 );
 
 /// Pastdan chiqadigan liquid glass panel
@@ -1276,27 +1425,88 @@ Future<bool> confirmDialog(BuildContext context, String title, String ok, String
   return r ?? false;
 }
 
+/// Qisqa xabar. Ilova ustidagi umumiy qatlamda o'z taymeri bilan ko'rsatiladi —
+/// qaysi menyu yoki oyna ochiq bo'lishidan qat'i nazar 2 soniyada yo'qoladi.
+OverlayEntry? _toastEntry;
+Timer? _toastTimer;
+
 void toast(BuildContext context, String text) {
-  final m = ScaffoldMessenger.maybeOf(context);
-  m?.hideCurrentSnackBar();
-  m?.showSnackBar(
-    SnackBar(
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: Colors.transparent,
-      elevation: 0,
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 96),
-      content: Glass(
-        radius: 16,
-        blur: 18,
-        strength: 1.5,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-        child: Text(
-          text,
-          style: TextStyle(color: context.fg, fontWeight: FontWeight.w600, fontSize: 14),
+  final overlay = Overlay.maybeOf(context, rootOverlay: true);
+  if (overlay == null) return;
+  _toastTimer?.cancel();
+  _toastEntry?.remove();
+  final entry = OverlayEntry(builder: (_) => _Toast(text: text));
+  _toastEntry = entry;
+  overlay.insert(entry);
+  _toastTimer = Timer(const Duration(milliseconds: 2300), () {
+    if (_toastEntry == entry) _toastEntry = null;
+    if (entry.mounted) entry.remove();
+  });
+}
+
+class _Toast extends StatefulWidget {
+  const _Toast({required this.text});
+  final String text;
+  @override
+  State<_Toast> createState() => _ToastState();
+}
+
+class _ToastState extends State<_Toast> {
+  bool _shown = false;
+  Timer? _hide;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() => _shown = true);
+    });
+    _hide = Timer(const Duration(milliseconds: 2000), () {
+      if (mounted) setState(() => _shown = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _hide?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.paddingOf(context).bottom + MediaQuery.viewInsetsOf(context).bottom + 92;
+    return Positioned(
+      left: 16,
+      right: 16,
+      bottom: bottom,
+      child: IgnorePointer(
+        child: AnimatedOpacity(
+          opacity: _shown ? 1 : 0,
+          duration: const Duration(milliseconds: 180),
+          child: AnimatedSlide(
+            offset: _shown ? Offset.zero : const Offset(0, 0.3),
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            child: Center(
+              child: Material(
+                type: MaterialType.transparency,
+                child: Glass(
+                  radius: 18,
+                  blur: 18,
+                  strength: 1.5,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                  child: Text(
+                    widget.text,
+                    style: TextStyle(color: context.fg, fontWeight: FontWeight.w600, fontSize: 14),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Bo'sh holat / xato ko'rsatkichi

@@ -229,8 +229,12 @@ class AppState extends ChangeNotifier {
     try {
       final n = await Api.instance.get('/notifications/unread');
       final d = await Api.instance.get('/dm');
-      unreadNotifications = (n['count'] as num?)?.toInt() ?? 0;
-      unreadChats = (d['unreadTotal'] as num?)?.toInt() ?? 0;
+      final notif = (n['count'] as num?)?.toInt() ?? 0;
+      final chats = (d['unreadTotal'] as num?)?.toInt() ?? 0;
+      // o'zgarmagan bo'lsa ilova qayta qurilmaydi
+      if (notif == unreadNotifications && chats == unreadChats) return;
+      unreadNotifications = notif;
+      unreadChats = chats;
       notifyListeners();
     } catch (_) {}
   }
@@ -296,6 +300,17 @@ class AppState extends ChangeNotifier {
     unreadNotifications = 0;
     notifyListeners();
   }
+}
+
+/// Faqat til: tarjima qilingan matnlar boshqa o'zgarishlarda (xabar, hisoblagich) qayta qurilmaydi
+class LangScope extends InheritedWidget {
+  const LangScope({super.key, required this.lang, required super.child});
+  final String lang;
+
+  static String of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<LangScope>()?.lang ?? AppScope.read(context).lang;
+
+  @override
+  bool updateShouldNotify(LangScope oldWidget) => oldWidget.lang != lang;
 }
 
 /// Holatni widget daraxti bo'ylab tarqatish

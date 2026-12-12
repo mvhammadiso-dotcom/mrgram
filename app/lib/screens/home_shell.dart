@@ -9,6 +9,7 @@ import '../core/notifier.dart';
 import '../core/permissions.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
+import '../ui/liquid_glass.dart';
 import 'accounts_sheet.dart';
 import 'chat_screen.dart';
 import 'notifications_screen.dart';
@@ -32,6 +33,9 @@ class HomeShellState extends State<HomeShell> {
   final _feedKey = GlobalKey<FeedScreenState>();
   final _navKeys = List.generate(5, (_) => GlobalKey<NavigatorState>());
 
+  /// Har bo'limning hero boshqaruvchisi bir marta yaratiladi (har qayta qurishda yangisi emas)
+  final _heroes = List.generate(5, (_) => MaterialApp.createMaterialHeroController());
+
   /// Bo'limlar birinchi ochilganda quriladi (ilova tezroq ochiladi)
   final _built = <int>{_feed};
 
@@ -51,6 +55,9 @@ class HomeShellState extends State<HomeShell> {
   @override
   void dispose() {
     if (Notifier.onTap == _onNotificationTap) Notifier.onTap = null;
+    for (final h in _heroes) {
+      h.dispose();
+    }
     super.dispose();
   }
 
@@ -75,7 +82,7 @@ class HomeShellState extends State<HomeShell> {
         final r = await Api.instance.get('/dm/${payload.substring(5)}');
         final c = Conversation.fromJson(r['conversation'] as Json);
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          _navKeys[_inbox].currentState?.push(MaterialPageRoute(builder: (_) => ChatScreen(conversation: c)));
+          if (mounted) Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => ChatScreen(conversation: c)));
         });
       } catch (_) {}
     }
@@ -105,7 +112,7 @@ class HomeShellState extends State<HomeShell> {
     return TickerMode(
       enabled: i == _tab,
       child: HeroControllerScope(
-        controller: MaterialApp.createMaterialHeroController(),
+        controller: _heroes[i],
         child: Navigator(
           key: _navKeys[i],
           onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => root()),
@@ -116,7 +123,7 @@ class HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
-    final s = AppScope.of(context);
+    final s = AppScope.read(context);
     final me = s.me!;
     final darkBar = _tab == _reels;
     return PopScope(
@@ -142,35 +149,42 @@ class HomeShellState extends State<HomeShell> {
             _tabNav(_profile, () => ProfileScreen(username: me.username, isTab: true)),
           ],
         ),
-        bottomNavigationBar: Theme(
-          // Reels ustida menyu doim qorong'i shisha
-          data: darkBar ? buildTheme(Brightness.dark) : Theme.of(context),
-          child: Builder(
-            builder: (context) => LiquidNavBar(
-              index: _tab,
-              // Reels'da menyu qora fon ustida — xiralashtirish kerak emas (video ustida har kadrda qayta hisoblanmaydi)
-              solid: darkBar,
-              onTap: _select,
-              items: [
-                NavEntry(Icons.home_outlined, Icons.home_rounded, context.t('home')),
-                NavEntry(Icons.slow_motion_video_rounded, Icons.smart_display_rounded, context.t('reels')),
-                NavEntry(Icons.near_me_outlined, Icons.near_me_rounded, context.t('messages'), badge: s.unreadChats),
-                NavEntry(Icons.search_rounded, Icons.manage_search_rounded, context.t('explore')),
-                NavEntry(null, null, context.t('profile'), dot: s.updateAvailable),
-              ],
-              profile: (selected) => Container(
-                padding: const EdgeInsets.all(1.6),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: selected ? context.fg : Colors.transparent, width: 1.6),
+        // menyu (nishonlar, avatar) holat o'zgarganda faqat o'zi qayta quriladi
+        bottomNavigationBar: ListenableBuilder(
+          listenable: s,
+          builder: (context, _) {
+            final me = s.me!;
+            return Theme(
+              // Reels ustida menyu doim qorong'i shisha
+              data: darkBar ? buildTheme(Brightness.dark) : Theme.of(context),
+              child: Builder(
+                builder: (context) => LiquidNavBar(
+                  index: _tab,
+                  // Reels'da menyu qora fon ustida — xiralashtirish kerak emas (video ustida har kadrda qayta hisoblanmaydi)
+                  solid: darkBar,
+                  onTap: _select,
+                  items: [
+                    NavEntry(Icons.home_outlined, Icons.home_rounded, context.t('home')),
+                    NavEntry(Icons.slow_motion_video_rounded, Icons.smart_display_rounded, context.t('reels')),
+                    NavEntry(Icons.near_me_outlined, Icons.near_me_rounded, context.t('messages'), badge: s.unreadChats),
+                    NavEntry(Icons.search_rounded, Icons.manage_search_rounded, context.t('explore')),
+                    NavEntry(null, null, context.t('profile'), dot: s.updateAvailable),
+                  ],
+                  profile: (selected) => Container(
+                    padding: const EdgeInsets.all(1.6),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: selected ? context.fg : Colors.transparent, width: 1.6),
+                    ),
+                    child: Avatar(user: me, size: 26, ring: 'none'),
+                  ),
+                  onLongPress: (i) {
+                    if (i == _profile) showAccountSwitcher(context);
+                  },
                 ),
-                child: Avatar(user: me, size: 26, ring: 'none'),
               ),
-              onLongPress: (i) {
-                if (i == _profile) showAccountSwitcher(context);
-              },
-            ),
-          ),
+            );
+          },
         ),
       ),
     );
@@ -263,11 +277,7 @@ class LiquidNavBar extends StatelessWidget {
     final sel = i == index;
     final Widget icon = e.icon == null
         ? profile(sel)
-        : AnimatedScale(
-            scale: sel ? 1.08 : 1,
-            duration: const Duration(milliseconds: 200),
-            child: Glyph3D(sel ? e.active! : e.icon!, size: 26),
-          );
+        : AnimatedScale(scale: sel ? 1.08 : 1, duration: const Duration(milliseconds: 200), child: Glyph3D(sel ? e.active! : e.icon!, size: 26));
     if (e.badge == 0 && !e.dot) return icon;
     return Stack(
       clipBehavior: Clip.none,
@@ -312,6 +322,9 @@ class _Lens extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = context.isDark;
+    if (LiquidGlassShader.available) {
+      return LiquidGlassClip(radius: 26, style: LiquidGlassStyle.switcher(dark), child: const SizedBox.expand());
+    }
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(26),
