@@ -12,3 +12,6 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# CI'da secret'dan yasaladi (push/Firebase) — repoga qo'shilmaydi
+app/src/main/res/values/firebase.xml

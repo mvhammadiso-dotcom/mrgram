@@ -66,6 +66,19 @@ jobs:
           keytool -list -keystore app/release.jks -storepass "$KEYSTORE_PASS" -alias "$KEY_ALIAS" > /dev/null || { echo "::error::ANDROID_KEYSTORE_PASSWORD yoki ANDROID_KEY_ALIAS noto'g'ri"; exit 1; }
           printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$KEYSTORE_PASS" "$KEY_ALIAS" "$KEYSTORE_PASS" > key.properties
           echo "Doimiy kalit bilan imzolanadi"
+      - name: Firebase (push bildirishnomalar)
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo "::warning::GOOGLE_SERVICES_JSON secret'i yo'q — ilova push (Firebase) bildirishnomalarisiz yig'iladi"
+            exit 0
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > "$RUNNER_TEMP/gs.json"
+          python3 app/tool/firebase_values.py "$RUNNER_TEMP/gs.json" uz.mrgram.mrgram > app/android/app/src/main/res/values/firebase.xml
+          rm -f "$RUNNER_TEMP/gs.json"
+          echo "Firebase sozlandi: $(grep -c '<string' app/android/app/src/main/res/values/firebase.xml) qiymat"
+
       - name: APK yig'ish
         working-directory: app
         run: |

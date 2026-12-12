@@ -161,6 +161,7 @@ const Map<String, List<String>> _t = {
   'n_tagged': ['sizni postda belgiladi', 'отметил(а) вас на фото', 'tagged you in a post'],
   'n_comment_like': ['izohingizni yoqtirdi:', 'нравится ваш комментарий:', 'liked your comment:'],
   'n_story_like': ["story'ingizni yoqtirdi", 'нравится ваша история', 'liked your story'],
+  'n_follow_request': ["sizga obuna bo'lishni so'radi", 'хочет подписаться на вас', 'requested to follow you'],
   'no_notifications': ["Hozircha bildirishnomalar yo'q", 'Пока нет уведомлений', 'No notifications yet'],
   'today': ['Bugun', 'Сегодня', 'Today'],
   'this_week': ['Shu hafta', 'На этой неделе', 'This week'],

@@ -163,6 +163,7 @@ r.post('/login', (req, res) => {
 
 r.post('/logout', auth, (req, res) => {
   q.run('DELETE FROM sessions WHERE token=?', req.token);
+  q.run('DELETE FROM push_tokens WHERE session=?', req.token);
   res.json({ ok: true });
 });
 

@@ -6,6 +6,7 @@ const crypto = require('node:crypto');
 const express = require('express');
 const { q, MEDIA_DIR } = require('../db');
 const { uploadMedia } = require('../storage');
+const pushes = require('../push');
 const { now, fail, auth, userMini, followStatus, serializeNotification, int, str } = require('../core');
 
 const r = express.Router();
@@ -48,6 +49,20 @@ r.post('/media', authOrAdmin, express.raw({ type: () => true, limit: `${MAX_MB}m
 });
 
 r.use(auth);
+
+// ---------- push (FCM) tokenlari ----------
+// Telefon o'z tokenini yuboradi; javobda server push yubora oladimi (FCM sozlanganmi) — shu ko'rsatiladi
+r.post('/push/token', (req, res) => {
+  const token = str(req.body.token, 4096).trim();
+  if (!token) fail(400, 'empty');
+  pushes.registerToken(req.uid, req.token, token, str(req.body.lang, 5));
+  res.json({ ok: true, enabled: pushes.enabled() });
+});
+r.post('/push/unregister', (req, res) => {
+  const token = str(req.body.token, 4096).trim();
+  if (token) pushes.removeToken(token);
+  res.json({ ok: true });
+});
 
 // ---------- bildirishnomalar ----------
 r.get('/notifications', (req, res) => {

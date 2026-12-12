@@ -234,6 +234,15 @@ CREATE TABLE IF NOT EXISTS post_views (
   PRIMARY KEY (user_id, post_id)
 );
 CREATE INDEX IF NOT EXISTS idx_post_views_post ON post_views(post_id);
+-- telefonlarning push (FCM) tokenlari; sessiya tugasa (chiqish) — push ham to'xtaydi
+CREATE TABLE IF NOT EXISTS push_tokens (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session TEXT NOT NULL,
+  lang TEXT NOT NULL DEFAULT 'uz',
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_tokens_user ON push_tokens(user_id);
 `);
 
 // Eski bazalar uchun yangi ustunlar (migratsiya)

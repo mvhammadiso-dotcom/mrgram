@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'models.dart';
 import 'notifier.dart';
+import 'push.dart';
 import 'realtime.dart';
 import 'updater.dart';
 
@@ -20,12 +21,8 @@ class SavedAccount {
 
   User get user => User(id: id, username: username, avatar: avatar);
   Json toJson() => {'id': id, 'username': username, 'avatar': avatar, 'token': token};
-  static SavedAccount fromJson(Json j) => SavedAccount(
-        id: (j['id'] as num).toInt(),
-        username: '${j['username'] ?? ''}',
-        avatar: '${j['avatar'] ?? ''}',
-        token: '${j['token'] ?? ''}',
-      );
+  static SavedAccount fromJson(Json j) =>
+      SavedAccount(id: (j['id'] as num).toInt(), username: '${j['username'] ?? ''}', avatar: '${j['avatar'] ?? ''}', token: '${j['token'] ?? ''}');
 }
 
 /// Ilovaning umumiy holati: kirgan foydalanuvchi, til, mavzu, o'qilmaganlar soni
@@ -53,6 +50,9 @@ class AppState extends ChangeNotifier {
 
   /// Ilova oldingi planda turibdimi (aks holda real vaqt hodisalari tizim bildirishnomasi bo'lib chiqadi)
   bool foreground = true;
+
+  /// Hozir ochiq turgan chat (uning xabarlari uchun bildirishnoma chiqmaydi)
+  static int? openChatId;
 
   Future<void> init() async {
     Updater.instance.available.addListener(notifyListeners);
@@ -110,7 +110,10 @@ class AppState extends ChangeNotifier {
     lang = l;
     final p = await SharedPreferences.getInstance();
     await p.setString('lang', l);
-    if (me != null) Api.instance.patch('/auth/me', {'lang': l}).ignore();
+    if (me != null) {
+      Api.instance.patch('/auth/me', {'lang': l}).ignore();
+      Push.register(l).ignore(); // push matnlari ham yangi tilda
+    }
     notifyListeners();
   }
 
@@ -180,6 +183,8 @@ class AppState extends ChangeNotifier {
 
   void _afterLogin() {
     Realtime.instance.connect();
+    // haqiqiy push (Firebase): ilova yopiq bo'lsa ham bildirishnoma keladi
+    Push.register(lang).ignore();
     _sub?.cancel();
     _sub = Realtime.instance.stream.listen((e) {
       if (e.event == 'logout') {
@@ -196,17 +201,21 @@ class AppState extends ChangeNotifier {
         final m = e.data['message'] as Json?;
         final c = e.data['conversation'] as Json?;
         if (e.event == 'message' && m != null && c != null && (m['userId'] as num?)?.toInt() != me?.id && c['muted'] != true) {
-          _systemNotify('msg_last_id', m, () async {
+          final chatId = (c['id'] as num?)?.toInt() ?? 0;
+          _systemNotify('msg_last_id', m, chatId: chatId, () async {
             final from = ((c['members'] as List?) ?? const []).cast<Json>().firstWhere(
-                  (u) => (u['id'] as num).toInt() == (m['userId'] as num?)?.toInt(),
-                  orElse: () => <String, dynamic>{},
-                );
-            final title = '${c['title'] ?? ''}'.isNotEmpty ? '${c['title']}' : '${from['username'] ?? 'mrgram'}';
-            await Notifier.instance.show(
-              id: 500000 + ((c['id'] as num?)?.toInt() ?? 0) % 100000,
-              title: title,
-              body: Notifier.messageText(lang, m),
-              payload: 'chat:${c['id']}',
+              (u) => (u['id'] as num).toInt() == (m['userId'] as num?)?.toInt(),
+              orElse: () => <String, dynamic>{},
+            );
+            final sender = '${from['username'] ?? ''}';
+            final title = '${c['title'] ?? ''}'.isNotEmpty ? '${c['title']}' : (sender.isEmpty ? 'mrgram' : sender);
+            await Notifier.instance.showMessage(
+              id: 500000 + chatId % 100000,
+              chatTitle: title,
+              sender: sender,
+              text: Notifier.messageText(lang, m),
+              group: c['isGroup'] == true,
+              payload: 'chat:$chatId',
               lang: lang,
             );
           });
@@ -216,12 +225,17 @@ class AppState extends ChangeNotifier {
     refreshCounters();
   }
 
-  /// Ilova fonda bo'lsa tizim bildirishnomasini ko'rsatadi (id takrorlanmaydi)
-  void _systemNotify(String key, Json data, Future<void> Function() show) {
+  /// Tizim bildirishnomasi — ilova ochiq bo'lsa ham ko'rsatiladi (id takrorlanmaydi).
+  /// Ilova fonda va push (Firebase) ishlayotgan bo'lsa — uni push o'zi ko'rsatadi, ikki marta chiqmaydi.
+  /// Ochiq turgan chatning xabarlari uchun chiqmaydi.
+  void _systemNotify(String key, Json data, Future<void> Function() show, {int? chatId}) {
     final id = (data['id'] as num?)?.toInt() ?? 0;
     if (id == 0) return;
     Notifier.claim(key, id).then((fresh) {
-      if (fresh && !foreground) show();
+      if (!fresh) return;
+      if (!foreground && Push.active) return;
+      if (foreground && chatId != null && chatId == openChatId) return;
+      show();
     });
   }
 
@@ -267,6 +281,7 @@ class AppState extends ChangeNotifier {
   Future<void> logout({bool all = false}) async {
     final wasAdmin = isAdmin;
     final leaving = me?.id;
+    if (!wasAdmin) await Push.unregister();
     try {
       if (Api.instance.token != null) await Api.instance.post(isAdmin ? '/admin/logout' : '/auth/logout');
     } catch (_) {}

@@ -61,6 +61,8 @@ Future<void> runBackgroundSync() async {
 
   if (Api.instance.token == null || (p.getBool('is_admin') ?? false)) return;
   if (!(p.getBool('push_enabled') ?? true)) return;
+  // haqiqiy push (Firebase) ishlayotgan bo'lsa — bildirishnoma va xabarlarni u o'zi darhol yetkazadi
+  if (p.getBool('fcm_active') ?? false) return;
 
   // ---- bildirishnomalar ----
   final r = await Api.instance.get('/notifications');
@@ -97,10 +99,12 @@ Future<void> runBackgroundSync() async {
       final members = (c['members'] as List? ?? const []).cast<Json>();
       final from = members.firstWhere((u) => (u['id'] as num).toInt() == (m['userId'] as num?)?.toInt(), orElse: () => <String, dynamic>{});
       final title = '${c['title'] ?? ''}'.isNotEmpty ? '${c['title']}' : '${from['username'] ?? 'mrgram'}';
-      await Notifier.instance.show(
+      await Notifier.instance.showMessage(
         id: 500000 + (c['id'] as num).toInt() % 100000,
-        title: title,
-        body: Notifier.messageText(lang, m),
+        chatTitle: title,
+        sender: '${from['username'] ?? ''}',
+        text: Notifier.messageText(lang, m),
+        group: c['isGroup'] == true,
         payload: 'chat:${c['id']}',
         lang: lang,
       );

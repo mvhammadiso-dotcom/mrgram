@@ -2,6 +2,7 @@
 // Umumiy yordamchilar: autentifikatsiya, ko'rinish huquqlari, serializatsiya, real vaqt
 const crypto = require('node:crypto');
 const { q } = require('./db');
+const pushes = require('./push');
 
 const now = () => Date.now();
 
@@ -253,6 +254,9 @@ function notify(userId, actorId, type, extra = {}) {
   );
   const n = q.get('SELECT * FROM notifications WHERE id=?', r.lastInsertRowid);
   push(userId, 'notification', serializeNotification(userId, n));
+  // ilova yopiq bo'lsa ham telefonga
+  const actor = q.get('SELECT username FROM users WHERE id=?', actorId);
+  pushes.pushNotification(userId, n, actor ? actor.username : '');
 }
 function unnotify(userId, actorId, type, extra = {}) {
   q.run(

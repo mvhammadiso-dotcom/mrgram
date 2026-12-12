@@ -39,6 +39,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void initState() {
     super.initState();
+    AppState.openChatId = _conv.id;
     _load();
     _sub = Realtime.instance.stream.listen(_onEvent);
     _scroll.addListener(() {
@@ -49,6 +50,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
+    if (AppState.openChatId == _conv.id) AppState.openChatId = null;
     _sub.cancel();
     _typingTimer?.cancel();
     super.dispose();
