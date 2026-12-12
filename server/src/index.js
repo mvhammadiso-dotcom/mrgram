@@ -1,0 +1,95 @@
+'use strict';
+// mrgram server: REST API + WebSocket (real vaqt) + media fayllar
+const http = require('node:http');
+const path = require('node:path');
+const fs = require('node:fs');
+const express = require('express');
+const { WebSocketServer } = require('ws');
+const { MEDIA_DIR } = require('./db');
+const { HttpError, userIdByToken, addSocket, removeSocket, push } = require('./core');
+const dm = require('./routes/dm');
+
+const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', true);
+
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
+
+app.get('/health', (_req, res) => res.json({ ok: true, name: 'mrgram' }));
+app.use('/media', express.static(MEDIA_DIR, { maxAge: '30d', immutable: true }));
+
+const json = express.json({ limit: '1mb' });
+app.use('/api/auth', json, require('./routes/auth'));
+app.use('/api/users', json, require('./routes/users'));
+app.use('/api/posts', json, require('./routes/posts'));
+app.use('/api/stories', json, require('./routes/stories'));
+app.use('/api/dm', json, dm);
+app.use('/api/admin', json, require('./routes/admin'));
+app.use('/api', (req, res, next) => (req.path === '/media' ? next() : json(req, res, next)), require('./routes/misc'));
+
+// Flutter web versiyasi (agar yig'ilgan bo'lsa) — brauzerda ham ishlaydi
+const WEB_DIR = process.env.WEB_DIR || path.join(__dirname, '..', 'web');
+if (fs.existsSync(path.join(WEB_DIR, 'index.html'))) {
+  app.use(express.static(WEB_DIR));
+  app.get(/^\/(?!api|media|ws).*/, (_req, res) => res.sendFile(path.join(WEB_DIR, 'index.html')));
+} else {
+  app.get('/', (_req, res) => res.type('text').send('mrgram server ishlayapti'));
+}
+
+app.use('/api', (_req, _res, next) => next(new HttpError(404, 'not_found')));
+// eslint-disable-next-line no-unused-vars
+app.use((err, _req, res, _next) => {
+  const status = err.status || err.statusCode || 500;
+  if (status >= 500) console.error(err);
+  res.status(status).json({ error: err.code || (status === 413 ? 'too_large' : 'server_error') });
+});
+
+const server = http.createServer(app);
+const wss = new WebSocketServer({ noServer: true });
+
+server.on('upgrade', (req, socket, head) => {
+  const url = new URL(req.url, 'http://x');
+  if (url.pathname !== '/ws') return socket.destroy();
+  const uid = userIdByToken(url.searchParams.get('token'));
+  if (!uid) return socket.destroy();
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    ws.uid = uid;
+    ws.isAlive = true;
+    addSocket(uid, ws);
+    ws.on('pong', () => { ws.isAlive = true; });
+    ws.on('message', (raw) => {
+      let m;
+      try { m = JSON.parse(String(raw)); } catch { return; }
+      if (m.event === 'typing') dm.typing(uid, m.conversationId);
+      else if (m.event === 'ping') push(uid, 'pong', {});
+    });
+    ws.on('close', () => removeSocket(uid, ws));
+    ws.send(JSON.stringify({ event: 'hello', data: { userId: uid } }));
+  });
+});
+
+// uzilgan ulanishlarni tozalash
+setInterval(() => {
+  for (const ws of wss.clients) {
+    if (!ws.isAlive) { ws.terminate(); continue; }
+    ws.isAlive = false;
+    ws.ping();
+  }
+}, 30000).unref();
+
+// Render bepul rejasida uxlab qolmaslik uchun o'ziga ping
+const SELF = process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL;
+if (SELF) setInterval(() => fetch(`${SELF}/health`).catch(() => {}), 9 * 60 * 1000).unref();
+
+const PORT = Number(process.env.PORT) || 3000;
+if (require.main === module) {
+  server.listen(PORT, () => console.log(`mrgram server: http://localhost:${PORT}`));
+}
+
+module.exports = { app, server };

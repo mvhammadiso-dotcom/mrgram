@@ -1,0 +1,410 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../core/api.dart';
+import '../core/app_state.dart';
+import '../core/i18n.dart';
+import '../core/models.dart';
+import '../ui/common.dart';
+import '../ui/glass.dart';
+import 'follow_list_screen.dart';
+import 'post_screen.dart';
+import 'search_people_screen.dart';
+
+class SettingsScreen extends StatelessWidget {
+  const SettingsScreen({super.key});
+
+  Widget _section(BuildContext context, String title, List<Widget> children) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+            child: Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: context.fgMuted)),
+          ),
+          Glass(
+            margin: const EdgeInsets.symmetric(horizontal: 12),
+            radius: 24,
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(children: children),
+          ),
+        ],
+      );
+
+  Widget _tile(BuildContext context, IconData icon, String label, VoidCallback onTap, {Widget? trailing, Color? color}) =>
+      ListTile(
+        leading: Icon(icon, color: color ?? context.fg),
+        title: Text(label, style: TextStyle(color: color ?? context.fg, fontWeight: FontWeight.w600)),
+        trailing: trailing ?? Icon(Icons.chevron_right_rounded, color: context.fgMuted),
+        onTap: onTap,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    final me = s.me!;
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: GlassTopBar(title: context.t('settings')),
+      body: ListView(
+        padding: EdgeInsets.only(top: topInset(context), bottom: bottomInset(context)),
+        children: [
+          _section(context, context.t('your_activity'), [
+            _tile(context, Icons.bookmark_border_rounded, context.t('saved'), () => push(context, const SavedScreen())),
+            _tile(context, Icons.archive_outlined, context.t('archive'), () => push(context, const ArchiveScreen())),
+            _tile(context, Icons.favorite_border_rounded, context.t('liked_posts'),
+                () => push(context, const _PostsPathScreen(path: '/posts/liked', titleKey: 'liked_posts'))),
+          ]),
+          _section(context, context.t('privacy'), [
+            SwitchListTile(
+              secondary: Icon(Icons.lock_outline_rounded, color: context.fg),
+              title: Text(context.t('private_account'), style: TextStyle(color: context.fg, fontWeight: FontWeight.w600)),
+              value: me.isPrivate,
+              onChanged: (v) async {
+                final r = await Api.instance.patch('/auth/me', {'isPrivate': v});
+                s.setMe(User.fromJson(r['user'] as Json));
+              },
+            ),
+            _tile(context, Icons.person_add_alt_outlined, context.t('follow_requests'), () => push(context, const RequestsScreen())),
+            _tile(context, Icons.stars_rounded, context.t('close_friends'), () => push(context, const CloseFriendsScreen())),
+            _tile(context, Icons.block_rounded, context.t('blocked_accounts'), () => push(
+                  context,
+                  SimpleUserListScreen(
+                    title: context.t('blocked_accounts'),
+                    path: '/users/blocked',
+                    trailing: (ctx, u, reload) => SizedBox(
+                      width: 130,
+                      child: GlassButton(
+                        label: ctx.t('unblock'),
+                        primary: false,
+                        height: 34,
+                        onTap: () async {
+                          await Api.instance.delete('/users/${u.username}/block');
+                          reload();
+                        },
+                      ),
+                    ),
+                  ),
+                )),
+          ]),
+          _section(context, context.t('settings'), [
+            _tile(
+              context,
+              Icons.language_rounded,
+              context.t('language'),
+              () => showActions(context, [
+                for (final e in kLanguages.entries) SheetAction(e.value, Icons.translate_rounded, () => s.setLang(e.key)),
+              ]),
+              trailing: Text(kLanguages[s.lang]!, style: TextStyle(color: context.fgMuted)),
+            ),
+            _tile(
+              context,
+              Icons.contrast_rounded,
+              context.t('theme'),
+              () => showActions(context, [
+                SheetAction(context.t('theme_system'), Icons.brightness_auto_rounded, () => s.setTheme(ThemeMode.system)),
+                SheetAction(context.t('theme_light'), Icons.light_mode_rounded, () => s.setTheme(ThemeMode.light)),
+                SheetAction(context.t('theme_dark'), Icons.dark_mode_rounded, () => s.setTheme(ThemeMode.dark)),
+              ]),
+              trailing: Text(
+                context.t(switch (s.themeMode) { ThemeMode.light => 'theme_light', ThemeMode.dark => 'theme_dark', _ => 'theme_system' }),
+                style: TextStyle(color: context.fgMuted),
+              ),
+            ),
+          ]),
+          _section(context, context.t('account'), [
+            _tile(context, Icons.password_rounded, context.t('change_password'), () => _changePassword(context)),
+            _tile(context, Icons.info_outline_rounded, context.t('about'), () => showGlassSheet(context, (ctx) => Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const MrgramMark(size: 64),
+                    const SizedBox(height: 10),
+                    const MrgramLogo(size: 30),
+                    const SizedBox(height: 10),
+                    Text(ctx.t('mrgram_about'), textAlign: TextAlign.center, style: TextStyle(color: ctx.fgMuted)),
+                    const SizedBox(height: 6),
+                    Text(Api.instance.baseUrl, style: TextStyle(fontSize: 12, color: ctx.fgMuted)),
+                  ]),
+                ))),
+            _tile(context, Icons.logout_rounded, context.t('logout'), () async {
+              final ok = await confirmDialog(context, context.t('logout_q'), context.t('logout'), context.t('cancel'));
+              if (ok) {
+                if (context.mounted) Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
+                await s.logout();
+              }
+            }, color: Brand.like, trailing: const SizedBox.shrink()),
+            _tile(context, Icons.delete_forever_outlined, context.t('delete_account'), () => _deleteAccount(context),
+                color: Brand.like, trailing: const SizedBox.shrink()),
+          ]),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _changePassword(BuildContext context) async {
+    final cur = TextEditingController();
+    final np = TextEditingController();
+    await showGlassSheet(context, (ctx) {
+      var busy = false;
+      return StatefulBuilder(builder: (ctx, set) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(ctx.t('change_password'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: ctx.fg)),
+            const SizedBox(height: 12),
+            GlassField(controller: cur, hint: ctx.t('current_password'), obscure: true),
+            const SizedBox(height: 10),
+            GlassField(controller: np, hint: ctx.t('new_password'), obscure: true),
+            const SizedBox(height: 14),
+            GlassButton(
+              label: ctx.t('save'),
+              loading: busy,
+              onTap: () async {
+                set(() => busy = true);
+                try {
+                  await Api.instance.post('/auth/me/password', {'current': cur.text, 'password': np.text});
+                  if (ctx.mounted) {
+                    Navigator.pop(ctx);
+                    toast(context, context.t('password_changed'));
+                  }
+                } catch (e) {
+                  if (ctx.mounted) toast(ctx, ctx.err(e));
+                } finally {
+                  if (ctx.mounted) set(() => busy = false);
+                }
+              },
+            ),
+          ]),
+        );
+      });
+    });
+  }
+
+  Future<void> _deleteAccount(BuildContext context) async {
+    final pass = TextEditingController();
+    final s = AppScope.read(context);
+    final ok = await showGlassSheet<bool>(context, (ctx) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(ctx.t('delete_account'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: Brand.like)),
+            const SizedBox(height: 8),
+            Text(ctx.t('delete_account_q'), style: TextStyle(color: ctx.fgMuted)),
+            const SizedBox(height: 12),
+            GlassField(controller: pass, hint: ctx.t('password'), obscure: true),
+            const SizedBox(height: 14),
+            GlassButton(label: ctx.t('delete'), primary: false, danger: true, onTap: () => Navigator.pop(ctx, true)),
+          ]),
+        ));
+    if (ok != true) return;
+    try {
+      await Api.instance.delete('/auth/me', {'password': pass.text});
+      if (context.mounted) Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
+      await s.logout();
+    } catch (e) {
+      if (context.mounted) toast(context, context.err(e));
+    }
+  }
+}
+
+/// Saqlangan postlar va to'plamlar
+class SavedScreen extends StatefulWidget {
+  const SavedScreen({super.key});
+  @override
+  State<SavedScreen> createState() => _SavedScreenState();
+}
+
+class _SavedScreenState extends State<SavedScreen> {
+  String? _collection;
+  List<Post>? _posts;
+  List<Json> _collections = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final r = await Api.instance.get('/posts/saved', {if (_collection != null) 'collection': _collection});
+    if (!mounted) return;
+    setState(() {
+      _posts = (r['posts'] as List).cast<Json>().map(Post.fromJson).toList();
+      if (_collection == null) _collections = (r['collections'] as List).cast<Json>();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: GlassTopBar(title: context.t('saved')),
+      body: CustomScrollView(slivers: [
+        SliverToBoxAdapter(child: SizedBox(height: topInset(context))),
+        SliverToBoxAdapter(
+          child: SizedBox(
+            height: 50,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              children: [
+                for (final c in [null, ..._collections.map((c) => c['name'] as String)])
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                    child: GlassButton(
+                      label: c ?? context.t('all_posts'),
+                      primary: _collection == c,
+                      expand: false,
+                      height: 38,
+                      onTap: () {
+                        setState(() {
+                          _collection = c;
+                          _posts = null;
+                        });
+                        _load();
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (_posts == null)
+          const SliverToBoxAdapter(child: Loader())
+        else if (_posts!.isEmpty)
+          SliverFillRemaining(hasScrollBody: false, child: EmptyState(icon: Icons.bookmark_border_rounded, title: context.t('no_posts')))
+        else
+          SliverPadding(padding: const EdgeInsets.symmetric(horizontal: 12), sliver: PostGrid(posts: _posts!)),
+        SliverToBoxAdapter(child: SizedBox(height: bottomInset(context))),
+      ]),
+    );
+  }
+}
+
+/// Arxiv: postlar va story'lar
+class ArchiveScreen extends StatelessWidget {
+  const ArchiveScreen({super.key});
+  @override
+  Widget build(BuildContext context) => const _PostsPathScreen(path: '/posts/archive', titleKey: 'archive');
+}
+
+class _PostsPathScreen extends StatefulWidget {
+  const _PostsPathScreen({required this.path, required this.titleKey});
+  final String path;
+  final String titleKey;
+  @override
+  State<_PostsPathScreen> createState() => _PostsPathScreenState();
+}
+
+class _PostsPathScreenState extends State<_PostsPathScreen> {
+  List<Post>? _posts;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final r = await Api.instance.get(widget.path);
+    if (mounted) setState(() => _posts = (r['posts'] as List).cast<Json>().map(Post.fromJson).toList());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: GlassTopBar(title: context.t(widget.titleKey)),
+      body: CustomScrollView(slivers: [
+        SliverToBoxAdapter(child: SizedBox(height: topInset(context))),
+        if (_posts == null)
+          const SliverToBoxAdapter(child: Loader())
+        else if (_posts!.isEmpty)
+          SliverFillRemaining(hasScrollBody: false, child: EmptyState(icon: Icons.inventory_2_outlined, title: context.t('no_posts')))
+        else
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            sliver: PostGrid(
+              posts: _posts!,
+              onTap: (p) => push(context, PostListScreen(posts: _posts!, initial: p, title: context.t(widget.titleKey))).then((_) => _load()),
+            ),
+          ),
+        SliverToBoxAdapter(child: SizedBox(height: bottomInset(context))),
+      ]),
+    );
+  }
+}
+
+class RequestsScreen extends StatelessWidget {
+  const RequestsScreen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return SimpleUserListScreen(
+      title: context.t('follow_requests'),
+      path: '/users/requests',
+      trailing: (ctx, u, reload) => Row(mainAxisSize: MainAxisSize.min, children: [
+        GlassButton(
+          label: ctx.t('confirm'),
+          expand: false,
+          height: 34,
+          onTap: () async {
+            await Api.instance.post('/users/requests/${u.id}/accept');
+            reload();
+          },
+        ),
+        const SizedBox(width: 6),
+        GlassButton(
+          label: ctx.t('delete'),
+          primary: false,
+          expand: false,
+          height: 34,
+          onTap: () async {
+            await Api.instance.post('/users/requests/${u.id}/decline');
+            reload();
+          },
+        ),
+      ]),
+    );
+  }
+}
+
+class CloseFriendsScreen extends StatelessWidget {
+  const CloseFriendsScreen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final key = GlobalKey();
+    return Stack(children: [
+      SimpleUserListScreen(
+        key: key,
+        title: context.t('close_friends'),
+        path: '/users/close-friends',
+        trailing: (ctx, u, reload) => SizedBox(
+          width: 120,
+          child: GlassButton(
+            label: ctx.t('remove'),
+            primary: false,
+            height: 34,
+            onTap: () async {
+              await Api.instance.delete('/users/${u.username}/close-friend');
+              reload();
+            },
+          ),
+        ),
+      ),
+      Positioned(
+        right: 20,
+        bottom: MediaQuery.of(context).padding.bottom + 24,
+        child: GlassButton(
+          label: context.t('add'),
+          icon: Icons.person_add_alt_1_rounded,
+          expand: false,
+          onTap: () async {
+            final u = await push<User>(context, const SearchPeopleScreen());
+            if (u != null) {
+              await Api.instance.post('/users/${u.username}/close-friend');
+              if (context.mounted) {
+                Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const CloseFriendsScreen()));
+              }
+            }
+          },
+        ),
+      ),
+    ]);
+  }
+}

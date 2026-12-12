@@ -1,0 +1,396 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../core/api.dart';
+import '../core/app_state.dart';
+import '../core/i18n.dart';
+import '../core/models.dart';
+import '../screens/comments_sheet.dart';
+import '../screens/create_screen.dart';
+import '../screens/post_screen.dart';
+import '../screens/share_sheet.dart';
+import '../screens/story_viewer.dart';
+import 'common.dart';
+import 'glass.dart';
+
+/// Lentadagi post: sarlavha, karusel, amallar, izoh
+class PostCard extends StatefulWidget {
+  const PostCard({super.key, required this.post, this.onDeleted, this.active = true});
+  final Post post;
+  final VoidCallback? onDeleted;
+
+  /// ekranda ko'rinib turibdimi (video avtomatik ijrosi uchun)
+  final bool active;
+  @override
+  State<PostCard> createState() => _PostCardState();
+}
+
+class _PostCardState extends State<PostCard> {
+  int _page = 0;
+  int _burst = 0;
+  bool _saveBusy = false;
+
+  Post get p => widget.post;
+
+  Future<void> _like({bool onlyLike = false}) async {
+    if (onlyLike && p.liked) return;
+    final was = p.liked;
+    setState(() {
+      p.liked = !was;
+      if (p.likeCount != null) p.likeCount = p.likeCount! + (was ? -1 : 1);
+    });
+    HapticFeedback.lightImpact();
+    try {
+      final r = was ? await Api.instance.delete('/posts/${p.id}/like') : await Api.instance.post('/posts/${p.id}/like');
+      if (mounted) setState(() => p.apply(Post.fromJson(r['post'] as Json)));
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          p.liked = was;
+          if (p.likeCount != null) p.likeCount = p.likeCount! + (was ? 1 : -1);
+        });
+      }
+    }
+  }
+
+  Future<void> _save([String collection = '']) async {
+    if (_saveBusy) return;
+    _saveBusy = true;
+    final was = p.saved;
+    setState(() => p.saved = collection.isNotEmpty ? true : !was);
+    try {
+      final r = (was && collection.isEmpty)
+          ? await Api.instance.delete('/posts/${p.id}/save')
+          : await Api.instance.post('/posts/${p.id}/save', {'collection': collection});
+      if (mounted) setState(() => p.apply(Post.fromJson(r['post'] as Json)));
+      if (mounted && collection.isNotEmpty) toast(context, '${context.t('saved')}: $collection');
+    } catch (e) {
+      if (mounted) setState(() => p.saved = was);
+    } finally {
+      _saveBusy = false;
+    }
+  }
+
+  Future<void> _saveToCollection() async {
+    final c = TextEditingController();
+    final name = await showGlassSheet<String>(context, (ctx) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(ctx.t('save_to_collection'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: ctx.fg)),
+          const SizedBox(height: 12),
+          GlassField(controller: c, hint: ctx.t('collection_name'), autofocus: true),
+          const SizedBox(height: 14),
+          GlassButton(label: ctx.t('save'), onTap: () => Navigator.pop(ctx, c.text.trim())),
+        ]),
+      );
+    });
+    if (name != null && name.isNotEmpty) await _save(name);
+  }
+
+  void _menu() {
+    final me = AppScope.read(context).me!;
+    final mine = p.user.id == me.id;
+    showActions(context, [
+      if (mine) ...[
+        SheetAction(context.t('edit'), Icons.edit_outlined, _edit),
+        SheetAction(context.t(p.pinned ? 'unpin' : 'pin'), Icons.push_pin_outlined, () => _patch({'pinned': !p.pinned})),
+        SheetAction(context.t(p.archived ? 'unarchive' : 'archive_post'), Icons.archive_outlined,
+            () => _patch({'archived': !p.archived})),
+        SheetAction(context.t(p.likesHidden ? 'likes' : 'hide_likes'), Icons.favorite_border_rounded,
+            () => _patch({'likesHidden': !p.likesHidden})),
+        SheetAction(context.t('turn_off_comments'), Icons.comments_disabled_outlined,
+            () => _patch({'commentsOff': !p.commentsOff})),
+      ],
+      SheetAction(context.t('save_to_collection'), Icons.bookmark_add_outlined, _saveToCollection),
+      SheetAction(context.t('share'), Icons.send_outlined, () => showShareSheet(context, p)),
+      SheetAction(context.t('copy_link'), Icons.link_rounded, () {
+        Clipboard.setData(ClipboardData(text: '${Api.instance.baseUrl}/p/${p.id}'));
+        toast(context, context.t('copy_link'));
+      }),
+      if (!mine) ...[
+        SheetAction(context.t('unfollow'), Icons.person_remove_outlined, () async {
+          await Api.instance.delete('/users/${p.user.username}/follow');
+          if (mounted) toast(context, '${context.t('unfollow')}: @${p.user.username}');
+        }),
+        SheetAction(context.t('report'), Icons.flag_outlined, () async {
+          await Api.instance.post('/report', {'type': 'post', 'id': p.id});
+          if (mounted) toast(context, context.t('reported'));
+        }, danger: true),
+      ],
+      if (mine) SheetAction(context.t('delete'), Icons.delete_outline_rounded, _delete, danger: true),
+    ]);
+  }
+
+  Future<void> _patch(Map<String, dynamic> body) async {
+    try {
+      final r = await Api.instance.patch('/posts/${p.id}', body);
+      if (mounted) setState(() => p.apply(Post.fromJson(r['post'] as Json)));
+      if (body.containsKey('archived') && mounted) {
+        AppScope.read(context).bumpFeed();
+        widget.onDeleted?.call();
+      }
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    }
+  }
+
+  Future<void> _edit() async {
+    final updated = await push<Post>(context, EditPostScreen(post: p));
+    if (updated != null && mounted) setState(() => p.apply(updated));
+  }
+
+  Future<void> _delete() async {
+    final ok = await confirmDialog(context, context.t('delete_post_q'), context.t('delete'), context.t('cancel'));
+    if (!ok) return;
+    try {
+      await Api.instance.delete('/posts/${p.id}');
+      if (mounted) {
+        AppScope.read(context).bumpFeed();
+        widget.onDeleted?.call();
+      }
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    }
+  }
+
+  void _openStory() async {
+    final r = await Api.instance.get('/stories/user/${p.user.id}');
+    final stories = (r['stories'] as List).cast<Json>().map(Story.fromJson).toList();
+    if (!mounted || stories.isEmpty) return;
+    await openStories(context, [StoryGroup(user: p.user, stories: stories)], 0);
+    if (mounted) setState(() => p.user.story = 'seen');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final aspect = p.media.isEmpty ? 1.0 : p.media.first.aspect;
+    return Glass(
+      margin: const EdgeInsets.fromLTRB(10, 0, 10, 14),
+      radius: 28,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        // ---- sarlavha ----
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+          child: Row(children: [
+            Avatar(
+              user: p.user,
+              size: 36,
+              onTap: () => p.user.story != 'none' ? _openStory() : openProfile(context, p.user.username),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: GestureDetector(
+                onTap: () => openProfile(context, p.user.username),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Flexible(
+                      child: Text(p.user.username,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w700, color: context.fg)),
+                    ),
+                    if (p.user.verified) const VerifiedBadge(),
+                    if (p.pinned) ...[
+                      const SizedBox(width: 6),
+                      Icon(Icons.push_pin_rounded, size: 14, color: context.fgMuted),
+                    ],
+                  ]),
+                  if (p.location.isNotEmpty)
+                    Text(p.location, style: TextStyle(fontSize: 12, color: context.fgMuted), overflow: TextOverflow.ellipsis),
+                ]),
+              ),
+            ),
+            GlassIconButton(icon: Icons.more_horiz_rounded, onTap: _menu),
+          ]),
+        ),
+        // ---- media ----
+        GestureDetector(
+          onDoubleTap: () {
+            setState(() => _burst++);
+            _like(onlyLike: true);
+          },
+          child: AspectRatio(
+            aspectRatio: aspect,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: Stack(fit: StackFit.expand, children: [
+                PageView.builder(
+                  itemCount: p.media.length,
+                  onPageChanged: (i) => setState(() => _page = i),
+                  itemBuilder: (_, i) {
+                    final m = p.media[i];
+                    return m.isVideo
+                        ? _FeedVideo(url: m.url, play: widget.active && i == _page)
+                        : NetImage(m.url);
+                  },
+                ),
+                HeartBurst(trigger: _burst),
+                if (p.media.length > 1)
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: Glass(
+                      radius: 14,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      child: Text('${_page + 1}/${p.media.length}',
+                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                if (p.tagged.isNotEmpty)
+                  Positioned(
+                    left: 10,
+                    bottom: 10,
+                    child: GestureDetector(
+                      onTap: () => showGlassSheet(context, (ctx) => ListView(
+                            shrinkWrap: true,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            children: [for (final u in p.tagged) UserTile(user: u, showFollow: false)],
+                          )),
+                      child: const Glass(
+                        radius: 16,
+                        padding: EdgeInsets.all(6),
+                        child: Icon(Icons.person_rounded, size: 16, color: Colors.white),
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+        ),
+        // ---- amallar ----
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+          child: Row(children: [
+            _LikeIcon(liked: p.liked, onTap: _like),
+            if (!p.commentsOff)
+              GlassIconButton(icon: Icons.chat_bubble_outline_rounded, onTap: () => showComments(context, p).then((_) {
+                    if (mounted) setState(() {});
+                  })),
+            GlassIconButton(icon: Icons.send_outlined, onTap: () => showShareSheet(context, p)),
+            const Spacer(),
+            if (p.media.length > 1)
+              Row(children: [
+                for (var i = 0; i < p.media.length; i++)
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    width: i == _page ? 14 : 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(3),
+                      color: i == _page ? context.fg : context.fgMuted.withValues(alpha: 0.4),
+                    ),
+                  ),
+              ]),
+            const Spacer(),
+            GestureDetector(
+              onLongPress: _saveToCollection,
+              child: GlassIconButton(
+                icon: p.saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                onTap: _save,
+              ),
+            ),
+          ]),
+        ),
+        // ---- like soni, izoh ----
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (p.likeCount != null && p.likeCount! > 0)
+              GestureDetector(
+                onTap: () => push(context, LikesScreen(postId: p.id)),
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: p.likedBy != null && p.likeCount! > 1
+                      ? Text.rich(TextSpan(style: TextStyle(color: context.fg), children: [
+                          TextSpan(text: p.likedBy!.username, style: const TextStyle(fontWeight: FontWeight.w700)),
+                          TextSpan(text: ' ${context.t('and_others')} ${context.t('liked_by')}'),
+                        ]))
+                      : Text('${compactNum(p.likeCount!)} ${context.t('likes')}',
+                          style: TextStyle(fontWeight: FontWeight.w700, color: context.fg)),
+                ),
+              ),
+            if (p.caption.isNotEmpty) RichCaption(text: p.caption, username: p.user.username, maxLines: 2),
+            if (p.commentCount > 0 && !p.commentsOff)
+              GestureDetector(
+                onTap: () => showComments(context, p).then((_) {
+                  if (mounted) setState(() {});
+                }),
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(context.t('view_all_comments', {'n': '${p.commentCount}'}),
+                      style: TextStyle(color: context.fgMuted)),
+                ),
+              ),
+            const SizedBox(height: 4),
+            Text(timeAgo(context, p.createdAt), style: TextStyle(fontSize: 12, color: context.fgMuted)),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class _LikeIcon extends StatefulWidget {
+  const _LikeIcon({required this.liked, required this.onTap});
+  final bool liked;
+  final VoidCallback onTap;
+  @override
+  State<_LikeIcon> createState() => _LikeIconState();
+}
+
+class _LikeIconState extends State<_LikeIcon> with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 300), lowerBound: 0.0, upperBound: 1.0);
+  @override
+  void didUpdateWidget(_LikeIcon old) {
+    super.didUpdateWidget(old);
+    if (!old.liked && widget.liked) _c.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (_, child) => Transform.scale(scale: 1 + 0.3 * (1 - (2 * _c.value - 1).abs()), child: child),
+      child: GlassIconButton(
+        icon: widget.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+        color: widget.liked ? Brand.like : null,
+        onTap: widget.onTap,
+      ),
+    );
+  }
+}
+
+class _FeedVideo extends StatelessWidget {
+  const _FeedVideo({required this.url, required this.play});
+  final String url;
+  final bool play;
+  @override
+  Widget build(BuildContext context) {
+    return Stack(fit: StackFit.expand, children: [
+      AutoVideo(url: url, play: play),
+      Positioned(
+        right: 10,
+        bottom: 10,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: globalMuted,
+          builder: (_, muted, _) => GestureDetector(
+            onTap: () => globalMuted.value = !muted,
+            child: Glass(
+              radius: 16,
+              padding: const EdgeInsets.all(6),
+              child: Icon(muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, size: 16, color: Colors.white),
+            ),
+          ),
+        ),
+      ),
+    ]);
+  }
+}

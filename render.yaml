@@ -1,0 +1,21 @@
+# Render Blueprint: render.com -> New -> Blueprint -> mrgram repo
+services:
+  - type: web
+    name: mrgram
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Admin login/paroli — Render Environment bo'limida qo'lda kiritiladi
+      - key: ADMIN_LOGIN
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      # Doimiy disk ulansa: /var/data (bepul rejada baza qayta deployda o'chadi)
+      - key: DATA_DIR
+        sync: false

@@ -1,0 +1,388 @@
+// Server javoblaridan olinadigan ma'lumot modellari
+typedef Json = Map<String, dynamic>;
+
+int _i(dynamic v) => v is int ? v : (v is num ? v.toInt() : int.tryParse('$v') ?? 0);
+bool _b(dynamic v) => v == true || v == 1;
+String _s(dynamic v) => v == null ? '' : '$v';
+List<Json> _l(dynamic v) => v is List ? v.cast<Json>() : const [];
+
+class User {
+  User({
+    required this.id,
+    required this.username,
+    this.name = '',
+    this.avatar = '',
+    this.verified = false,
+    this.isPrivate = false,
+    this.bio = '',
+    this.website = '',
+    this.postCount = 0,
+    this.followerCount = 0,
+    this.followingCount = 0,
+    this.followStatus = 'none',
+    this.followsYou = false,
+    this.blocked = false,
+    this.closeFriend = false,
+    this.canSee = true,
+    this.story = 'none',
+    this.mutual = const [],
+    this.email = '',
+    this.lang = '',
+    this.online = false,
+    this.reason = '',
+  });
+
+  final int id;
+  String username;
+  String name;
+  String avatar;
+  bool verified;
+  bool isPrivate;
+  String bio;
+  String website;
+  int postCount;
+  int followerCount;
+  int followingCount;
+
+  /// none | pending | accepted | self
+  String followStatus;
+  bool followsYou;
+  bool blocked;
+  bool closeFriend;
+  bool canSee;
+
+  /// none | seen | unseen
+  String story;
+  List<User> mutual;
+  String email;
+  String lang;
+  bool online;
+  String reason;
+
+  String get displayName => name.isNotEmpty ? name : username;
+
+  factory User.fromJson(Json j) => User(
+        id: _i(j['id']),
+        username: _s(j['username']),
+        name: _s(j['name']),
+        avatar: _s(j['avatar']),
+        verified: _b(j['verified']),
+        isPrivate: _b(j['isPrivate']),
+        bio: _s(j['bio']),
+        website: _s(j['website']),
+        postCount: _i(j['postCount']),
+        followerCount: _i(j['followerCount']),
+        followingCount: _i(j['followingCount']),
+        followStatus: j['followStatus'] == null ? 'none' : _s(j['followStatus']),
+        followsYou: _b(j['followsYou']),
+        blocked: _b(j['blocked']),
+        closeFriend: _b(j['closeFriend']),
+        canSee: j['canSee'] == null ? true : _b(j['canSee']),
+        story: j['story'] == null ? 'none' : _s(j['story']),
+        mutual: _l(j['mutual']).map(User.fromJson).toList(),
+        email: _s(j['email']),
+        lang: _s(j['lang']),
+        online: _b(j['online']),
+        reason: _s(j['reason']),
+      );
+}
+
+class MediaItem {
+  MediaItem({required this.url, this.kind = 'image', this.w = 0, this.h = 0});
+  final String url;
+  final String kind;
+  final int w;
+  final int h;
+  bool get isVideo => kind == 'video';
+  double get aspect => (w > 0 && h > 0) ? (w / h).clamp(0.8, 1.91) : 1.0;
+  factory MediaItem.fromJson(Json j) =>
+      MediaItem(url: _s(j['url']), kind: _s(j['kind']).isEmpty ? 'image' : _s(j['kind']), w: _i(j['w']), h: _i(j['h']));
+}
+
+class Post {
+  Post({
+    required this.id,
+    required this.type,
+    required this.user,
+    required this.caption,
+    required this.location,
+    required this.media,
+    required this.likeCount,
+    required this.commentCount,
+    required this.liked,
+    required this.saved,
+    required this.likedBy,
+    required this.tagged,
+    required this.commentsOff,
+    required this.likesHidden,
+    required this.archived,
+    required this.pinned,
+    required this.createdAt,
+  });
+
+  final int id;
+  final String type;
+  final User user;
+  String caption;
+  String location;
+  final List<MediaItem> media;
+  int? likeCount;
+  int commentCount;
+  bool liked;
+  bool saved;
+  final User? likedBy;
+  final List<User> tagged;
+  bool commentsOff;
+  bool likesHidden;
+  bool archived;
+  bool pinned;
+  final int createdAt;
+
+  bool get isReel => type == 'reel';
+
+  factory Post.fromJson(Json j) => Post(
+        id: _i(j['id']),
+        type: _s(j['type']),
+        user: User.fromJson(j['user'] as Json),
+        caption: _s(j['caption']),
+        location: _s(j['location']),
+        media: _l(j['media']).map(MediaItem.fromJson).toList(),
+        likeCount: j['likeCount'] == null ? null : _i(j['likeCount']),
+        commentCount: _i(j['commentCount']),
+        liked: _b(j['liked']),
+        saved: _b(j['saved']),
+        likedBy: j['likedBy'] == null ? null : User.fromJson(j['likedBy'] as Json),
+        tagged: _l(j['tagged']).map(User.fromJson).toList(),
+        commentsOff: _b(j['commentsOff']),
+        likesHidden: _b(j['likesHidden']),
+        archived: _b(j['archived']),
+        pinned: _b(j['pinned']),
+        createdAt: _i(j['createdAt']),
+      );
+
+  void apply(Post o) {
+    likeCount = o.likeCount;
+    commentCount = o.commentCount;
+    liked = o.liked;
+    saved = o.saved;
+    caption = o.caption;
+    location = o.location;
+    commentsOff = o.commentsOff;
+    likesHidden = o.likesHidden;
+    archived = o.archived;
+    pinned = o.pinned;
+  }
+}
+
+class Comment {
+  Comment({
+    required this.id,
+    required this.postId,
+    required this.parentId,
+    required this.user,
+    required this.text,
+    required this.likeCount,
+    required this.liked,
+    required this.replyCount,
+    required this.createdAt,
+  });
+  final int id;
+  final int postId;
+  final int? parentId;
+  final User user;
+  final String text;
+  int likeCount;
+  bool liked;
+  int replyCount;
+  final int createdAt;
+  factory Comment.fromJson(Json j) => Comment(
+        id: _i(j['id']),
+        postId: _i(j['postId']),
+        parentId: j['parentId'] == null ? null : _i(j['parentId']),
+        user: User.fromJson(j['user'] as Json),
+        text: _s(j['text']),
+        likeCount: _i(j['likeCount']),
+        liked: _b(j['liked']),
+        replyCount: _i(j['replyCount']),
+        createdAt: _i(j['createdAt']),
+      );
+}
+
+class Story {
+  Story({
+    required this.id,
+    required this.url,
+    required this.kind,
+    required this.caption,
+    required this.closeFriends,
+    required this.seen,
+    required this.liked,
+    required this.createdAt,
+    required this.expiresAt,
+    this.viewCount,
+  });
+  final int id;
+  final String url;
+  final String kind;
+  final String caption;
+  final bool closeFriends;
+  bool seen;
+  bool liked;
+  final int createdAt;
+  final int expiresAt;
+  final int? viewCount;
+  bool get isVideo => kind == 'video';
+  factory Story.fromJson(Json j) => Story(
+        id: _i(j['id']),
+        url: _s(j['url']),
+        kind: _s(j['kind']),
+        caption: _s(j['caption']),
+        closeFriends: _b(j['closeFriends']),
+        seen: _b(j['seen']),
+        liked: _b(j['liked']),
+        createdAt: _i(j['createdAt']),
+        expiresAt: _i(j['expiresAt']),
+        viewCount: j['viewCount'] == null ? null : _i(j['viewCount']),
+      );
+}
+
+class StoryGroup {
+  StoryGroup({required this.user, required this.stories, this.title});
+  final User user;
+  final List<Story> stories;
+
+  /// highlight sarlavhasi (oddiy story'da null)
+  final String? title;
+  bool get allSeen => stories.every((s) => s.seen);
+  bool get hasCloseFriends => stories.any((s) => s.closeFriends);
+  factory StoryGroup.fromJson(Json j) => StoryGroup(
+        user: User.fromJson(j['user'] as Json),
+        stories: _l(j['stories']).map(Story.fromJson).toList(),
+      );
+}
+
+class Highlight {
+  Highlight({required this.id, required this.title, required this.cover, required this.stories});
+  final int id;
+  final String title;
+  final String cover;
+  final List<Story> stories;
+  factory Highlight.fromJson(Json j) => Highlight(
+        id: _i(j['id']),
+        title: _s(j['title']),
+        cover: _s(j['cover']),
+        stories: _l(j['stories']).map(Story.fromJson).toList(),
+      );
+}
+
+class AppNotification {
+  AppNotification({
+    required this.id,
+    required this.type,
+    required this.actor,
+    required this.postId,
+    required this.text,
+    required this.thumb,
+    required this.read,
+    required this.createdAt,
+  });
+  final int id;
+  final String type;
+  final User actor;
+  final int? postId;
+  final String text;
+  final String? thumb;
+  final bool read;
+  final int createdAt;
+  factory AppNotification.fromJson(Json j) => AppNotification(
+        id: _i(j['id']),
+        type: _s(j['type']),
+        actor: User.fromJson(j['actor'] as Json),
+        postId: j['postId'] == null ? null : _i(j['postId']),
+        text: _s(j['text']),
+        thumb: j['thumb'] == null ? null : _s(j['thumb']),
+        read: _b(j['read']),
+        createdAt: _i(j['createdAt']),
+      );
+}
+
+class Message {
+  Message({
+    required this.id,
+    required this.conversationId,
+    required this.userId,
+    required this.kind,
+    required this.text,
+    required this.mediaUrl,
+    required this.post,
+    required this.storyId,
+    required this.reply,
+    required this.reactions,
+    required this.createdAt,
+  });
+  final int id;
+  final int conversationId;
+  final int userId;
+  String kind;
+  String text;
+  String mediaUrl;
+  final Post? post;
+  final int? storyId;
+  final Json? reply;
+  List<Json> reactions;
+  final int createdAt;
+  factory Message.fromJson(Json j) => Message(
+        id: _i(j['id']),
+        conversationId: _i(j['conversationId']),
+        userId: _i(j['userId']),
+        kind: _s(j['kind']),
+        text: _s(j['text']),
+        mediaUrl: _s(j['mediaUrl']),
+        post: j['post'] == null ? null : Post.fromJson(j['post'] as Json),
+        storyId: j['storyId'] == null ? null : _i(j['storyId']),
+        reply: j['reply'] as Json?,
+        reactions: _l(j['reactions']),
+        createdAt: _i(j['createdAt']),
+      );
+}
+
+class Conversation {
+  Conversation({
+    required this.id,
+    required this.isGroup,
+    required this.title,
+    required this.members,
+    required this.lastMessage,
+    required this.unread,
+    required this.muted,
+    required this.seenUpTo,
+    required this.updatedAt,
+  });
+  final int id;
+  final bool isGroup;
+  final String title;
+  final List<User> members;
+  final Message? lastMessage;
+  final int unread;
+  final bool muted;
+  final int seenUpTo;
+  final int updatedAt;
+
+  String get displayTitle {
+    if (title.isNotEmpty) return title;
+    if (members.isEmpty) return '—';
+    return members.map((m) => isGroup ? m.username : m.displayName).join(', ');
+  }
+
+  factory Conversation.fromJson(Json j) => Conversation(
+        id: _i(j['id']),
+        isGroup: _b(j['isGroup']),
+        title: _s(j['title']),
+        members: _l(j['members']).map(User.fromJson).toList(),
+        lastMessage: j['lastMessage'] == null ? null : Message.fromJson(j['lastMessage'] as Json),
+        unread: _i(j['unread']),
+        muted: _b(j['muted']),
+        seenUpTo: _i(j['seenUpTo']),
+        updatedAt: _i(j['updatedAt']),
+      );
+}

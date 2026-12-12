@@ -1,0 +1,75 @@
+# Android APK va web versiyani avtomatik yig'ish.
+# APK "Releases" bo'limiga qo'yiladi — telefondan to'g'ridan-to'g'ri yuklab olsa bo'ladi.
+# Server manzili: Settings -> Secrets and variables -> Actions -> Variables -> API_URL
+name: build
+
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.50.3'
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: APK yig'ish
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --release --dart-define=API_URL=${{ vars.API_URL }}
+          cp build/app/outputs/flutter-apk/app-release.apk ../mrgram.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mrgram-apk
+          path: mrgram.apk
+      - name: Release'ga qo'yish
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: mrgram ${{ github.run_number }}
+          files: mrgram.apk
+          make_latest: true
+
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Web versiyani yig'ish
+        working-directory: app
+        run: |
+          flutter pub get
+          rm -rf ../server/web
+          flutter build web --release --no-web-resources-cdn -o ../server/web
+          find ../server/web \( -name "*.symbols" -o -name "*.map" \) -delete
+      - name: server/web ni yangilash (Render avtomatik qayta joylaydi)
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add server/web
+          git diff --cached --quiet || (git commit -m "Web versiya yangilandi" && git push)

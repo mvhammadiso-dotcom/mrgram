@@ -1,0 +1,259 @@
+'use strict';
+// Direct xabarlar: shaxsiy va guruh chatlari, real vaqtda
+const express = require('express');
+const { q, tx } = require('../db');
+const {
+  now, fail, auth, userMini, miniById, isBlockedEither, isOnline, push, serializePost, canSeeUser, int, str,
+} = require('../core');
+
+const r = express.Router();
+
+function members(convId) {
+  return q.all('SELECT user_id, last_read, muted FROM conv_members WHERE conv_id=?', convId);
+}
+function isMember(convId, uid) {
+  return !!q.get('SELECT 1 FROM conv_members WHERE conv_id=? AND user_id=?', convId, uid);
+}
+
+function directConversation(a, b) {
+  const ex = q.get(
+    `SELECT c.* FROM conversations c
+     WHERE c.is_group=0
+       AND EXISTS(SELECT 1 FROM conv_members WHERE conv_id=c.id AND user_id=?)
+       AND EXISTS(SELECT 1 FROM conv_members WHERE conv_id=c.id AND user_id=?)
+       AND (SELECT COUNT(*) FROM conv_members WHERE conv_id=c.id)=2`,
+    a, b,
+  );
+  if (ex) return ex;
+  return tx(() => {
+    const t = now();
+    const info = q.run('INSERT INTO conversations(is_group,created_by,updated_at,created_at) VALUES(0,?,?,?)', a, t, t);
+    const id = Number(info.lastInsertRowid);
+    q.run('INSERT INTO conv_members(conv_id,user_id) VALUES(?,?)', id, a);
+    q.run('INSERT INTO conv_members(conv_id,user_id) VALUES(?,?)', id, b);
+    return q.get('SELECT * FROM conversations WHERE id=?', id);
+  });
+}
+
+function serializeMessage(viewer, m) {
+  const reactions = q.all('SELECT user_id, emoji FROM message_reactions WHERE message_id=?', m.id)
+    .map((x) => ({ userId: x.user_id, emoji: x.emoji }));
+  let post = null;
+  if (m.post_id) {
+    const p = q.get('SELECT * FROM posts WHERE id=?', m.post_id);
+    if (p && canSeeUser(viewer, p.user_id)) post = serializePost(viewer, p);
+  }
+  let reply = null;
+  if (m.reply_to) {
+    const rm = q.get('SELECT * FROM messages WHERE id=?', m.reply_to);
+    if (rm) reply = { id: rm.id, userId: rm.user_id, text: rm.deleted ? '' : rm.text, kind: rm.kind, deleted: !!rm.deleted };
+  }
+  return {
+    id: m.id,
+    conversationId: m.conv_id,
+    userId: m.user_id,
+    kind: m.deleted ? 'deleted' : m.kind,
+    text: m.deleted ? '' : m.text,
+    mediaUrl: m.deleted ? '' : m.media_url,
+    post,
+    storyId: m.story_id,
+    reply,
+    reactions,
+    createdAt: m.created_at,
+  };
+}
+
+function serializeConversation(viewer, c) {
+  const mem = members(c.id);
+  const me = mem.find((x) => x.user_id === viewer);
+  const others = mem.filter((x) => x.user_id !== viewer);
+  const last = q.get('SELECT * FROM messages WHERE conv_id=? ORDER BY id DESC LIMIT 1', c.id);
+  const unread = q.get(
+    'SELECT COUNT(*) AS c FROM messages WHERE conv_id=? AND id>? AND user_id<>?', c.id, me ? me.last_read : 0, viewer,
+  ).c;
+  // boshqalar o'qigan oxirgi xabar ("Ko'rildi")
+  const seenBy = others.length ? Math.min(...others.map((x) => x.last_read)) : 0;
+  return {
+    id: c.id,
+    isGroup: !!c.is_group,
+    title: c.title,
+    members: others.map((x) => ({ ...miniById(x.user_id), online: isOnline(x.user_id), lastRead: x.last_read })),
+    lastMessage: last ? serializeMessage(viewer, last) : null,
+    unread,
+    muted: !!(me && me.muted),
+    seenUpTo: seenBy,
+    updatedAt: c.updated_at,
+  };
+}
+
+function sendMessageInternal(uid, convId, m) {
+  const c = q.get('SELECT * FROM conversations WHERE id=?', convId);
+  if (!c || !isMember(convId, uid)) fail(404, 'conversation_not_found');
+  const others = members(convId).filter((x) => x.user_id !== uid);
+  if (!c.is_group && others.length === 1 && isBlockedEither(uid, others[0].user_id)) fail(403, 'blocked');
+  const t = now();
+  const info = q.run(
+    `INSERT INTO messages(conv_id,user_id,kind,text,media_url,post_id,story_id,reply_to,created_at)
+     VALUES(?,?,?,?,?,?,?,?,?)`,
+    convId, uid, m.kind || 'text', m.text || '', m.media_url || '', m.post_id || null, m.story_id || null,
+    m.reply_to || null, t,
+  );
+  q.run('UPDATE conversations SET updated_at=? WHERE id=?', t, convId);
+  q.run('UPDATE conv_members SET last_read=? WHERE conv_id=? AND user_id=?', Number(info.lastInsertRowid), convId, uid);
+  const row = q.get('SELECT * FROM messages WHERE id=?', info.lastInsertRowid);
+  for (const mem of members(convId)) {
+    push(mem.user_id, 'message', { message: serializeMessage(mem.user_id, row), conversation: serializeConversation(mem.user_id, c) });
+  }
+  return serializeMessage(uid, row);
+}
+
+r.use(auth);
+
+r.get('/', (req, res) => {
+  const rows = q.all(
+    `SELECT c.* FROM conversations c JOIN conv_members m ON m.conv_id=c.id
+     WHERE m.user_id=? AND (c.is_group=1 OR EXISTS(SELECT 1 FROM messages WHERE conv_id=c.id))
+     ORDER BY c.updated_at DESC LIMIT 200`,
+    req.uid,
+  );
+  const conversations = rows.map((c) => serializeConversation(req.uid, c));
+  res.json({ conversations, unreadTotal: conversations.filter((c) => c.unread > 0).length });
+});
+
+// Foydalanuvchi bilan shaxsiy chatni ochish
+r.post('/direct/:userId', (req, res) => {
+  const other = int(req.params.userId);
+  if (other === req.uid || !miniById(other)) fail(400, 'bad_user');
+  if (isBlockedEither(req.uid, other)) fail(403, 'blocked');
+  res.json({ conversation: serializeConversation(req.uid, directConversation(req.uid, other)) });
+});
+
+// Guruh yaratish
+r.post('/group', (req, res) => {
+  const ids = [...new Set((Array.isArray(req.body.userIds) ? req.body.userIds : []).map((x) => int(x)))]
+    .filter((id) => id !== req.uid && miniById(id) && !isBlockedEither(req.uid, id));
+  if (ids.length < 2) fail(400, 'need_two_members');
+  const c = tx(() => {
+    const t = now();
+    const info = q.run('INSERT INTO conversations(is_group,title,created_by,updated_at,created_at) VALUES(1,?,?,?,?)',
+      str(req.body.title, 60), req.uid, t, t);
+    const id = Number(info.lastInsertRowid);
+    for (const u of [req.uid, ...ids]) q.run('INSERT INTO conv_members(conv_id,user_id) VALUES(?,?)', id, u);
+    return q.get('SELECT * FROM conversations WHERE id=?', id);
+  });
+  sendMessageInternal(req.uid, c.id, { kind: 'system', text: 'group_created' });
+  res.json({ conversation: serializeConversation(req.uid, c) });
+});
+
+function loadConv(uid, id) {
+  const c = q.get('SELECT * FROM conversations WHERE id=?', int(id));
+  if (!c || !isMember(c.id, uid)) fail(404, 'conversation_not_found');
+  return c;
+}
+
+r.get('/:id', (req, res) => {
+  const c = loadConv(req.uid, req.params.id);
+  res.json({ conversation: serializeConversation(req.uid, c) });
+});
+
+r.patch('/:id', (req, res) => {
+  const c = loadConv(req.uid, req.params.id);
+  if (req.body.title !== undefined && c.is_group) q.run('UPDATE conversations SET title=? WHERE id=?', str(req.body.title, 60), c.id);
+  if (req.body.muted !== undefined) q.run('UPDATE conv_members SET muted=? WHERE conv_id=? AND user_id=?', req.body.muted ? 1 : 0, c.id, req.uid);
+  res.json({ conversation: serializeConversation(req.uid, q.get('SELECT * FROM conversations WHERE id=?', c.id)) });
+});
+
+// Guruhga a'zo qo'shish / guruhdan chiqish
+r.post('/:id/members', (req, res) => {
+  const c = loadConv(req.uid, req.params.id);
+  if (!c.is_group) fail(400, 'not_group');
+  for (const id of (req.body.userIds || []).map((x) => int(x))) {
+    if (miniById(id) && !isBlockedEither(req.uid, id)) q.run('INSERT OR IGNORE INTO conv_members(conv_id,user_id) VALUES(?,?)', c.id, id);
+  }
+  res.json({ conversation: serializeConversation(req.uid, c) });
+});
+r.delete('/:id/members/me', (req, res) => {
+  const c = loadConv(req.uid, req.params.id);
+  if (c.is_group) sendMessageInternal(req.uid, c.id, { kind: 'system', text: 'left_group' });
+  q.run('DELETE FROM conv_members WHERE conv_id=? AND user_id=?', c.id, req.uid);
+  if (!q.get('SELECT 1 FROM conv_members WHERE conv_id=?', c.id)) q.run('DELETE FROM conversations WHERE id=?', c.id);
+  res.json({ ok: true });
+});
+
+r.get('/:id/messages', (req, res) => {
+  const c = loadConv(req.uid, req.params.id);
+  const before = int(req.query.before, 0) || Number.MAX_SAFE_INTEGER;
+  const rows = q.all('SELECT * FROM messages WHERE conv_id=? AND id<? ORDER BY id DESC LIMIT 50', c.id, before);
+  res.json({ messages: rows.reverse().map((m) => serializeMessage(req.uid, m)) });
+});
+
+r.post('/:id/messages', (req, res) => {
+  const c = loadConv(req.uid, req.params.id);
+  const b = req.body;
+  const kind = ['text', 'image', 'video', 'voice', 'post', 'like'].includes(b.kind) ? b.kind : 'text';
+  const text = str(b.text, 4000);
+  const media = str(b.mediaUrl, 300);
+  if (kind === 'text' && !text.trim()) fail(400, 'empty');
+  if (['image', 'video', 'voice'].includes(kind) && !media.startsWith('/media/')) fail(400, 'bad_media');
+  let postId = null;
+  if (kind === 'post') {
+    const p = q.get('SELECT * FROM posts WHERE id=?', int(b.postId));
+    if (!p || !canSeeUser(req.uid, p.user_id)) fail(404, 'post_not_found');
+    postId = p.id;
+  }
+  let replyTo = null;
+  if (b.replyTo) {
+    const rm = q.get('SELECT id FROM messages WHERE id=? AND conv_id=?', int(b.replyTo), c.id);
+    replyTo = rm ? rm.id : null;
+  }
+  res.json({ message: sendMessageInternal(req.uid, c.id, { kind, text, media_url: media, post_id: postId, reply_to: replyTo }) });
+});
+
+r.post('/:id/read', (req, res) => {
+  const c = loadConv(req.uid, req.params.id);
+  const last = q.get('SELECT MAX(id) AS m FROM messages WHERE conv_id=?', c.id).m || 0;
+  q.run('UPDATE conv_members SET last_read=? WHERE conv_id=? AND user_id=?', last, c.id, req.uid);
+  for (const mem of members(c.id)) {
+    if (mem.user_id !== req.uid) push(mem.user_id, 'read', { conversationId: c.id, userId: req.uid, lastRead: last });
+  }
+  res.json({ ok: true });
+});
+
+r.post('/:id/messages/:mid/react', (req, res) => {
+  const c = loadConv(req.uid, req.params.id);
+  const m = q.get('SELECT * FROM messages WHERE id=? AND conv_id=?', int(req.params.mid), c.id);
+  if (!m) fail(404, 'message_not_found');
+  const emoji = str(req.body.emoji, 16);
+  if (emoji) {
+    q.run(`INSERT INTO message_reactions(message_id,user_id,emoji) VALUES(?,?,?)
+           ON CONFLICT(message_id,user_id) DO UPDATE SET emoji=excluded.emoji`, m.id, req.uid, emoji);
+  } else {
+    q.run('DELETE FROM message_reactions WHERE message_id=? AND user_id=?', m.id, req.uid);
+  }
+  for (const mem of members(c.id)) push(mem.user_id, 'message_update', { message: serializeMessage(mem.user_id, m) });
+  res.json({ message: serializeMessage(req.uid, m) });
+});
+
+// Xabarni qaytarib olish (hamma uchun o'chirish)
+r.delete('/:id/messages/:mid', (req, res) => {
+  const c = loadConv(req.uid, req.params.id);
+  const m = q.get('SELECT * FROM messages WHERE id=? AND conv_id=? AND user_id=?', int(req.params.mid), c.id, req.uid);
+  if (!m) fail(404, 'message_not_found');
+  q.run('UPDATE messages SET deleted=1 WHERE id=?', m.id);
+  const row = q.get('SELECT * FROM messages WHERE id=?', m.id);
+  for (const mem of members(c.id)) push(mem.user_id, 'message_update', { message: serializeMessage(mem.user_id, row) });
+  res.json({ ok: true });
+});
+
+/** WebSocket orqali "yozmoqda..." signali */
+function typing(uid, convId) {
+  const id = int(convId);
+  if (!isMember(id, uid)) return;
+  for (const mem of members(id)) if (mem.user_id !== uid) push(mem.user_id, 'typing', { conversationId: id, userId: uid });
+}
+
+module.exports = r;
+module.exports.directConversation = directConversation;
+module.exports.sendMessageInternal = sendMessageInternal;
+module.exports.typing = typing;
+module.exports.userMini = userMini;

@@ -1,0 +1,289 @@
+'use strict';
+// Umumiy yordamchilar: autentifikatsiya, ko'rinish huquqlari, serializatsiya, real vaqt
+const crypto = require('node:crypto');
+const { q } = require('./db');
+
+const now = () => Date.now();
+
+class HttpError extends Error {
+  constructor(status, code, message) {
+    super(message || code);
+    this.status = status;
+    this.code = code;
+  }
+}
+const fail = (status, code, message) => { throw new HttpError(status, code, message); };
+
+// ---------- parol va sessiya ----------
+function hashPassword(pass) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const h = crypto.scryptSync(pass, salt, 64).toString('hex');
+  return `${salt}:${h}`;
+}
+function checkPassword(pass, stored) {
+  const [salt, h] = String(stored).split(':');
+  if (!salt || !h) return false;
+  const a = Buffer.from(h, 'hex');
+  const b = crypto.scryptSync(pass, salt, 64);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+function createSession(userId) {
+  const token = crypto.randomBytes(32).toString('hex');
+  q.run('INSERT INTO sessions(token,user_id,created_at) VALUES(?,?,?)', token, userId, now());
+  return token;
+}
+function userIdByToken(token) {
+  if (!token) return null;
+  const s = q.get(
+    'SELECT s.user_id FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND u.banned=0', String(token),
+  );
+  return s ? s.user_id : null;
+}
+
+/** Express middleware: Authorization: Bearer <token> */
+function auth(req, _res, next) {
+  const h = req.headers.authorization || '';
+  const token = h.startsWith('Bearer ') ? h.slice(7) : req.query.token;
+  const uid = userIdByToken(token);
+  if (!uid) return next(new HttpError(401, 'unauthorized'));
+  req.uid = uid;
+  req.token = token;
+  next();
+}
+
+// ---------- munosabatlar ----------
+function isBlockedEither(a, b) {
+  return !!q.get(
+    'SELECT 1 FROM blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)',
+    a, b, b, a,
+  );
+}
+function followStatus(follower, followee) {
+  const r = q.get('SELECT status FROM follows WHERE follower_id=? AND followee_id=?', follower, followee);
+  return r ? r.status : 'none';
+}
+/** viewer shu foydalanuvchining kontentini ko'ra oladimi */
+function canSeeUser(viewer, owner) {
+  if (viewer === owner) return true;
+  if (isBlockedEither(viewer, owner)) return false;
+  const u = q.get('SELECT is_private FROM users WHERE id=?', owner);
+  if (!u) return false;
+  if (!u.is_private) return true;
+  return followStatus(viewer, owner) === 'accepted';
+}
+
+// ---------- serializatsiya ----------
+function userMini(u) {
+  if (!u) return null;
+  return { id: u.id, username: u.username, name: u.name, avatar: u.avatar, verified: !!u.verified, isPrivate: !!u.is_private };
+}
+function userById(id) {
+  return q.get('SELECT * FROM users WHERE id=?', id);
+}
+function miniById(id) {
+  return userMini(userById(id));
+}
+
+function hasActiveStory(viewer, ownerId) {
+  const t = now();
+  const r = q.get(
+    `SELECT id FROM stories WHERE user_id=? AND expires_at>? AND
+      (close_friends=0 OR user_id=? OR EXISTS(SELECT 1 FROM close_friends WHERE user_id=stories.user_id AND friend_id=?))
+     ORDER BY id DESC LIMIT 1`,
+    ownerId, t, viewer, viewer,
+  );
+  if (!r) return 'none';
+  const unseen = q.get(
+    `SELECT 1 FROM stories s WHERE s.user_id=? AND s.expires_at>? AND
+      NOT EXISTS(SELECT 1 FROM story_views v WHERE v.story_id=s.id AND v.user_id=?)
+      AND (s.close_friends=0 OR s.user_id=? OR EXISTS(SELECT 1 FROM close_friends WHERE user_id=s.user_id AND friend_id=?))`,
+    ownerId, t, viewer, viewer, viewer,
+  );
+  return unseen ? 'unseen' : 'seen';
+}
+
+function userFull(viewer, u) {
+  const counts = q.get(
+    `SELECT
+      (SELECT COUNT(*) FROM posts WHERE user_id=? AND archived=0) AS posts,
+      (SELECT COUNT(*) FROM follows WHERE followee_id=? AND status='accepted') AS followers,
+      (SELECT COUNT(*) FROM follows WHERE follower_id=? AND status='accepted') AS following`,
+    u.id, u.id, u.id,
+  );
+  const mutual = viewer !== u.id
+    ? q.all(
+      `SELECT u.* FROM follows f JOIN users u ON u.id=f.follower_id
+       WHERE f.followee_id=? AND f.status='accepted' AND f.follower_id IN
+         (SELECT followee_id FROM follows WHERE follower_id=? AND status='accepted') LIMIT 3`,
+      u.id, viewer,
+    ).map(userMini)
+    : [];
+  return {
+    ...userMini(u),
+    bio: u.bio,
+    website: u.website,
+    createdAt: u.created_at,
+    postCount: counts.posts,
+    followerCount: counts.followers,
+    followingCount: counts.following,
+    followStatus: viewer === u.id ? 'self' : followStatus(viewer, u.id),
+    followsYou: viewer !== u.id && followStatus(u.id, viewer) === 'accepted',
+    blocked: !!q.get('SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=?', viewer, u.id),
+    closeFriend: !!q.get('SELECT 1 FROM close_friends WHERE user_id=? AND friend_id=?', viewer, u.id),
+    canSee: canSeeUser(viewer, u.id),
+    story: hasActiveStory(viewer, u.id),
+    mutual,
+  };
+}
+
+function serializePost(viewer, p) {
+  if (!p) return null;
+  const media = q.all('SELECT url,kind,w,h FROM post_media WHERE post_id=? ORDER BY idx', p.id);
+  const c = q.get(
+    `SELECT (SELECT COUNT(*) FROM likes WHERE post_id=?) AS likes,
+            (SELECT COUNT(*) FROM comments WHERE post_id=?) AS comments,
+            EXISTS(SELECT 1 FROM likes WHERE post_id=? AND user_id=?) AS liked,
+            EXISTS(SELECT 1 FROM saves WHERE post_id=? AND user_id=?) AS saved`,
+    p.id, p.id, p.id, viewer, p.id, viewer,
+  );
+  // like bosgan do'stlardan biri ("... va boshqalar yoqtirdi")
+  const likedBy = q.get(
+    `SELECT u.* FROM likes l JOIN users u ON u.id=l.user_id
+     WHERE l.post_id=? AND l.user_id IN (SELECT followee_id FROM follows WHERE follower_id=? AND status='accepted')
+     ORDER BY l.created_at DESC LIMIT 1`,
+    p.id, viewer,
+  );
+  const tagged = q.all(
+    'SELECT u.* FROM post_user_tags t JOIN users u ON u.id=t.user_id WHERE t.post_id=?', p.id,
+  ).map(userMini);
+  const owner = userById(p.user_id);
+  return {
+    id: p.id,
+    type: p.type,
+    user: { ...userMini(owner), story: hasActiveStory(viewer, owner.id) },
+    caption: p.caption,
+    location: p.location,
+    media,
+    likeCount: p.likes_hidden && p.user_id !== viewer ? null : c.likes,
+    commentCount: c.comments,
+    liked: !!c.liked,
+    saved: !!c.saved,
+    likedBy: userMini(likedBy),
+    tagged,
+    commentsOff: !!p.comments_off,
+    likesHidden: !!p.likes_hidden,
+    archived: !!p.archived,
+    pinned: !!p.pinned,
+    createdAt: p.created_at,
+  };
+}
+
+function serializeComment(viewer, c) {
+  const r = q.get(
+    `SELECT (SELECT COUNT(*) FROM comment_likes WHERE comment_id=?) AS likes,
+            EXISTS(SELECT 1 FROM comment_likes WHERE comment_id=? AND user_id=?) AS liked,
+            (SELECT COUNT(*) FROM comments WHERE parent_id=?) AS replies`,
+    c.id, c.id, viewer, c.id,
+  );
+  return {
+    id: c.id,
+    postId: c.post_id,
+    parentId: c.parent_id,
+    user: miniById(c.user_id),
+    text: c.text,
+    likeCount: r.likes,
+    liked: !!r.liked,
+    replyCount: r.replies,
+    createdAt: c.created_at,
+  };
+}
+
+// ---------- matndan hashtag va mention ajratish ----------
+function extractTags(text) {
+  const out = new Set();
+  for (const m of String(text).matchAll(/#([\p{L}\p{N}_]{1,50})/gu)) out.add(m[1].toLowerCase());
+  return [...out];
+}
+function extractMentions(text) {
+  const out = new Set();
+  for (const m of String(text).matchAll(/@([A-Za-z0-9._]{1,30})/g)) out.add(m[1].toLowerCase());
+  return [...out];
+}
+
+// ---------- real vaqt (WebSocket) ----------
+const sockets = new Map(); // userId -> Set<ws>
+function addSocket(uid, ws) {
+  if (!sockets.has(uid)) sockets.set(uid, new Set());
+  sockets.get(uid).add(ws);
+}
+function removeSocket(uid, ws) {
+  const s = sockets.get(uid);
+  if (!s) return;
+  s.delete(ws);
+  if (!s.size) sockets.delete(uid);
+}
+function isOnline(uid) {
+  return sockets.has(uid);
+}
+function push(uid, event, data) {
+  const s = sockets.get(uid);
+  if (!s) return;
+  const msg = JSON.stringify({ event, data });
+  for (const ws of s) if (ws.readyState === 1) ws.send(msg);
+}
+
+// ---------- bildirishnomalar ----------
+function notify(userId, actorId, type, extra = {}) {
+  if (userId === actorId) return;
+  if (isBlockedEither(userId, actorId)) return;
+  // takroriy like/follow bildirishnomalarini yangilash
+  if (['like', 'follow', 'follow_request', 'comment_like'].includes(type)) {
+    q.run(
+      'DELETE FROM notifications WHERE user_id=? AND actor_id=? AND type=? AND IFNULL(post_id,0)=? AND IFNULL(comment_id,0)=?',
+      userId, actorId, type, extra.postId || 0, extra.commentId || 0,
+    );
+  }
+  const r = q.run(
+    'INSERT INTO notifications(user_id,actor_id,type,post_id,comment_id,text,created_at) VALUES(?,?,?,?,?,?,?)',
+    userId, actorId, type, extra.postId || null, extra.commentId || null, extra.text || '', now(),
+  );
+  const n = q.get('SELECT * FROM notifications WHERE id=?', r.lastInsertRowid);
+  push(userId, 'notification', serializeNotification(userId, n));
+}
+function unnotify(userId, actorId, type, extra = {}) {
+  q.run(
+    'DELETE FROM notifications WHERE user_id=? AND actor_id=? AND type=? AND IFNULL(post_id,0)=? AND IFNULL(comment_id,0)=?',
+    userId, actorId, type, extra.postId || 0, extra.commentId || 0,
+  );
+}
+function serializeNotification(viewer, n) {
+  let thumb = null;
+  if (n.post_id) {
+    const m = q.get('SELECT url,kind FROM post_media WHERE post_id=? ORDER BY idx LIMIT 1', n.post_id);
+    thumb = m ? m.url : null;
+  }
+  return {
+    id: n.id,
+    type: n.type,
+    actor: { ...miniById(n.actor_id), followStatus: followStatus(viewer, n.actor_id) },
+    postId: n.post_id,
+    commentId: n.comment_id,
+    text: n.text,
+    thumb,
+    read: !!n.read,
+    createdAt: n.created_at,
+  };
+}
+
+const int = (v, d = 0) => {
+  const n = parseInt(v, 10);
+  return Number.isFinite(n) ? n : d;
+};
+const str = (v, max = 2200) => String(v ?? '').slice(0, max);
+
+module.exports = {
+  now, HttpError, fail, hashPassword, checkPassword, createSession, userIdByToken, auth,
+  isBlockedEither, followStatus, canSeeUser, userMini, userById, miniById, userFull, hasActiveStory,
+  serializePost, serializeComment, serializeNotification, extractTags, extractMentions,
+  addSocket, removeSocket, isOnline, push, notify, unnotify, int, str,
+};
