@@ -75,9 +75,14 @@ jobs:
             exit 0
           fi
           printf '%s' "$GOOGLE_SERVICES_JSON" > "$RUNNER_TEMP/gs.json"
-          python3 app/tool/firebase_values.py "$RUNNER_TEMP/gs.json" uz.mrgram.mrgram > app/android/app/src/main/res/values/firebase.xml
-          rm -f "$RUNNER_TEMP/gs.json"
-          echo "Firebase sozlandi: $(grep -c '<string' app/android/app/src/main/res/values/firebase.xml) qiymat"
+          # fayl noto'g'ri bo'lsa ham APK yig'iladi (push'siz) — sababi ogohlantirishda yoziladi
+          if python3 app/tool/firebase_values.py "$RUNNER_TEMP/gs.json" uz.mrgram.mrgram > "$RUNNER_TEMP/firebase.xml" 2> "$RUNNER_TEMP/fb.err"; then
+            mv "$RUNNER_TEMP/firebase.xml" app/android/app/src/main/res/values/firebase.xml
+            echo "Firebase sozlandi: $(grep -c '<string' app/android/app/src/main/res/values/firebase.xml) qiymat"
+          else
+            echo "::warning::GOOGLE_SERVICES_JSON noto'g'ri — ilova push'siz yig'ildi. $(tail -n 1 "$RUNNER_TEMP/fb.err")"
+          fi
+          rm -f "$RUNNER_TEMP/gs.json" "$RUNNER_TEMP/firebase.xml" "$RUNNER_TEMP/fb.err"
 
       - name: APK yig'ish
         working-directory: app

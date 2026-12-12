@@ -11,18 +11,36 @@ import sys
 from xml.sax.saxutils import escape
 
 
+def fail(msg: str) -> None:
+    # xabarda faqat kalit nomlari bo'ladi — secret qiymatlari logga chiqmaydi
+    sys.exit(msg)
+
+
 def main() -> None:
-    raw = open(sys.argv[1], encoding="utf-8").read().strip()
-    if not raw.startswith("{"):
-        raw = base64.b64decode(raw).decode("utf-8")
-    data = json.loads(raw)
+    try:
+        raw = open(sys.argv[1], encoding="utf-8").read().strip()
+        if not raw.startswith("{"):
+            raw = base64.b64decode(raw).decode("utf-8")
+        data = json.loads(raw)
+    except Exception:
+        fail("JSON o'qilmadi: google-services.json faylining butun matnini o'zgartirmasdan qo'ying.")
+    if not isinstance(data, dict):
+        fail("JSON o'qilmadi: google-services.json faylining butun matnini o'zgartirmasdan qo'ying.")
+    if data.get("type") == "service_account":
+        fail(
+            "Bu service account kaliti (u Render'dagi FCM_SERVICE_ACCOUNT uchun). "
+            "GitHub'ga google-services.json kerak: Firebase -> Project settings -> General -> "
+            "Android ilova (uz.mrgram.mrgram) -> google-services.json"
+        )
+    if "project_info" not in data or "client" not in data:
+        fail(f"Bu google-services.json emas (ichidagi kalitlar: {sorted(data.keys())}). Firebase'dagi Android ilovaning google-services.json faylini qo'ying.")
     package = sys.argv[2]
     info = data["project_info"]
     clients = data.get("client", [])
-    client = next((c for c in clients if c["client_info"]["android_client_info"]["package_name"] == package), None)
+    client = next((c for c in clients if c.get("client_info", {}).get("android_client_info", {}).get("package_name") == package), None)
     if client is None:
-        names = [c["client_info"]["android_client_info"]["package_name"] for c in clients]
-        sys.exit(f"google-services.json ichida '{package}' paketi yo'q (bor: {names}). Firebase'da Android ilovani shu nom bilan qo'shing.")
+        names = [c.get("client_info", {}).get("android_client_info", {}).get("package_name") for c in clients]
+        fail(f"google-services.json ichida '{package}' paketi yo'q (bor: {names}). Firebase'da Android ilovani shu nom bilan qo'shing.")
     values = {
         "google_app_id": client["client_info"]["mobilesdk_app_id"],
         "gcm_defaultSenderId": info["project_number"],
