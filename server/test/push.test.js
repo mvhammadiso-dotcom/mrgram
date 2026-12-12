@@ -55,8 +55,8 @@ async function api(method, url, token, body) {
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('obuna, like va xabar telefonga push bo\'lib boradi; chiqishda to\'xtaydi', async () => {
-  const a = await api('POST', '/api/auth/register', null, { username: 'pushali', email: 'pa@test.uz', password: 'secret12' });
-  const b = await api('POST', '/api/auth/register', null, { username: 'pushvali', email: 'pv@test.uz', password: 'secret12' });
+  const a = await api('POST', '/api/auth/register', null, { username: 'pushali', email: 'pa@test.uz', phone: '+998990000101', password: 'secret12' });
+  const b = await api('POST', '/api/auth/register', null, { username: 'pushvali', email: 'pv@test.uz', phone: '+998990000102', password: 'secret12' });
   const reg = await api('POST', '/api/push/token', a.token, { token: 'device-A', lang: 'ru' });
   assert.equal(reg.enabled, true);
 

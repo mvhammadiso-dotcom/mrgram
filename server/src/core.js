@@ -289,9 +289,31 @@ const int = (v, d = 0) => {
 };
 const str = (v, max = 2200) => String(v ?? '').slice(0, max);
 
+/**
+ * Telefon raqami: faqat raqamlar (+ belgisiz), 7..15 ta. O'zbek raqami 9 xonali yozilsa
+ * (90 123 45 67) oldiga 998 qo'shiladi. Bo'sh bo'lsa ''.
+ */
+function normPhone(p) {
+  let d = String(p ?? '').replace(/\D/g, '');
+  if (!d) return '';
+  if (d.length === 9) d = `998${d}`;
+  if (d.length < 7 || d.length > 15) fail(400, 'bad_phone');
+  return d;
+}
+
+/** Kirish maydoniga telefon yozilganmi (+998 90 123-45-67 kabi) — bo'lsa normallashtirilgan raqam */
+function phoneFromLogin(s) {
+  if (!/^\+?[\d\s()-]{7,22}$/.test(String(s || '').trim())) return '';
+  try {
+    return normPhone(s);
+  } catch {
+    return '';
+  }
+}
+
 module.exports = {
   now, HttpError, fail, hashPassword, checkPassword, createSession, userIdByToken, auth,
   isBlockedEither, followStatus, canSeeUser, userMini, userById, miniById, userFull, hasActiveStory,
   serializePost, serializeComment, serializeNotification, extractTags, extractMentions,
-  addSocket, removeSocket, isOnline, push, notify, unnotify, int, str,
+  addSocket, removeSocket, isOnline, push, notify, unnotify, int, str, normPhone, phoneFromLogin,
 };

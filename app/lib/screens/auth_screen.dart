@@ -32,23 +32,24 @@ class _AuthScreenState extends State<AuthScreen> {
   final _username = TextEditingController();
   final _name = TextEditingController();
   final _email = TextEditingController();
+  final _phone = TextEditingController();
   final _pass = TextEditingController();
   final _code = TextEditingController();
 
   @override
   void dispose() {
     _timer?.cancel();
-    for (final c in [_login, _username, _name, _email, _pass, _code]) {
+    for (final c in [_login, _username, _name, _email, _phone, _pass, _code]) {
       c.dispose();
     }
     super.dispose();
   }
 
   void _go(_Mode m) => setState(() {
-        _mode = m;
-        _error = null;
-        _info = null;
-      });
+    _mode = m;
+    _error = null;
+    _info = null;
+  });
 
   void _startCooldown() {
     _timer?.cancel();
@@ -90,85 +91,80 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   Future<void> _submit() => _run(() async {
-        final s = AppScope.read(context);
-        switch (_mode) {
-          case _Mode.login:
-            final r = await Api.instance.post('/auth/login', {'login': _login.text.trim(), 'password': _pass.text});
-            await _finish(r);
-          case _Mode.register:
-            final un = _username.text.trim().toLowerCase();
-            if (un.length < 6) throw ApiException(400, 'bad_username');
-            final r = await Api.instance.post('/auth/register', {
-              'username': un,
-              'name': _name.text.trim(),
-              'email': _email.text.trim(),
-              'password': _pass.text,
-              'lang': s.lang,
-            });
-            if (r['verify'] == true) {
-              _pendingEmail = '${r['email']}';
-              _code.clear();
-              _go(_Mode.verify);
-              _startCooldown();
-            } else {
-              await _finish(r);
-            }
-          case _Mode.verify:
-            final r = await Api.instance.post('/auth/register/verify', {'email': _pendingEmail, 'code': _code.text.trim()});
-            await _finish(r);
-          case _Mode.forgot:
-            final r = await Api.instance.post('/auth/password/forgot', {'email': _email.text.trim()});
-            _pendingEmail = '${r['email']}';
-            _code.clear();
-            _pass.clear();
-            _go(_Mode.reset);
-            _startCooldown();
-          case _Mode.reset:
-            final r = await Api.instance.post('/auth/password/reset', {
-              'email': _pendingEmail,
-              'code': _code.text.trim(),
-              'password': _pass.text,
-            });
-            await _finish(r);
+    final s = AppScope.read(context);
+    switch (_mode) {
+      case _Mode.login:
+        final r = await Api.instance.post('/auth/login', {'login': _login.text.trim(), 'password': _pass.text});
+        await _finish(r);
+      case _Mode.register:
+        final un = _username.text.trim().toLowerCase();
+        if (un.length < 6) throw ApiException(400, 'bad_username');
+        if (_phone.text.replaceAll(RegExp(r'\D'), '').isEmpty) throw ApiException(400, 'phone_required');
+        final r = await Api.instance.post('/auth/register', {
+          'username': un,
+          'name': _name.text.trim(),
+          'email': _email.text.trim(),
+          'phone': _phone.text.trim(),
+          'password': _pass.text,
+          'lang': s.lang,
+        });
+        if (r['verify'] == true) {
+          _pendingEmail = '${r['email']}';
+          _code.clear();
+          _go(_Mode.verify);
+          _startCooldown();
+        } else {
+          await _finish(r);
         }
-      });
+      case _Mode.verify:
+        final r = await Api.instance.post('/auth/register/verify', {'email': _pendingEmail, 'code': _code.text.trim()});
+        await _finish(r);
+      case _Mode.forgot:
+        final r = await Api.instance.post('/auth/password/forgot', {'email': _email.text.trim()});
+        _pendingEmail = '${r['email']}';
+        _code.clear();
+        _pass.clear();
+        _go(_Mode.reset);
+        _startCooldown();
+      case _Mode.reset:
+        final r = await Api.instance.post('/auth/password/reset', {'email': _pendingEmail, 'code': _code.text.trim(), 'password': _pass.text});
+        await _finish(r);
+    }
+  });
 
   Future<void> _resend() => _run(() async {
-        await Api.instance.post('/auth/code/resend', {
-          'email': _pendingEmail,
-          'purpose': _mode == _Mode.reset ? 'reset' : 'signup',
-        });
-        _startCooldown();
-        if (mounted) setState(() => _info = context.t('code_resent'));
-      });
+    await Api.instance.post('/auth/code/resend', {'email': _pendingEmail, 'purpose': _mode == _Mode.reset ? 'reset' : 'signup'});
+    _startCooldown();
+    if (mounted) setState(() => _info = context.t('code_resent'));
+  });
 
   Widget _passField() => GlassField(
-        controller: _pass,
-        hint: context.t(_mode == _Mode.reset ? 'new_password' : 'password'),
-        obscure: !_showPass,
-        autofill: [_mode == _Mode.login ? AutofillHints.password : AutofillHints.newPassword],
-        onSubmitted: (_) => _submit(),
-        prefix: Icon(Icons.lock_outline_rounded, size: 19, color: context.fgMuted),
-        suffix: IconButton(
-          visualDensity: VisualDensity.compact,
-          icon: Icon(_showPass ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 19, color: context.fgMuted),
-          onPressed: () => setState(() => _showPass = !_showPass),
-        ),
-      );
+    controller: _pass,
+    hint: context.t(_mode == _Mode.reset ? 'new_password' : 'password'),
+    obscure: !_showPass,
+    autofill: [_mode == _Mode.login ? AutofillHints.password : AutofillHints.newPassword],
+    onSubmitted: (_) => _submit(),
+    prefix: Icon(Icons.lock_outline_rounded, size: 19, color: context.fgMuted),
+    suffix: IconButton(
+      visualDensity: VisualDensity.compact,
+      icon: Icon(_showPass ? Icons.visibility_off_outlined : Icons.visibility_outlined, size: 19, color: context.fgMuted),
+      onPressed: () => setState(() => _showPass = !_showPass),
+    ),
+  );
 
   Widget _codeField() => GlassField(
-        controller: _code,
-        hint: '6 ••••••',
-        keyboard: TextInputType.number,
-        maxLength: 6,
-        autofocus: true,
-        autofill: const [AutofillHints.oneTimeCode],
-        onChanged: (v) {
-          if (v.trim().length == 6 && _mode == _Mode.verify && !_loading) _submit();
-        },
-        onSubmitted: (_) => _submit(),
-        prefix: Icon(Icons.pin_outlined, size: 19, color: context.fgMuted),
-      );
+    controller: _code,
+    hint: '6 ••••••',
+    keyboard: TextInputType.number,
+    maxLength: 6,
+    autofocus: true,
+    autofill: const [AutofillHints.oneTimeCode],
+    onChanged: (v) {
+      if (v.trim().length == 6 && _mode == _Mode.verify && !_loading) _submit();
+    },
+    onSubmitted: (_) => _submit(),
+    prefix: Icon(Icons.pin_outlined, size: 19, color: context.fgMuted),
+  );
 
   List<Widget> _fields() {
     const gap = SizedBox(height: 8);
@@ -178,7 +174,7 @@ class _AuthScreenState extends State<AuthScreen> {
           GlassField(
             controller: _login,
             hint: context.t('login_hint'),
-            autofill: const [AutofillHints.username, AutofillHints.email],
+            autofill: const [AutofillHints.username, AutofillHints.email, AutofillHints.telephoneNumber],
             textInputAction: TextInputAction.next,
             prefix: Icon(Icons.person_outline_rounded, size: 19, color: context.fgMuted),
           ),
@@ -195,6 +191,16 @@ class _AuthScreenState extends State<AuthScreen> {
             autofill: const [AutofillHints.email],
             textInputAction: TextInputAction.next,
             prefix: Icon(Icons.mail_outline_rounded, size: 19, color: context.fgMuted),
+          ),
+          gap,
+          // telefon: SMS yuborilmaydi — kirish va kontaktlardan topish uchun
+          GlassField(
+            controller: _phone,
+            hint: '${context.t('phone')} (+998 90 123 45 67)',
+            keyboard: TextInputType.phone,
+            autofill: const [AutofillHints.telephoneNumber],
+            textInputAction: TextInputAction.next,
+            prefix: Icon(Icons.phone_outlined, size: 19, color: context.fgMuted),
           ),
           gap,
           GlassField(
@@ -216,8 +222,7 @@ class _AuthScreenState extends State<AuthScreen> {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(6, 4, 6, 6),
-            child: Text(context.t('username_rule'),
-                style: TextStyle(fontSize: 12, color: short ? Brand.like : context.fgMuted)),
+            child: Text(context.t('username_rule'), style: TextStyle(fontSize: 12, color: short ? Brand.like : context.fgMuted)),
           ),
           _passField(),
         ];
@@ -269,115 +274,155 @@ class _AuthScreenState extends State<AuthScreen> {
     return Scaffold(
       resizeToAvoidBottomInset: true,
       body: SafeArea(
-        child: Stack(children: [
-          Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(22, 56, 22, 20),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 380),
-                child: AutofillGroup(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    if (!codeStep && _mode != _Mode.forgot) ...[
-                      const Center(child: MrgramMark(size: 64)),
-                      const SizedBox(height: 10),
-                      const Center(child: MrgramLogo(size: 32)),
-                    ] else ...[
-                      Center(
-                        child: Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: context.fg, width: 1.6)),
-                          child: Icon(codeStep ? Icons.mark_email_read_outlined : Icons.lock_reset_rounded, size: 30, color: context.fg),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(title, textAlign: TextAlign.center, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: context.fg)),
-                    ],
-                    const SizedBox(height: 6),
-                    Text(sub, textAlign: TextAlign.center, style: TextStyle(color: context.fgMuted, fontSize: 13.5)),
-                    const SizedBox(height: 20),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
-                      alignment: Alignment.topCenter,
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _fields()),
-                    ),
-                    if (_mode == _Mode.login)
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          onPressed: () {
-                            if (_login.text.contains('@')) _email.text = _login.text.trim();
-                            _go(_Mode.forgot);
-                          },
-                          child: Text(context.t('forgot_password'),
-                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.fg)),
-                        ),
-                      )
-                    else
-                      const SizedBox(height: 12),
-                    if (_error != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Text(_error!,
+        child: Stack(
+          children: [
+            Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(22, 56, 22, 20),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 380),
+                  child: AutofillGroup(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (!codeStep && _mode != _Mode.forgot) ...[
+                          const Center(child: MrgramMark(size: 64)),
+                          const SizedBox(height: 10),
+                          const Center(child: MrgramLogo(size: 32)),
+                        ] else ...[
+                          Center(
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(color: context.fg, width: 1.6),
+                              ),
+                              child: Icon(codeStep ? Icons.mark_email_read_outlined : Icons.lock_reset_rounded, size: 30, color: context.fg),
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            title,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(color: Brand.like, fontWeight: FontWeight.w600, fontSize: 13)),
-                      ),
-                    if (_info != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Text(_info!, textAlign: TextAlign.center, style: TextStyle(color: context.fgMuted, fontSize: 13)),
-                      ),
-                    GlassButton(label: button, loading: _loading, onTap: _submit),
-                    if (codeStep)
-                      TextButton(
-                        onPressed: _cooldown > 0 || _loading ? null : _resend,
-                        child: Text(
-                          _cooldown > 0 ? context.t('resend_in', {'n': '$_cooldown'}) : context.t('resend_code'),
-                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _cooldown > 0 ? context.fgMuted : context.fg),
+                            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: context.fg),
+                          ),
+                        ],
+                        const SizedBox(height: 6),
+                        Text(
+                          sub,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: context.fgMuted, fontSize: 13.5),
                         ),
-                      ),
-                    if (_mode == _Mode.login || _mode == _Mode.register) ...[
-                      const SizedBox(height: 14),
-                      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                        Flexible(
-                          child: Text(context.t(_mode == _Mode.register ? 'have_account' : 'no_account'),
-                              style: TextStyle(color: context.fgMuted, fontSize: 13.5)),
+                        const SizedBox(height: 20),
+                        AnimatedSize(
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOutCubic,
+                          alignment: Alignment.topCenter,
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _fields()),
                         ),
-                        TextButton(
-                          onPressed: () => _go(_mode == _Mode.register ? _Mode.login : _Mode.register),
-                          child: Text(context.t(_mode == _Mode.register ? 'login' : 'register'),
-                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: context.fg)),
-                        ),
-                      ]),
-                    ],
-                  ]),
+                        if (_mode == _Mode.login)
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: TextButton(
+                              onPressed: () {
+                                if (_login.text.contains('@')) _email.text = _login.text.trim();
+                                _go(_Mode.forgot);
+                              },
+                              child: Text(
+                                context.t('forgot_password'),
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.fg),
+                              ),
+                            ),
+                          )
+                        else
+                          const SizedBox(height: 12),
+                        if (_error != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Text(
+                              _error!,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Brand.like, fontWeight: FontWeight.w600, fontSize: 13),
+                            ),
+                          ),
+                        if (_info != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Text(
+                              _info!,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: context.fgMuted, fontSize: 13),
+                            ),
+                          ),
+                        GlassButton(label: button, loading: _loading, onTap: _submit),
+                        if (codeStep)
+                          TextButton(
+                            onPressed: _cooldown > 0 || _loading ? null : _resend,
+                            child: Text(
+                              _cooldown > 0 ? context.t('resend_in', {'n': '$_cooldown'}) : context.t('resend_code'),
+                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _cooldown > 0 ? context.fgMuted : context.fg),
+                            ),
+                          ),
+                        if (_mode == _Mode.login || _mode == _Mode.register) ...[
+                          const SizedBox(height: 14),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  context.t(_mode == _Mode.register ? 'have_account' : 'no_account'),
+                                  style: TextStyle(color: context.fgMuted, fontSize: 13.5),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: () => _go(_mode == _Mode.register ? _Mode.login : _Mode.register),
+                                child: Text(
+                                  context.t(_mode == _Mode.register ? 'login' : 'register'),
+                                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: context.fg),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-          if (canBack) Positioned(top: 4, left: 4, child: GlassIconButton(icon: Icons.arrow_back_rounded, onTap: _back)),
-          Positioned(
-            top: 8,
-            right: 10,
-            child: PopupMenuButton<String>(
-              initialValue: s.lang,
-              onSelected: s.setLang,
-              itemBuilder: (_) => [
-                for (final e in kLanguages.entries) PopupMenuItem(value: e.key, child: Text(e.value)),
-              ],
-              child: Glass(
-                radius: 16,
-                blur: 12,
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.language_rounded, size: 16, color: context.fg),
-                  const SizedBox(width: 5),
-                  Text(kLanguages[s.lang]!, style: TextStyle(color: context.fg, fontWeight: FontWeight.w600, fontSize: 13)),
-                ]),
+            if (canBack)
+              Positioned(
+                top: 4,
+                left: 4,
+                child: GlassIconButton(icon: Icons.arrow_back_rounded, onTap: _back),
+              ),
+            Positioned(
+              top: 8,
+              right: 10,
+              child: PopupMenuButton<String>(
+                initialValue: s.lang,
+                onSelected: s.setLang,
+                itemBuilder: (_) => [for (final e in kLanguages.entries) PopupMenuItem(value: e.key, child: Text(e.value))],
+                child: Glass(
+                  radius: 16,
+                  blur: 12,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.language_rounded, size: 16, color: context.fg),
+                      const SizedBox(width: 5),
+                      Text(
+                        kLanguages[s.lang]!,
+                        style: TextStyle(color: context.fg, fontWeight: FontWeight.w600, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
-          ),
-        ]),
+          ],
+        ),
       ),
     );
   }

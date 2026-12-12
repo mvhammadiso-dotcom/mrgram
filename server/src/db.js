@@ -252,6 +252,8 @@ function addColumn(table, col, def) {
 }
 addColumn('users', 'banned', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('users', 'phone', "TEXT NOT NULL DEFAULT ''");
+// telefon raqami bilan kirish va kontaktlardan topish uchun
+db.exec('CREATE INDEX IF NOT EXISTS idx_users_phone ON users(phone)');
 addColumn('post_media', 'thumb', "TEXT NOT NULL DEFAULT ''");
 addColumn('stories', 'thumb', "TEXT NOT NULL DEFAULT ''");
 // story'ga ulashilgan post/reel (bosilsa — o'sha reel ochiladi)

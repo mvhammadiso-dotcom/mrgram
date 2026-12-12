@@ -2,7 +2,7 @@
 const crypto = require('node:crypto');
 const express = require('express');
 const { q } = require('../db');
-const { now, fail, hashPassword, checkPassword, createSession, auth, userFull, userById, str } = require('../core');
+const { now, fail, hashPassword, checkPassword, createSession, auth, userFull, userById, str, normPhone, phoneFromLogin } = require('../core');
 const mail = require('../mail');
 
 const r = express.Router();
@@ -67,31 +67,27 @@ function consumeCode(email, purpose, code) {
   return JSON.parse(row.data || '{}');
 }
 
-/** Telefon: faqat raqamlar (+ belgisiz), 7..15 ta; bo'sh bo'lsa o'chiriladi */
-function normPhone(p) {
-  const d = String(p || '').replace(/\D/g, '');
-  if (!d) return '';
-  if (d.length < 7 || d.length > 15) fail(400, 'bad_phone');
-  return d;
-}
-
 function normUsername(u) {
   return String(u || '').trim().toLowerCase();
 }
 
-function createUser({ username, email, passHash, name, lang }) {
+const phoneTaken = (phone, exceptId = 0) => !!phone && !!q.get("SELECT 1 FROM users WHERE phone=? AND phone<>'' AND id<>?", phone, exceptId);
+
+function createUser({ username, email, phone = '', passHash, name, lang }) {
   if (q.get('SELECT 1 FROM users WHERE username=?', username)) fail(409, 'username_taken');
   if (q.get('SELECT 1 FROM users WHERE email=?', email)) fail(409, 'email_taken');
+  if (phoneTaken(phone)) fail(409, 'phone_taken');
   const info = q.run(
-    'INSERT INTO users(username,email,pass_hash,name,lang,created_at) VALUES(?,?,?,?,?,?)',
-    username, email, passHash, name, lang, now(),
+    'INSERT INTO users(username,email,phone,pass_hash,name,lang,created_at) VALUES(?,?,?,?,?,?,?)',
+    username, email, phone, passHash, name, lang, now(),
   );
   const uid = Number(info.lastInsertRowid);
   return { token: createSession(uid), user: userFull(uid, userById(uid)) };
 }
 
 /**
- * Ro'yxatdan o'tish. Email sozlangan bo'lsa — emailga kod yuboriladi va
+ * Ro'yxatdan o'tish: email va telefon raqami kiritiladi (raqamga SMS yuborilmaydi —
+ * u kirish va kontaktlardan topish uchun). Email sozlangan bo'lsa — emailga kod yuboriladi va
  * {verify:true, email} qaytadi; akkaunt /register/verify'da yaratiladi.
  */
 r.post('/register', wrap(async (req, res) => {
@@ -99,13 +95,16 @@ r.post('/register', wrap(async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const password = String(req.body.password || '');
   const name = str(req.body.name, 60).trim();
+  const phone = normPhone(req.body.phone);
   if (!validUsername(username)) fail(400, 'bad_username');
   if (!EMAIL_RE.test(email)) fail(400, 'bad_email');
+  if (!phone) fail(400, 'phone_required');
   if (password.length < 6) fail(400, 'weak_password');
   if (q.get('SELECT 1 FROM users WHERE username=?', username)) fail(409, 'username_taken');
   if (q.get('SELECT 1 FROM users WHERE email=?', email)) fail(409, 'email_taken');
+  if (phoneTaken(phone)) fail(409, 'phone_taken');
   const lang = ['uz', 'ru', 'en'].includes(req.body.lang) ? req.body.lang : 'uz';
-  const data = { username, email, passHash: hashPassword(password), name, lang };
+  const data = { username, email, phone, passHash: hashPassword(password), name, lang };
   if (!mail.mailEnabled()) return res.json(createUser(data));
   await issueCode(req, email, 'signup', data, lang);
   res.json({ verify: true, email });
@@ -155,7 +154,10 @@ r.post('/login', (req, res) => {
   // Admin login/paroli env'dan tekshiriladi (ADMIN_LOGIN, ADMIN_PASSWORD)
   const adminToken = require('./admin').tryAdminLogin(login, String(req.body.password || ''), req.ip);
   if (adminToken) return res.json({ token: adminToken, admin: true });
-  const u = q.get('SELECT * FROM users WHERE username=? OR email=?', login, login);
+  // foydalanuvchi nomi, email yoki telefon raqami bilan
+  let u = q.get('SELECT * FROM users WHERE username=? OR email=?', login, login);
+  const phone = u ? '' : phoneFromLogin(login);
+  if (phone) u = q.get("SELECT * FROM users WHERE phone=? AND phone<>''", phone);
   if (!u || !checkPassword(String(req.body.password || ''), u.pass_hash)) fail(401, 'bad_credentials');
   if (u.banned) fail(403, 'banned');
   res.json({ token: createSession(u.id), user: userFull(u.id, u) });
@@ -185,6 +187,7 @@ r.patch('/me', auth, (req, res) => {
     username: u.username,
     phone: b.phone !== undefined ? normPhone(b.phone) : u.phone,
   };
+  if (upd.phone !== u.phone && phoneTaken(upd.phone, u.id)) fail(409, 'phone_taken');
   if (b.username !== undefined && normUsername(b.username) !== u.username.toLowerCase()) {
     const un = normUsername(b.username);
     if (!validUsername(un)) fail(400, 'bad_username');

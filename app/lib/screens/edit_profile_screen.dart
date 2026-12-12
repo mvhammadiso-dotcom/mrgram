@@ -20,14 +20,19 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   late final _username = TextEditingController(text: _me.username);
   late final _bio = TextEditingController(text: _me.bio);
   late final _website = TextEditingController(text: _me.website);
+  late final _phone = TextEditingController(text: _me.phone.isEmpty ? '' : '+${_me.phone}');
   late String _avatar = _me.avatar;
   bool _saving = false;
   bool _uploading = false;
 
   Future<void> _pickAvatar() async {
-    final choice = await showGlassSheet<String>(context, (ctx) => SafeArea(
-          top: false,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
+    final choice = await showGlassSheet<String>(
+      context,
+      (ctx) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
             ListTile(leading: const Icon(Icons.photo_library_outlined), title: Text(ctx.t('gallery')), onTap: () => Navigator.pop(ctx, 'g')),
             ListTile(leading: const Icon(Icons.photo_camera_outlined), title: Text(ctx.t('camera')), onTap: () => Navigator.pop(ctx, 'c')),
             if (_avatar.isNotEmpty)
@@ -36,19 +41,16 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                 title: Text(ctx.t('remove_photo'), style: const TextStyle(color: Brand.like)),
                 onTap: () => Navigator.pop(ctx, 'r'),
               ),
-          ]),
-        ));
+          ],
+        ),
+      ),
+    );
     if (choice == null) return;
     if (choice == 'r') {
       setState(() => _avatar = '');
       return;
     }
-    final x = await ImagePicker().pickImage(
-      source: choice == 'c' ? ImageSource.camera : ImageSource.gallery,
-      maxWidth: 800,
-      maxHeight: 800,
-      imageQuality: 88,
-    );
+    final x = await ImagePicker().pickImage(source: choice == 'c' ? ImageSource.camera : ImageSource.gallery, maxWidth: 800, maxHeight: 800, imageQuality: 88);
     if (x == null) return;
     setState(() => _uploading = true);
     try {
@@ -69,6 +71,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         'username': _username.text.trim(),
         'bio': _bio.text.trim(),
         'website': _website.text.trim(),
+        'phone': _phone.text.trim(),
         'avatar': _avatar,
       });
       if (!mounted) return;
@@ -81,46 +84,66 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     }
   }
 
-  Widget _field(String label, TextEditingController c, {int maxLines = 1, int? maxLength}) => Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 6, bottom: 6),
-            child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.fgMuted)),
+  Widget _field(String label, TextEditingController c, {int maxLines = 1, int? maxLength, TextInputType? keyboard, String? note}) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 6, bottom: 6),
+          child: Text(
+            label,
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.fgMuted),
           ),
-          GlassField(controller: c, maxLines: maxLines, maxLength: maxLength),
-        ]),
-      );
+        ),
+        GlassField(controller: c, maxLines: maxLines, maxLength: maxLength, keyboard: keyboard),
+        if (note != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
+            child: Text(note, style: TextStyle(fontSize: 12, color: context.fgMuted)),
+          ),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final preview = User(id: _me.id, username: _username.text, avatar: _avatar);
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: GlassTopBar(title: context.t('edit_profile'), actions: [
-        Padding(
-          padding: const EdgeInsets.only(right: 6),
-          child: GlassButton(label: context.t('done'), expand: false, height: 36, loading: _saving, onTap: _save),
-        ),
-      ]),
+      appBar: GlassTopBar(
+        title: context.t('edit_profile'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: GlassButton(label: context.t('done'), expand: false, height: 36, loading: _saving, onTap: _save),
+          ),
+        ],
+      ),
       body: ListView(
         padding: EdgeInsets.fromLTRB(14, topInset(context), 14, bottomInset(context)),
         children: [
           Center(
             child: GestureDetector(
               onTap: _pickAvatar,
-              child: Stack(alignment: Alignment.center, children: [
-                Avatar(user: preview, size: 104, ring: 'none'),
-                if (_uploading) const CircularProgressIndicator(),
-              ]),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Avatar(user: preview, size: 104, ring: 'none'),
+                  if (_uploading) const CircularProgressIndicator(),
+                ],
+              ),
             ),
           ),
-          Center(child: TextButton(onPressed: _pickAvatar, child: Text(context.t('change_photo')))),
+          Center(
+            child: TextButton(onPressed: _pickAvatar, child: Text(context.t('change_photo'))),
+          ),
           const SizedBox(height: 8),
           _field(context.t('full_name'), _name, maxLength: 60),
           _field(context.t('username'), _username, maxLength: 30),
           _field(context.t('bio'), _bio, maxLines: 4, maxLength: 150),
           _field(context.t('website'), _website),
+          _field(context.t('phone'), _phone, keyboard: TextInputType.phone, note: context.t('phone_private')),
         ],
       ),
     );

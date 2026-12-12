@@ -30,15 +30,30 @@ async function api(method, url, token, body, headers = {}) {
 }
 
 const users = {};
+// har bir ro'yxatdan o'tishga alohida telefon raqami (998 99 ...)
+let phn = 0;
+const ph = () => `+99899${String(++phn).padStart(7, '0')}`;
 
 test('ro\'yxatdan o\'tish va kirish', async () => {
   for (const name of ['ali', 'vali', 'gani']) {
-    const r = await api('POST', '/api/auth/register', null, { username: `${name}jon`, email: `${name}@test.uz`, password: 'secret12', name: name.toUpperCase() });
+    const r = await api('POST', '/api/auth/register', null, { username: `${name}jon`, email: `${name}@test.uz`, phone: ph(), password: 'secret12', name: name.toUpperCase() });
     assert.equal(r.status, 200, JSON.stringify(r));
     users[name] = r;
   }
-  const dup = await api('POST', '/api/auth/register', null, { username: 'ALIJON', email: 'x@test.uz', password: 'secret12' });
+  const dup = await api('POST', '/api/auth/register', null, { username: 'ALIJON', email: 'x@test.uz', phone: ph(), password: 'secret12' });
   assert.equal(dup.error, 'username_taken');
+  // telefon majburiy, takrorlanmaydi; SMS yuborilmaydi
+  const noPhone = await api('POST', '/api/auth/register', null, { username: 'phoneless', email: 'np@test.uz', password: 'secret12' });
+  assert.equal(noPhone.error, 'phone_required');
+  const dupPhone = await api('POST', '/api/auth/register', null, { username: 'samephone', email: 'sp@test.uz', phone: '99 000 00 01', password: 'secret12' });
+  assert.equal(dupPhone.error, 'phone_taken');
+  // telefon raqami bilan kirish (turli yozilishda)
+  for (const login of ['+998 99 000-00-01', '998990000001', '99 000 00 01']) {
+    const byPhone = await api('POST', '/api/auth/login', null, { login, password: 'secret12' });
+    assert.equal(byPhone.user?.username, 'alijon', login);
+  }
+  const aliMe = await api('GET', '/api/auth/me', users.ali.token);
+  assert.equal(aliMe.user.phone, '998990000001');
   const bad = await api('POST', '/api/auth/login', null, { login: 'alijon', password: 'nope' });
   assert.equal(bad.status, 401);
   const ok = await api('POST', '/api/auth/login', null, { login: 'alijon', password: 'secret12' });
@@ -195,6 +210,9 @@ test('admin: env orqali kirish va boshqaruv', async () => {
   assert.equal(deny.status, 401);
   const stats = await api('GET', '/api/admin/stats', t);
   assert.ok(stats.users >= 3);
+  const byPhone = await api('GET', '/api/admin/users?q=99%20000%2000%2002', t);
+  assert.deepEqual(byPhone.users.map((u) => u.username), ['valijon'], 'admin telefon bo\'yicha topadi');
+  assert.equal(byPhone.users[0].phone, '998990000002');
   const list = await api('GET', '/api/admin/users?q=vali', t);
   const vali = list.users[0];
   assert.equal(vali.username, 'valijon');
@@ -226,7 +244,7 @@ test('admin: env orqali kirish va boshqaruv', async () => {
 });
 
 test('kontaktlardan topish va video muqova (thumb)', async () => {
-  const reg = (u) => api('POST', '/api/auth/register', null, { username: u, password: 'secret12', email: `${u}@test.uz` });
+  const reg = (u) => api('POST', '/api/auth/register', null, { username: u, password: 'secret12', email: `${u}@test.uz`, phone: ph() });
   const a = await reg('contacta');
   const b = await reg('contactb');
   let r = await api('PATCH', '/api/auth/me', b.token, { phone: '+998 90 123-45-67' });
@@ -267,9 +285,9 @@ test('email kod bilan tasdiqlash, parolni tiklash va 6 belgili nom', async () =>
   const sent = [];
   mail.setTransport(async (m) => { sent.push(m); });
   try {
-    let r = await api('POST', '/api/auth/register', null, { username: 'qisqa', email: 'q@test.uz', password: 'secret12' });
+    let r = await api('POST', '/api/auth/register', null, { username: 'qisqa', email: 'q@test.uz', phone: ph(), password: 'secret12' });
     assert.equal(r.error, 'bad_username', '5 belgili nom qabul qilinmaydi');
-    r = await api('POST', '/api/auth/register', null, { username: 'emailuser', email: 'Mail@Test.uz', password: 'secret12', lang: 'uz' });
+    r = await api('POST', '/api/auth/register', null, { username: 'emailuser', email: 'Mail@Test.uz', phone: '+998 99 777 77 77', password: 'secret12', lang: 'uz' });
     assert.equal(r.status, 200, JSON.stringify(r));
     assert.equal(r.verify, true);
     assert.equal(r.token, undefined, 'kodsiz akkaunt yaratilmaydi');
@@ -322,7 +340,7 @@ test('email kod bilan tasdiqlash, parolni tiklash va 6 belgili nom', async () =>
 });
 
 test("reels: qiziqishga qarab saralash, ko'rilganlar oxirida, 'qiziq emas'", async () => {
-  const reg = async (u) => (await api('POST', '/api/auth/register', null, { username: u, password: 'secret12', email: `${u}@rl.uz` }));
+  const reg = async (u) => (await api('POST', '/api/auth/register', null, { username: u, password: 'secret12', email: `${u}@rl.uz`, phone: ph() }));
   const viewer = await reg('reelviewer');
   const cat = await reg('catlover');
   const car = await reg('carlover');

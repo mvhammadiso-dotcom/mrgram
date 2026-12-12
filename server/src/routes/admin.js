@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const express = require('express');
 const { q } = require('../db');
 const {
-  now, fail, HttpError, hashPassword, userMini, userById, serializePost, push, int, str,
+  now, fail, HttpError, hashPassword, userMini, userById, serializePost, push, int, str, normPhone,
 } = require('../core');
 
 const r = express.Router();
@@ -102,6 +102,7 @@ function adminUser(u) {
   return {
     ...userMini(u),
     email: u.email || '',
+    phone: u.phone || '',
     bio: u.bio,
     website: u.website,
     lang: u.lang,
@@ -125,10 +126,13 @@ r.get('/users', (req, res) => {
   const term = `%${String(req.query.q || '').trim().toLowerCase()}%`;
   const offset = int(req.query.offset, 0);
   const filter = req.query.filter === 'banned' ? 'AND banned=1' : req.query.filter === 'verified' ? 'AND verified=1' : '';
+  // raqam yozilsa telefon bo'yicha ham qidiriladi
+  const digits = String(req.query.q || '').replace(/\D/g, '');
+  const byPhone = digits.length >= 3 ? 'OR phone LIKE ?' : '';
   const rows = q.all(
-    `SELECT * FROM users WHERE (LOWER(username) LIKE ? OR LOWER(name) LIKE ? OR LOWER(IFNULL(email,'')) LIKE ?) ${filter}
+    `SELECT * FROM users WHERE (LOWER(username) LIKE ? OR LOWER(name) LIKE ? OR LOWER(IFNULL(email,'')) LIKE ? ${byPhone}) ${filter}
      ORDER BY id DESC LIMIT 50 OFFSET ?`,
-    term, term, term, offset,
+    ...[term, term, term, ...(byPhone ? [`%${digits}%`] : []), offset],
   );
   const total = q.get('SELECT COUNT(*) AS c FROM users').c;
   res.json({ users: rows.map(adminUser), total, next: offset + rows.length });
@@ -155,6 +159,11 @@ r.patch('/users/:id', (req, res) => {
     const em = String(b.email).trim().toLowerCase() || null;
     if (em && q.get('SELECT 1 FROM users WHERE email=? AND id<>?', em, u.id)) fail(409, 'email_taken');
     set('email', em);
+  }
+  if (b.phone !== undefined) {
+    const ph = normPhone(b.phone);
+    if (ph && q.get("SELECT 1 FROM users WHERE phone=? AND id<>?", ph, u.id)) fail(409, 'phone_taken');
+    set('phone', ph);
   }
   if (b.name !== undefined) set('name', str(b.name, 60));
   if (b.bio !== undefined) set('bio', str(b.bio, 500));

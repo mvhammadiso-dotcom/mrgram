@@ -287,7 +287,7 @@ class _UsersScreenState extends State<_UsersScreen> {
               child: GlassField(
                 controller: _q,
                 radius: 22,
-                hint: '${context.t('search')}: ${context.t('username')}, ${context.t('email')}',
+                hint: '${context.t('search')}: ${context.t('username')}, ${context.t('email')}, ${context.t('phone')}',
                 prefix: Icon(Icons.search_rounded, color: context.fgMuted),
                 onChanged: (_) => _load(),
               ),
@@ -510,6 +510,7 @@ class _AdminUserScreenState extends State<_AdminUserScreen> {
         ]),
         const Divider(height: 22),
         _info(context.t('email'), '${u['email']}'),
+        _info(context.t('phone'), '${u['phone'] ?? ''}'.isEmpty ? '' : '+${u['phone']}'),
         _info(context.t('bio'), '${u['bio']}'),
         _info(context.t('website'), '${u['website']}'),
         _info(context.t('language'), kLanguages['${u['lang']}'] ?? '${u['lang']}'),
@@ -674,6 +675,7 @@ class _AdminEditUserState extends State<_AdminEditUser> {
   late final _username = TextEditingController(text: '${widget.user['username']}');
   late final _name = TextEditingController(text: '${widget.user['name']}');
   late final _email = TextEditingController(text: '${widget.user['email']}');
+  late final _phone = TextEditingController(text: '${widget.user['phone'] ?? ''}'.isEmpty ? '' : '+${widget.user['phone']}');
   late final _bio = TextEditingController(text: '${widget.user['bio']}');
   late final _website = TextEditingController(text: '${widget.user['website']}');
   final _password = TextEditingController();
@@ -702,6 +704,7 @@ class _AdminEditUserState extends State<_AdminEditUser> {
         'username': _username.text.trim(),
         'name': _name.text.trim(),
         'email': _email.text.trim(),
+        'phone': _phone.text.trim(),
         'bio': _bio.text,
         'website': _website.text.trim(),
         'avatar': _avatar,
@@ -759,6 +762,7 @@ class _AdminEditUserState extends State<_AdminEditUser> {
           _f(context.t('username'), _username),
           _f(context.t('full_name'), _name),
           _f(context.t('email'), _email),
+          _f(context.t('phone'), _phone),
           _f(context.t('bio'), _bio, maxLines: 4),
           _f(context.t('website'), _website),
           _f(context.t('set_password'), _password, obscure: true, hint: context.t('password_keep')),
