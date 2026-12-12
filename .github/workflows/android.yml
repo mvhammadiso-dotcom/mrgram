@@ -50,14 +50,18 @@ jobs:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        # Doimiy kalitsiz APK chiqarilmaydi: aks holda har yig'ish boshqa kalit bilan imzolanadi
+        # va ilovani o'chirmasdan yangilab bo'lmaydi.
         run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > app/release.jks
-            printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$KEYSTORE_PASS" "$KEY_ALIAS" "$KEYSTORE_PASS" > key.properties
-            echo "Doimiy kalit bilan imzolanadi"
-          else
-            echo "::warning::ANDROID_KEYSTORE_BASE64 yo'q — APK vaqtinchalik kalit bilan imzolanadi (yangilashda eski ilovani o'chirish kerak bo'ladi)"
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASS" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error::Imzo kaliti yo'q. Settings -> Secrets and variables -> Actions ga ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS qo'shing."
+            exit 1
           fi
+          # telefondan nusxalanganda qo'shilib qolgan bo'sh joy va qatorlar olib tashlanadi
+          printf '%s' "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > app/release.jks || { echo "::error::ANDROID_KEYSTORE_BASE64 noto'g'ri (fayl to'liq nusxalanmagan)"; exit 1; }
+          keytool -list -keystore app/release.jks -storepass "$KEYSTORE_PASS" -alias "$KEY_ALIAS" > /dev/null || { echo "::error::ANDROID_KEYSTORE_PASSWORD yoki ANDROID_KEY_ALIAS noto'g'ri"; exit 1; }
+          printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$KEYSTORE_PASS" "$KEY_ALIAS" "$KEYSTORE_PASS" > key.properties
+          echo "Doimiy kalit bilan imzolanadi"
       - name: APK yig'ish
         working-directory: app
         run: |
