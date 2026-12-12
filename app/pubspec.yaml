@@ -16,10 +16,10 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-# Ko'rinadigan versiya: 8.8.6 — "+8" esa shu versiyaga to'g'ri keladigan CI yig'ish raqami.
-# Keyingi har bir yig'ishda oxirgi raqam o'zi oshadi (11-yig'ish = 8.8.7, ...).
+# Ko'rinadigan versiya: 8.8.6 — "+11" esa shu versiyaga to'g'ri keladigan CI yig'ish raqami.
+# Keyingi har bir yig'ishda oxirgi raqam o'zi oshadi (12-yig'ish = 8.8.7, ...).
 # Yangi katta versiya kerak bo'lsa: masalan "9.0.0+<keyingi yig'ish raqami>".
-version: 8.8.6+10
+version: 8.8.6+11
 
 environment:
   sdk: ^3.14.3

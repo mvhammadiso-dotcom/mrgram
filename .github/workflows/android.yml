@@ -24,6 +24,7 @@ env:
 jobs:
   apk:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     # imzo kaliti secret'lari shu environment ichida saqlangan (Settings -> Environments)
     environment: ANDROID_KEYSTORE_BASE64
     steps:
@@ -69,7 +70,7 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
-          flutter build apk --release --build-name=${{ steps.ver.outputs.name }} --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=APP_VERSION=${{ steps.ver.outputs.name }} --dart-define=API_URL=${{ vars.API_URL }}
+          flutter build apk --release --target-platform android-arm,android-arm64 --build-name=${{ steps.ver.outputs.name }} --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=APP_VERSION=${{ steps.ver.outputs.name }} --dart-define=API_URL=${{ vars.API_URL }}
           cp build/app/outputs/flutter-apk/app-release.apk ../mrgram.apk
       - uses: actions/upload-artifact@v4
         with:
