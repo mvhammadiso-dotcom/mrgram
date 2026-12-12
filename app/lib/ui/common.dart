@@ -14,38 +14,47 @@ import '../screens/tag_screen.dart';
 import 'glass.dart';
 
 // ---------- navigatsiya ----------
-Future<T?> push<T>(BuildContext context, Widget page) =>
-    Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
+Future<T?> push<T>(BuildContext context, Widget page) => Navigator.of(context).push<T>(MaterialPageRoute(builder: (_) => page));
 
 void openProfile(BuildContext context, String username) => push(context, ProfileScreen(username: username));
 void openTag(BuildContext context, String tag) => push(context, TagScreen(tag: tag));
+
 /// To'rdagi post bosilganda: rasm bo'lsa — kattalashib post ko'rinishi ochiladi,
 /// video bo'lsa — reels kabi vertikal surib ko'riladigan oyna (shu to'rdagi videolar bilan).
 void openPost(BuildContext context, Post post, {List<Post>? list, String? heroTag}) {
   final all = list ?? [post];
   if (post.firstIsVideo) {
     final videos = all.where((p) => p.firstIsVideo).toList();
-    Navigator.of(context).push(ZoomRoute(page: ReelsScreen(list: videos, initial: post, heroTag: heroTag)));
+    // butun ekran: pastki menyu yashiriladi, pastda "Izoh qo'shish" qatori
+    Navigator.of(context, rootNavigator: true).push(
+      ZoomRoute(
+        page: ReelsScreen(list: videos, initial: post, heroTag: heroTag),
+      ),
+    );
   } else {
-    Navigator.of(context).push(ZoomRoute(page: PostListScreen(posts: all, initial: post, heroTag: heroTag)));
+    Navigator.of(context).push(
+      ZoomRoute(
+        page: PostListScreen(posts: all, initial: post, heroTag: heroTag),
+      ),
+    );
   }
 }
 
 /// Kattalashib ochiladigan sahifa o'tishi (Hero bilan birga ishlaydi)
 class ZoomRoute<T> extends PageRouteBuilder<T> {
   ZoomRoute({required Widget page})
-      : super(
-          transitionDuration: const Duration(milliseconds: 300),
-          reverseTransitionDuration: const Duration(milliseconds: 240),
-          pageBuilder: (_, _, _) => page,
-          transitionsBuilder: (_, a, _, child) {
-            final c = CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
-            return FadeTransition(
-              opacity: c,
-              child: ScaleTransition(scale: Tween(begin: 0.94, end: 1.0).animate(c), child: child),
-            );
-          },
-        );
+    : super(
+        transitionDuration: const Duration(milliseconds: 300),
+        reverseTransitionDuration: const Duration(milliseconds: 240),
+        pageBuilder: (_, _, _) => page,
+        transitionsBuilder: (_, a, _, child) {
+          final c = CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+          return FadeTransition(
+            opacity: c,
+            child: ScaleTransition(scale: Tween(begin: 0.94, end: 1.0).animate(c), child: child),
+          );
+        },
+      );
 }
 
 /// Post muqovasi (Hero uchishi paytida ko'rsatiladi)
@@ -103,11 +112,13 @@ class _RichCaptionState extends State<RichCaption> {
     final link = base.copyWith(fontWeight: FontWeight.w700);
     final spans = <InlineSpan>[];
     if (widget.username != null) {
-      spans.add(TextSpan(
-        text: '${widget.username} ',
-        style: base.copyWith(fontWeight: FontWeight.w700),
-        recognizer: _tap(() => openProfile(context, widget.username!)),
-      ));
+      spans.add(
+        TextSpan(
+          text: '${widget.username} ',
+          style: base.copyWith(fontWeight: FontWeight.w700),
+          recognizer: _tap(() => openProfile(context, widget.username!)),
+        ),
+      );
     }
     final re = RegExp(r'([#@][\p{L}\p{N}_.]+)', unicode: true);
     var last = 0;
@@ -115,11 +126,7 @@ class _RichCaptionState extends State<RichCaption> {
       if (m.start > last) spans.add(TextSpan(text: widget.text.substring(last, m.start)));
       final token = m.group(0)!;
       final value = token.substring(1).replaceAll(RegExp(r'\.+$'), '');
-      spans.add(TextSpan(
-        text: token,
-        style: link,
-        recognizer: _tap(() => token.startsWith('#') ? openTag(context, value) : openProfile(context, value)),
-      ));
+      spans.add(TextSpan(text: token, style: link, recognizer: _tap(() => token.startsWith('#') ? openTag(context, value) : openProfile(context, value))));
       last = m.end;
     }
     if (last < widget.text.length) spans.add(TextSpan(text: widget.text.substring(last)));
@@ -150,9 +157,7 @@ class _FollowButtonState extends State<FollowButton> {
     final u = widget.user;
     setState(() => _busy = true);
     try {
-      final r = u.followStatus == 'none'
-          ? await Api.instance.post('/users/${u.username}/follow')
-          : await Api.instance.delete('/users/${u.username}/follow');
+      final r = u.followStatus == 'none' ? await Api.instance.post('/users/${u.username}/follow') : await Api.instance.delete('/users/${u.username}/follow');
       final nu = User.fromJson(r['user'] as Json);
       u.followStatus = nu.followStatus;
       u.followerCount = nu.followerCount;
@@ -184,14 +189,7 @@ class _FollowButtonState extends State<FollowButton> {
       'pending' => context.t('requested'),
       _ => u.followsYou ? context.t('follow_back') : context.t('follow'),
     };
-    return GlassButton(
-      label: label,
-      primary: primary,
-      loading: _busy,
-      expand: true,
-      height: widget.compact ? 32 : 36,
-      onTap: _onTap,
-    );
+    return GlassButton(label: label, primary: primary, loading: _busy, expand: true, height: widget.compact ? 32 : 36, onTap: _onTap);
   }
 }
 
@@ -210,33 +208,46 @@ class UserTile extends StatelessWidget {
       borderRadius: BorderRadius.circular(18),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-        child: Row(children: [
-          Avatar(user: user, size: 44),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Flexible(
-                  child: Text(user.username,
+        child: Row(
+          children: [
+            Avatar(user: user, size: 44),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          user.username,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: context.fg),
+                        ),
+                      ),
+                      if (user.verified) const VerifiedBadge(),
+                    ],
+                  ),
+                  if ((subtitle ?? user.name).isNotEmpty)
+                    Text(
+                      subtitle ?? user.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: context.fg)),
-                ),
-                if (user.verified) const VerifiedBadge(),
-              ]),
-              if ((subtitle ?? user.name).isNotEmpty)
-                Text(subtitle ?? user.name,
-                    maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.fgMuted, fontSize: 13)),
-            ]),
-          ),
-          if (trailing != null)
-            trailing!
-          else if (showFollow && user.followStatus != 'self')
-            ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 92, maxWidth: 124),
-              child: IntrinsicWidth(child: FollowButton(user: user, compact: true)),
+                      style: TextStyle(color: context.fgMuted, fontSize: 13),
+                    ),
+                ],
+              ),
             ),
-        ]),
+            if (trailing != null)
+              trailing!
+            else if (showFollow && user.followStatus != 'self')
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 92, maxWidth: 124),
+                child: IntrinsicWidth(child: FollowButton(user: user, compact: true)),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -257,17 +268,14 @@ class PostGrid extends StatelessWidget {
         crossAxisSpacing: 1.5,
         childAspectRatio: reels ? 9 / 16 : 3 / 4,
       ),
-      delegate: SliverChildBuilderDelegate(
-        (context, i) {
-          final tag = 'g${identityHashCode(posts)}-${posts[i].id}';
-          return PostThumb(
-            post: posts[i],
-            heroTag: onTap == null ? tag : null,
-            onTap: () => onTap != null ? onTap!(posts[i]) : openPost(context, posts[i], list: posts, heroTag: tag),
-          );
-        },
-        childCount: posts.length,
-      ),
+      delegate: SliverChildBuilderDelegate((context, i) {
+        final tag = 'g${identityHashCode(posts)}-${posts[i].id}';
+        return PostThumb(
+          post: posts[i],
+          heroTag: onTap == null ? tag : null,
+          onTap: () => onTap != null ? onTap!(posts[i]) : openPost(context, posts[i], list: posts, heroTag: tag),
+        );
+      }, childCount: posts.length),
     );
   }
 }
@@ -282,31 +290,37 @@ class PostThumb extends StatelessWidget {
     final m = post.media.isNotEmpty ? post.media.first : null;
     return GestureDetector(
       onTap: onTap,
-      child: Stack(fit: StackFit.expand, children: [
-        if (m == null) Container(color: Colors.black12) else mediaHero(heroTag, post, postCover(post)),
-        Positioned(
-          top: 6,
-          right: 6,
-          child: Row(children: [
-            if (post.pinned) const _ThumbIcon(Icons.push_pin_rounded),
-            if (post.media.length > 1)
-              const _ThumbIcon(Icons.collections_rounded)
-            else if (m?.isVideo ?? false)
-              const _ThumbIcon(Icons.movie_rounded),
-          ]),
-        ),
-        if ((post.isReel || (m?.isVideo ?? false)) && post.likeCount != null)
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (m == null) Container(color: Colors.black12) else mediaHero(heroTag, post, postCover(post)),
           Positioned(
-            left: 6,
-            bottom: 6,
-            child: Row(children: [
-              const Icon(Icons.favorite_rounded, color: Colors.white, size: 14, shadows: [Shadow(blurRadius: 6)]),
-              const SizedBox(width: 3),
-              Text(compactNum(post.likeCount!),
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 6)])),
-            ]),
+            top: 6,
+            right: 6,
+            child: Row(
+              children: [
+                if (post.pinned) const _ThumbIcon(Icons.push_pin_rounded),
+                if (post.media.length > 1) const _ThumbIcon(Icons.collections_rounded) else if (m?.isVideo ?? false) const _ThumbIcon(Icons.movie_rounded),
+              ],
+            ),
           ),
-      ]),
+          if ((post.isReel || (m?.isVideo ?? false)) && post.likeCount != null)
+            Positioned(
+              left: 6,
+              bottom: 6,
+              child: Row(
+                children: [
+                  const Icon(Icons.favorite_rounded, color: Colors.white, size: 14, shadows: [Shadow(blurRadius: 6)]),
+                  const SizedBox(width: 3),
+                  Text(
+                    compactNum(post.likeCount!),
+                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 6)]),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -316,26 +330,28 @@ class _ThumbIcon extends StatelessWidget {
   final IconData icon;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(left: 4),
-        child: Icon(icon, color: Colors.white, size: 18, shadows: const [Shadow(blurRadius: 8, color: Colors.black54)]),
-      );
+    padding: const EdgeInsets.only(left: 4),
+    child: Icon(
+      icon,
+      color: Colors.white,
+      size: 18,
+      shadows: const [Shadow(blurRadius: 8, color: Colors.black54)],
+    ),
+  );
 }
 
 /// Video muqovasi (to'rlarda). Video pleyer ochilmaydi — tezlik uchun faqat muqova rasmi
 class VideoThumb extends StatelessWidget {
-  const VideoThumb({super.key, required this.url, this.thumb = ''});
+  const VideoThumb({super.key, required this.url, this.thumb = '', this.fit = BoxFit.cover});
   final String url;
   final String thumb;
+  final BoxFit fit;
   @override
   Widget build(BuildContext context) {
-    if (thumb.isNotEmpty) return NetImage(thumb);
+    if (thumb.isNotEmpty) return NetImage(thumb, fit: fit);
     return const DecoratedBox(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF2C2C2E), Color(0xFF0A0A0B)],
-        ),
+        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF2C2C2E), Color(0xFF0A0A0B)]),
       ),
       child: Center(child: Icon(Icons.play_arrow_rounded, color: Colors.white70, size: 34)),
     );
@@ -352,18 +368,31 @@ class AutoVideo extends StatefulWidget {
     this.loop = true,
     this.cover = true,
     this.onReady,
+    this.onRelease,
     this.muted,
     this.thumb = '',
     this.preload = false,
+    this.portraitCover = false,
+    this.aspectHint = 0,
   });
   final String url;
   final bool play;
+
+  /// true bo'lsa — faqat tik (portret) video ekranni to'ldiradi; yotiq/kvadrat video
+  /// kesilmasdan (kattalashmasdan) to'liq ko'rsatiladi
+  final bool portraitCover;
+
+  /// Video yuklanmasdan oldingi taxminiy eni/bo'yi (post ma'lumotidan), muqova shunga qarab joylanadi
+  final double aspectHint;
 
   /// Ko'rinmasa ham oldindan yuklab qo'yish (keyingi reel tez boshlanishi uchun)
   final bool preload;
   final bool loop;
   final bool cover;
   final ValueChanged<VideoPlayerController>? onReady;
+
+  /// Pleyer xotiradan bo'shatilishidan oldin (unga ulangan tinglovchilarni olib tashlash uchun)
+  final VoidCallback? onRelease;
   final ValueNotifier<bool>? muted;
   final String thumb;
   @override
@@ -378,8 +407,14 @@ class AutoVideoState extends State<AutoVideo> {
   bool _failed = false;
   bool _manual = false;
 
+  /// Video ekranda ko'rinib turibdimi: boshqa bo'limga o'tilsa yoki ustidan sahifa ochilsa
+  /// (TickerMode o'chadi) — ijro to'xtaydi. Aks holda yashirin video telefonni qotiradi.
+  bool _onstage = true;
+
   ValueNotifier<bool> get _muted => widget.muted ?? globalMuted;
-  bool get _shouldPlay => widget.play || _manual;
+  bool get _wanted => widget.play || _manual;
+  bool get _shouldPlay => _wanted && _onstage;
+  bool get _keep => _onstage && (_wanted || widget.preload);
 
   Timer? _idle;
 
@@ -387,7 +422,42 @@ class AutoVideoState extends State<AutoVideo> {
   void initState() {
     super.initState();
     _muted.addListener(_applyVolume);
-    if (widget.play || widget.preload) _ensure();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final on = TickerMode.valuesOf(context).enabled;
+    if (on != _onstage || c == null) {
+      _onstage = on;
+      _sync();
+    }
+  }
+
+  @override
+  void didUpdateWidget(AutoVideo oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _sync();
+  }
+
+  /// Holatni (ko'rinish, play, preload) pleyerga moslaydi
+  void _sync() {
+    if (_keep) {
+      _idle?.cancel();
+      _ensure();
+    }
+    final ctrl = c;
+    if (ctrl != null && ctrl.value.isInitialized) {
+      if (_shouldPlay) {
+        if (!ctrl.value.isPlaying) ctrl.play();
+      } else if (ctrl.value.isPlaying) {
+        ctrl.pause();
+      }
+    }
+    // kerak bo'lmay qolgan pleyer bir necha soniyadan keyin xotiradan bo'shatiladi
+    if (!_keep && ctrl != null && !(_idle?.isActive ?? false)) {
+      _idle = Timer(const Duration(seconds: 4), _release);
+    }
   }
 
   void _ensure() {
@@ -396,40 +466,27 @@ class AutoVideoState extends State<AutoVideo> {
     c = ctrl;
     ctrl
       ..setLooping(widget.loop)
-      ..initialize().then((_) {
-        if (!mounted) return;
-        _applyVolume();
-        if (_shouldPlay) ctrl.play();
-        widget.onReady?.call(ctrl);
-        setState(() {});
-      }).catchError((_) {
-        if (mounted) setState(() => _failed = true);
-      });
-    setState(() {});
+      ..initialize()
+          .then((_) {
+            if (!mounted || c != ctrl) return;
+            _applyVolume();
+            if (_shouldPlay) ctrl.play();
+            widget.onReady?.call(ctrl);
+            setState(() {});
+          })
+          .catchError((_) {
+            if (mounted && c == ctrl) setState(() => _failed = true);
+          });
+    if (mounted) setState(() {});
   }
 
   void _applyVolume() => c?.setVolume(_muted.value ? 0 : 1);
 
-  @override
-  void didUpdateWidget(AutoVideo oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.play || widget.preload) {
-      _idle?.cancel();
-      _ensure();
-    }
-    if (oldWidget.play != widget.play && c?.value.isInitialized == true) {
-      _shouldPlay ? c!.play() : c!.pause();
-    }
-    // ko'rinmay qolgan video bir necha soniyadan keyin xotiradan bo'shatiladi (telefon qotmasligi uchun)
-    if (!widget.play && !widget.preload && !_manual && c != null) {
-      _idle?.cancel();
-      _idle = Timer(const Duration(seconds: 4), _release);
-    }
-  }
-
   void _release() {
-    if (!mounted || widget.play || widget.preload || _manual) return;
+    if (!mounted || _keep) return;
     final old = c;
+    _manual = false;
+    widget.onRelease?.call();
     setState(() => c = null);
     old?.dispose();
   }
@@ -442,31 +499,49 @@ class AutoVideoState extends State<AutoVideo> {
     super.dispose();
   }
 
+  bool _cover(double aspect) => widget.cover && !(widget.portraitCover && aspect > 0 && aspect >= 0.75);
+
   @override
   Widget build(BuildContext context) {
     final v = c;
-    if (_failed) return Container(color: Colors.black, child: const Center(child: Icon(Icons.error_outline, color: Colors.white54)));
+    if (_failed) {
+      return const ColoredBox(color: Colors.black, child: Center(child: Icon(Icons.error_outline, color: Colors.white54)));
+    }
     if (v == null || !v.value.isInitialized) {
       return GestureDetector(
         onTap: v == null
             ? () {
                 _manual = true;
-                _ensure();
+                _sync();
               }
             : null,
-        child: Stack(fit: StackFit.expand, children: [
-          VideoThumb(url: widget.url, thumb: widget.thumb),
-          if (v != null)
-            const Center(child: SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))),
-        ]),
+        child: ColoredBox(
+          color: Colors.black,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              VideoThumb(url: widget.url, thumb: widget.thumb, fit: _cover(widget.aspectHint) ? BoxFit.cover : BoxFit.contain),
+              if (v != null)
+                const Center(
+                  child: SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
+                ),
+            ],
+          ),
+        ),
       );
     }
-    final player = SizedBox(width: v.value.size.width, height: v.value.size.height, child: VideoPlayer(v));
+    final aspect = v.value.aspectRatio;
     return ColoredBox(
       color: Colors.black,
-      child: widget.cover
-          ? FittedBox(fit: BoxFit.cover, clipBehavior: Clip.hardEdge, child: player)
-          : Center(child: AspectRatio(aspectRatio: v.value.aspectRatio, child: VideoPlayer(v))),
+      child: _cover(aspect)
+          ? FittedBox(
+              fit: BoxFit.cover,
+              clipBehavior: Clip.hardEdge,
+              child: SizedBox(width: v.value.size.width, height: v.value.size.height, child: VideoPlayer(v)),
+            )
+          : Center(
+              child: AspectRatio(aspectRatio: aspect, child: VideoPlayer(v)),
+            ),
     );
   }
 }
@@ -508,8 +583,12 @@ class _HeartBurstState extends State<HeartBurst> with SingleTickerProviderStateM
               opacity: opacity.clamp(0, 1),
               child: Transform.scale(
                 scale: scale,
-                child: const Icon(Icons.favorite_rounded,
-                    size: 110, color: Colors.white, shadows: [Shadow(blurRadius: 24, color: Colors.black45)]),
+                child: const Icon(
+                  Icons.favorite_rounded,
+                  size: 110,
+                  color: Colors.white,
+                  shadows: [Shadow(blurRadius: 24, color: Colors.black45)],
+                ),
               ),
             ),
           );
@@ -523,5 +602,8 @@ class _HeartBurstState extends State<HeartBurst> with SingleTickerProviderStateM
 /// Asosiy oynadagi tanlangan bo'lim (reels faqat o'z bo'limida ijro etiladi)
 final homeTab = ValueNotifier<int>(0);
 
-double bottomInset(BuildContext context) => MediaQuery.of(context).padding.bottom + 84;
+/// Pastki suzuvchi menyu egallaydigan balandlik (xavfsiz hududsiz): 8 chekka + 60 panel + 8 bo'shliq
+const double kNavBarArea = 76;
+
+double bottomInset(BuildContext context) => MediaQuery.of(context).padding.bottom + kNavBarArea + 8;
 double topInset(BuildContext context) => MediaQuery.of(context).padding.top + GlassTopBar.height;

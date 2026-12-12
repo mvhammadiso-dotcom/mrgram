@@ -29,6 +29,10 @@ class FeedScreenState extends State<FeedScreen> {
   int _seenVersion = -1;
   int _activeIndex = 0;
 
+  /// Har bir post kartasining kaliti — ekrandagi haqiqiy o'rnini o'lchash uchun
+  final Map<int, GlobalKey> _cardKeys = {};
+  bool _pickScheduled = false;
+
   @override
   void initState() {
     super.initState();
@@ -56,9 +60,39 @@ class FeedScreenState extends State<FeedScreen> {
 
   void _onScroll() {
     if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 800) _loadMore();
-    // eng yuqoridagi ko'rinib turgan post — video faqat shunda ijro etiladi
-    final idx = ((_scroll.offset - 120) / 520).floor().clamp(0, (_posts.length - 1).clamp(0, 1 << 20));
-    if (idx != _activeIndex) setState(() => _activeIndex = idx);
+    _schedulePick();
+  }
+
+  /// Keyingi kadrda faol postni aniqlash (bir kadrda bir martadan ko'p emas)
+  void _schedulePick() {
+    if (_pickScheduled) return;
+    _pickScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pickScheduled = false;
+      if (mounted) _pickActive();
+    });
+  }
+
+  /// Ekranda eng ko'p ko'rinib turgan post faol bo'ladi — uning videosi o'zi (ovozsiz) ijro etiladi
+  void _pickActive() {
+    final viewport = context.findRenderObject() as RenderBox?;
+    if (viewport == null || !viewport.hasSize) return;
+    final topEdge = topInset(context);
+    final bottomEdge = viewport.size.height - bottomInset(context);
+    var best = -1;
+    var bestVisible = 0.0;
+    for (var i = 0; i < _posts.length; i++) {
+      final box = _cardKeys[_posts[i].id]?.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached || !box.hasSize) continue;
+      final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+      final bottom = top + box.size.height;
+      final visible = (bottom < bottomEdge ? bottom : bottomEdge) - (top > topEdge ? top : topEdge);
+      if (visible > bestVisible) {
+        bestVisible = visible;
+        best = i;
+      }
+    }
+    if (best >= 0 && best != _activeIndex) setState(() => _activeIndex = best);
   }
 
   Future<void> _load() async {
@@ -79,7 +113,10 @@ class FeedScreenState extends State<FeedScreen> {
         _more = posts.length >= 15;
         _loading = false;
         _error = null;
+        _activeIndex = 0;
       });
+      // kirishi bilan ekrandagi video o'zi boshlanadi
+      _schedulePick();
       if (mounted) AppScope.read(context).refreshCounters();
     } catch (e) {
       if (mounted) {
@@ -191,11 +228,14 @@ class FeedScreenState extends State<FeedScreen> {
                 delegate: SliverChildBuilderDelegate(
                   (context, i) {
                     final p = _posts[i];
-                    final card = PostCard(
-                      key: ValueKey(p.id),
-                      post: p,
-                      active: i == _activeIndex,
-                      onDeleted: () => setState(() => _posts.removeWhere((x) => x.id == p.id)),
+                    final card = KeyedSubtree(
+                      key: _cardKeys.putIfAbsent(p.id, () => GlobalKey()),
+                      child: PostCard(
+                        key: ValueKey(p.id),
+                        post: p,
+                        active: i == _activeIndex,
+                        onDeleted: () => setState(() => _posts.removeWhere((x) => x.id == p.id)),
+                      ),
                     );
                     // 3-postdan keyin tavsiyalar
                     if (i == 2 && _suggest.isNotEmpty) {

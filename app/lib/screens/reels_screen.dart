@@ -117,113 +117,192 @@ class _ReelsScreenState extends State<ReelsScreen> {
     if (_index < _reels.length - 1) _page.nextPage(duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
   }
 
+  void _openComments() {
+    if (_reels.isEmpty) return;
+    final p = _reels[_index.clamp(0, _reels.length - 1)];
+    if (p.commentsOff) return;
+    showComments(context, p).then((_) {
+      if (mounted) setState(() {});
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    // faqat ko'rinib turganda ijro etiladi: o'z bo'limida va ustida boshqa sahifa ochilmagan bo'lsa
-    final visible = (!_isTab || homeTab.value == widget.tabIndex) && (ModalRoute.of(context)?.isCurrent ?? true);
-    final top = MediaQuery.paddingOf(context).top;
+    // faqat ko'rinib turganda ijro etiladi: o'z bo'limida va ustidan to'liq sahifa ochilmagan bo'lsa
+    // (pastdan chiqadigan oynalar — izohlar, ulashish — ochilganda video to'xtamaydi)
+    final visible = (!_isTab || homeTab.value == widget.tabIndex) && TickerMode.valuesOf(context).enabled;
+    final mq = MediaQuery.of(context);
+    final current = _reels.isEmpty ? null : _reels[_index.clamp(0, _reels.length - 1)];
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Theme(
         data: buildTheme(Brightness.dark),
-        child: Builder(builder: (context) {
-          return Scaffold(
-            backgroundColor: Colors.black,
-            resizeToAvoidBottomInset: false,
-            body: Stack(children: [
-              if (_loading)
-                const Loader()
-              else if (_reels.isEmpty)
-                EmptyState(
-                  icon: Icons.smart_display_outlined,
-                  title: context.t('no_posts'),
-                  action: GlassButton(
-                    label: context.t('new_reel'),
-                    expand: false,
-                    onTap: () => openCreate(context, initialMode: CreateMode.reel).then((_) => _load()),
-                  ),
-                )
-              else
-                RefreshIndicator(
-                  // birinchi videoda pastga tortilsa — yangi tavsiyalar
-                  onRefresh: _isTab ? _load : () async {},
-                  notificationPredicate: (n) => _isTab && n.depth == 0,
-                  edgeOffset: top + 40,
-                  color: Colors.white,
-                  backgroundColor: Colors.black87,
-                  child: PageView.builder(
-                    controller: _page,
-                    scrollDirection: Axis.vertical,
-                    physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
-                    itemCount: _reels.length,
-                    onPageChanged: (i) {
-                      setState(() => _index = i);
-                      if (i >= _reels.length - 3) _loadMore();
-                    },
-                    itemBuilder: (_, i) => _ReelItem(
-                      key: ValueKey(_reels[i].id),
-                      post: _reels[i],
-                      play: visible && i == _index,
-                      preload: visible && i == _index + 1,
-                      inTab: _isTab,
-                      heroTag: i == _heroIndex ? widget.heroTag : null,
-                      onEnded: _next,
-                      onHide: () => setState(() => _reels.removeAt(i)),
+        child: Builder(
+          builder: (context) {
+            return Scaffold(
+              backgroundColor: Colors.black,
+              resizeToAvoidBottomInset: false,
+              body: Padding(
+                // video holat paneli ostidan boshlanadi va pastki menyu / izoh qatori ustida tugaydi
+                padding: EdgeInsets.only(top: mq.padding.top),
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(_isTab ? 0 : 12),
+                        child: Stack(
+                          children: [
+                            if (_loading)
+                              const Loader()
+                            else if (_reels.isEmpty)
+                              EmptyState(
+                                icon: Icons.smart_display_outlined,
+                                title: context.t('no_posts'),
+                                action: GlassButton(
+                                  label: context.t('new_reel'),
+                                  expand: false,
+                                  onTap: () => openCreate(context, initialMode: CreateMode.reel).then((_) => _load()),
+                                ),
+                              )
+                            else
+                              RefreshIndicator(
+                                // birinchi videoda pastga tortilsa — yangi tavsiyalar
+                                onRefresh: _isTab ? _load : () async {},
+                                notificationPredicate: (n) => _isTab && n.depth == 0,
+                                edgeOffset: 44,
+                                color: Colors.white,
+                                backgroundColor: Colors.black87,
+                                child: PageView.builder(
+                                  controller: _page,
+                                  scrollDirection: Axis.vertical,
+                                  physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
+                                  itemCount: _reels.length,
+                                  onPageChanged: (i) {
+                                    setState(() => _index = i);
+                                    if (i >= _reels.length - 3) _loadMore();
+                                  },
+                                  itemBuilder: (_, i) => _ReelItem(
+                                    key: ValueKey(_reels[i].id),
+                                    post: _reels[i],
+                                    play: visible && i == _index,
+                                    preload: visible && i == _index + 1,
+                                    heroTag: i == _heroIndex ? widget.heroTag : null,
+                                    onEnded: _next,
+                                    onHide: () => setState(() => _reels.removeAt(i)),
+                                  ),
+                                ),
+                              ),
+                            Positioned(top: 2, left: 4, right: 6, child: _topRow(context)),
+                          ],
+                        ),
+                      ),
                     ),
-                  ),
+                    if (_isTab) SizedBox(height: kNavBarArea + mq.padding.bottom) else _CommentBar(post: current, onTap: _openComments),
+                  ],
                 ),
-              Positioned(
-                top: top + 4,
-                left: 4,
-                right: 8,
-                child: Row(children: [
-                  if (Navigator.of(context).canPop())
-                    GlassIconButton(icon: Icons.arrow_back_rounded, color: Colors.white, onTap: () => Navigator.pop(context))
-                  else
-                    GlassIconButton(
-                      icon: Icons.add_rounded,
-                      size: 28,
-                      color: Colors.white,
-                      onTap: () => openCreate(context, initialMode: CreateMode.reel).then((_) => _load()),
-                    ),
-                  const SizedBox(width: 4),
-                  Text(context.t('reels'),
-                      style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800, shadows: [Shadow(blurRadius: 10)])),
-                  const Spacer(),
-                  ValueListenableBuilder<bool>(
-                    valueListenable: globalMuted,
-                    builder: (_, muted, _) => GlassIconButton(
-                      icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                      size: 22,
-                      color: Colors.white,
-                      onTap: () => globalMuted.value = !muted,
-                    ),
-                  ),
-                ]),
               ),
-            ]),
-          );
-        }),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _topRow(BuildContext context) => Row(
+    children: [
+      if (!_isTab && Navigator.of(context).canPop())
+        GlassIconButton(icon: Icons.arrow_back_rounded, color: Colors.white, onTap: () => Navigator.pop(context))
+      else
+        GlassIconButton(
+          icon: Icons.add_rounded,
+          size: 28,
+          color: Colors.white,
+          onTap: () => openCreate(context, initialMode: CreateMode.reel).then((_) => _load()),
+        ),
+      const SizedBox(width: 4),
+      Text(
+        context.t('reels'),
+        style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800, shadows: [Shadow(blurRadius: 10)]),
+      ),
+      const Spacer(),
+      ValueListenableBuilder<bool>(
+        valueListenable: globalMuted,
+        builder: (_, muted, _) => GlassIconButton(
+          icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+          size: 22,
+          color: Colors.white,
+          onTap: () => globalMuted.value = !muted,
+        ),
+      ),
+    ],
+  );
+}
+
+/// To'r/profildan ochilgan reels ostidagi "Izoh qo'shish..." qatori (qora fonda shisha)
+class _CommentBar extends StatelessWidget {
+  const _CommentBar({required this.post, required this.onTap});
+  final Post? post;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final off = post?.commentsOff ?? false;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(10, 8, 10, 8 + MediaQuery.paddingOf(context).bottom),
+      child: GestureDetector(
+        onTap: off ? null : onTap,
+        child: Glass(
+          radius: 24,
+          strength: 1.5,
+          shadow: false,
+          child: Container(
+            height: 48,
+            alignment: Alignment.centerLeft,
+            padding: const EdgeInsets.symmetric(horizontal: 18),
+            child: Text(context.t(off ? 'comments_off' : 'add_comment'), style: const TextStyle(color: Colors.white60, fontSize: 15)),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Video ostidagi ingichka ijro chizig'i
+class _Progress extends StatelessWidget {
+  const _Progress({required this.controller});
+  final VideoPlayerController controller;
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: SizedBox(
+        height: 2,
+        child: ColoredBox(
+          color: Colors.white24,
+          child: ValueListenableBuilder<VideoPlayerValue>(
+            valueListenable: controller,
+            builder: (_, v, _) {
+              final d = v.duration.inMilliseconds;
+              final f = d <= 0 ? 0.0 : (v.position.inMilliseconds / d).clamp(0.0, 1.0);
+              return Align(
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: f,
+                  heightFactor: 1,
+                  child: const ColoredBox(color: Colors.white),
+                ),
+              );
+            },
+          ),
+        ),
       ),
     );
   }
 }
 
 class _ReelItem extends StatefulWidget {
-  const _ReelItem({
-    super.key,
-    required this.post,
-    required this.play,
-    required this.onEnded,
-    required this.onHide,
-    this.preload = false,
-    this.inTab = true,
-    this.heroTag,
-  });
+  const _ReelItem({super.key, required this.post, required this.play, required this.onEnded, required this.onHide, this.preload = false, this.heroTag});
   final Post post;
   final bool play;
   final bool preload;
-  final bool inTab;
   final String? heroTag;
   final VoidCallback onEnded;
   final VoidCallback onHide;
@@ -275,8 +354,13 @@ class _ReelItemState extends State<_ReelItem> {
 
   void _onReady(VideoPlayerController c) {
     _c?.removeListener(_onTick);
-    _c = c;
     c.addListener(_onTick);
+    setState(() => _c = c);
+  }
+
+  void _onRelease() {
+    _c?.removeListener(_onTick);
+    if (mounted) setState(() => _c = null);
   }
 
   void _onTick() {
@@ -323,11 +407,15 @@ class _ReelItemState extends State<_ReelItem> {
         }
       }),
       null,
-      SheetAction(context.t('auto_scroll'), Icons.slideshow_rounded, () => reelsAutoScroll.value = !reelsAutoScroll.value,
-          trailing: ValueListenableBuilder<bool>(
-            valueListenable: reelsAutoScroll,
-            builder: (_, on, _) => Icon(on ? Icons.toggle_on_rounded : Icons.toggle_off_outlined, size: 34),
-          )),
+      SheetAction(
+        context.t('auto_scroll'),
+        Icons.slideshow_rounded,
+        () => reelsAutoScroll.value = !reelsAutoScroll.value,
+        trailing: ValueListenableBuilder<bool>(
+          valueListenable: reelsAutoScroll,
+          builder: (_, on, _) => Icon(on ? Icons.toggle_on_rounded : Icons.toggle_off_outlined, size: 34),
+        ),
+      ),
       SheetAction(context.t('copy_link'), Icons.link_rounded, () {
         Clipboard.setData(ClipboardData(text: '${Api.instance.baseUrl}/p/${p.id}'));
         toast(context, context.t('copy_link'));
@@ -342,24 +430,35 @@ class _ReelItemState extends State<_ReelItem> {
   }
 
   Widget _action(IconData icon, String? label, VoidCallback onTap, {Color color = Colors.white, double size = 28}) => GestureDetector(
-        onTap: onTap,
-        behavior: HitTestBehavior.opaque,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
-          child: Column(children: [
-            Icon(icon, color: color, size: size, shadows: const [Shadow(blurRadius: 10, color: Colors.black54)]),
-            if (label != null) ...[
-              const SizedBox(height: 2),
-              Text(label, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600, shadows: [Shadow(blurRadius: 8)])),
-            ],
-          ]),
-        ),
-      );
+    onTap: onTap,
+    behavior: HitTestBehavior.opaque,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
+      child: Column(
+        children: [
+          Icon(
+            icon,
+            color: color,
+            size: size,
+            shadows: const [Shadow(blurRadius: 10, color: Colors.black54)],
+          ),
+          if (label != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600, shadows: [Shadow(blurRadius: 8)]),
+            ),
+          ],
+        ],
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final m = p.media.first;
-    final bottom = widget.inTab ? bottomInset(context) - 8 : MediaQuery.paddingOf(context).bottom + 62;
+    const bottom = 14.0;
+    final c = _c;
     return GestureDetector(
       // bir marta bosish — ovozni yoqish/o'chirish; bosib turish — pauza; ikki marta — like
       onTap: () {
@@ -378,89 +477,98 @@ class _ReelItemState extends State<_ReelItem> {
         setState(() => _burst++);
         _like(only: true);
       },
-      child: Stack(fit: StackFit.expand, children: [
-        mediaHero(
-          widget.heroTag,
-          p,
-          AutoVideo(url: m.url, thumb: m.thumb, play: widget.play && !_held, preload: widget.preload, onReady: _onReady),
-        ),
-        // pastki qorong'i gradient — matn o'qilishi uchun
-        const IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x55000000), Colors.transparent, Colors.transparent, Color(0x99000000)],
-                stops: [0, 0.18, 0.62, 1],
-              ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          mediaHero(
+            widget.heroTag,
+            p,
+            AutoVideo(
+              url: m.url,
+              thumb: m.thumb,
+              play: widget.play && !_held,
+              preload: widget.preload,
+              onReady: _onReady,
+              onRelease: _onRelease,
+              // tik video ekranni to'ldiradi, yotiq video kesilmay (kattalashmay) to'liq ko'rinadi
+              portraitCover: true,
+              aspectHint: m.w > 0 && m.h > 0 ? m.w / m.h : 0,
             ),
           ),
-        ),
-        HeartBurst(trigger: _burst),
-        _MuteFlash(trigger: _muteFlash),
-        Positioned(
-          right: 6,
-          bottom: bottom,
-          child: Column(children: [
-            _action(p.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                p.likeCount == null ? null : compactNum(p.likeCount!), _like,
-                color: p.liked ? Brand.like : Colors.white),
-            if (!p.commentsOff)
-              _action(Icons.mode_comment_outlined, compactNum(p.commentCount), () => showComments(context, p).then((_) => setState(() {}))),
-            _action(Icons.near_me_outlined, null, () => showShareSheet(context, p)),
-            _action(p.saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, null, _save),
-            _action(Icons.more_horiz_rounded, null, _more, size: 26),
-          ]),
-        ),
-        Positioned(
-          left: 12,
-          right: 64,
-          bottom: bottom + 6,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Avatar(user: p.user, size: 32, onTap: () => openProfile(context, p.user.username)),
-              const SizedBox(width: 8),
-              Flexible(
-                child: GestureDetector(
-                  onTap: () => openProfile(context, p.user.username),
-                  child: Text(p.user.username,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14, shadows: [Shadow(blurRadius: 8)])),
+          // pastki qorong'i gradient — matn o'qilishi uchun
+          const IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x55000000), Colors.transparent, Colors.transparent, Color(0x99000000)],
+                  stops: [0, 0.18, 0.62, 1],
                 ),
               ),
-              if (p.user.verified) const VerifiedBadge(),
-              const SizedBox(width: 8),
-              if (p.user.followStatus == 'none') _FollowChip(post: p, onChanged: () => setState(() {})),
-            ]),
-            if (p.caption.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              RichCaption(
-                text: p.caption,
-                maxLines: 2,
-                style: const TextStyle(color: Colors.white, fontSize: 13.5, shadows: [Shadow(blurRadius: 8)]),
-              ),
-            ],
-          ]),
-        ),
-        // to'rdan ochilgan ko'rinishda pastda izoh qatori
-        if (!widget.inTab)
-          Positioned(
-            left: 10,
-            right: 10,
-            bottom: MediaQuery.paddingOf(context).bottom + 8,
-            child: GestureDetector(
-              onTap: p.commentsOff ? null : () => showComments(context, p).then((_) => setState(() {})),
-              child: Glass(
-                radius: 22,
-                blur: 16,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                child: Text(context.t(p.commentsOff ? 'comments_off' : 'add_comment'),
-                    style: const TextStyle(color: Colors.white70, fontSize: 14)),
-              ),
             ),
           ),
-      ]),
+          HeartBurst(trigger: _burst),
+          _MuteFlash(trigger: _muteFlash),
+          Positioned(
+            right: 6,
+            bottom: bottom,
+            child: Column(
+              children: [
+                _action(
+                  p.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                  p.likeCount == null ? null : compactNum(p.likeCount!),
+                  _like,
+                  color: p.liked ? Brand.like : Colors.white,
+                ),
+                if (!p.commentsOff)
+                  _action(Icons.mode_comment_outlined, compactNum(p.commentCount), () => showComments(context, p).then((_) => setState(() {}))),
+                _action(Icons.near_me_outlined, null, () => showShareSheet(context, p)),
+                _action(p.saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, null, _save),
+                _action(Icons.more_horiz_rounded, null, _more, size: 26),
+              ],
+            ),
+          ),
+          Positioned(
+            left: 12,
+            right: 64,
+            bottom: bottom + 6,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Avatar(user: p.user, size: 32, onTap: () => openProfile(context, p.user.username)),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: GestureDetector(
+                        onTap: () => openProfile(context, p.user.username),
+                        child: Text(
+                          p.user.username,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14, shadows: [Shadow(blurRadius: 8)]),
+                        ),
+                      ),
+                    ),
+                    if (p.user.verified) const VerifiedBadge(),
+                    const SizedBox(width: 8),
+                    if (p.user.followStatus == 'none') _FollowChip(post: p, onChanged: () => setState(() {})),
+                  ],
+                ),
+                if (p.caption.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  RichCaption(
+                    text: p.caption,
+                    maxLines: 1,
+                    style: const TextStyle(color: Colors.white, fontSize: 13.5, shadows: [Shadow(blurRadius: 8)]),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (widget.play && c != null) Positioned(left: 0, right: 0, bottom: 0, child: _Progress(controller: c)),
+        ],
+      ),
     );
   }
 }
@@ -500,7 +608,10 @@ class _FollowChipState extends State<_FollowChip> {
           border: Border.all(color: Colors.white.withValues(alpha: 0.85), width: 1),
           color: Colors.white.withValues(alpha: 0.08),
         ),
-        child: Text(context.t('follow'), style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+        child: Text(
+          context.t('follow'),
+          style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+        ),
       ),
     );
   }

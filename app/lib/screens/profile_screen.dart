@@ -62,10 +62,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _tagged = null;
       });
       if (u.canSee) {
-        final res = await Future.wait([
-          Api.instance.get('/users/${u.username}/posts'),
-          Api.instance.get('/stories/highlights/${u.id}'),
-        ]);
+        final res = await Future.wait([Api.instance.get('/users/${u.username}/posts'), Api.instance.get('/stories/highlights/${u.id}')]);
         if (!mounted) return;
         setState(() {
           _posts = (res[0]['posts'] as List).cast<Json>().map(Post.fromJson).toList();
@@ -117,9 +114,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
         toast(context, context.t('copy_link'));
       }),
       SheetAction(context.t(u.closeFriend ? 'remove_close_friend' : 'add_close_friend'), Icons.stars_rounded, () async {
-        final r = u.closeFriend
-            ? await Api.instance.delete('/users/${u.username}/close-friend')
-            : await Api.instance.post('/users/${u.username}/close-friend');
+        final r = u.closeFriend ? await Api.instance.delete('/users/${u.username}/close-friend') : await Api.instance.post('/users/${u.username}/close-friend');
         setState(() => u.closeFriend = r['closeFriend'] == true);
       }),
       if (u.followsYou)
@@ -177,16 +172,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
           // o'z profilida nom bosilsa — akkauntlar orasida almashish
           onTap: _isMe ? () => showAccountSwitcher(context) : null,
           behavior: HitTestBehavior.opaque,
-          child: Row(mainAxisAlignment: widget.isTab ? MainAxisAlignment.center : MainAxisAlignment.start, children: [
-            if (u?.isPrivate ?? false) ...[Icon(Icons.lock_rounded, size: 14, color: context.fg), const SizedBox(width: 4)],
-            Flexible(
-              child: Text(widget.username,
+          child: Row(
+            mainAxisAlignment: widget.isTab ? MainAxisAlignment.center : MainAxisAlignment.start,
+            children: [
+              if (u?.isPrivate ?? false) ...[Icon(Icons.lock_rounded, size: 14, color: context.fg), const SizedBox(width: 4)],
+              Flexible(
+                child: Text(
+                  widget.username,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: context.fg)),
-            ),
-            if (u?.verified ?? false) const VerifiedBadge(size: 15),
-            if (_isMe) Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: context.fg),
-          ]),
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: context.fg),
+                ),
+              ),
+              if (u?.verified ?? false) const VerifiedBadge(size: 15),
+              if (_isMe) Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: context.fg),
+            ],
+          ),
         ),
         actions: [
           if (_isMe)
@@ -196,7 +196,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
               onTap: () => push(context, const SettingsScreen()).then((_) => _load()),
             )
           else if (u != null)
-            Builder(builder: (bctx) => GlassIconButton(icon: Icons.more_vert_rounded, size: 23, onTap: () => _otherMenu(bctx))),
+            Builder(
+              builder: (bctx) => GlassIconButton(icon: Icons.more_vert_rounded, size: 23, onTap: () => _otherMenu(bctx)),
+            ),
         ],
       ),
       body: _error != null
@@ -206,173 +208,238 @@ class _ProfileScreenState extends State<ProfileScreen> {
               action: GlassButton(label: context.t('retry'), expand: false, onTap: _load),
             )
           : u == null
-              ? const Loader()
-              : RefreshIndicator(
-                  edgeOffset: topInset(context),
-                  onRefresh: _load,
-                  child: CustomScrollView(
-                    physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-                    slivers: [
-                      SliverToBoxAdapter(child: SizedBox(height: topInset(context))),
-                      SliverToBoxAdapter(child: _header(u)),
-                      if (u.canSee) ...[
-                        SliverToBoxAdapter(child: _highlightsRow(u)),
-                        SliverPersistentHeader(pinned: true, delegate: _TabsDelegate(_tab, (i) {
-                          setState(() => _tab = i);
-                          _loadTab(i);
-                        }, MediaQuery.of(context).padding.top)),
-                        ..._grid(),
-                      ] else
-                        SliverToBoxAdapter(
-                          child: Glass(
-                            margin: const EdgeInsets.all(12),
-                            radius: 26,
-                            padding: const EdgeInsets.all(28),
-                            child: Column(children: [
-                              Icon(Icons.lock_outline_rounded, size: 48, color: context.fg),
-                              const SizedBox(height: 10),
-                              Text(context.t('private_hint'),
-                                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: context.fg)),
-                              const SizedBox(height: 4),
-                              Text(context.t('private_hint2'), textAlign: TextAlign.center, style: TextStyle(color: context.fgMuted)),
-                            ]),
-                          ),
+          ? const Loader()
+          : RefreshIndicator(
+              edgeOffset: topInset(context),
+              onRefresh: _load,
+              child: CustomScrollView(
+                physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+                slivers: [
+                  SliverToBoxAdapter(child: SizedBox(height: topInset(context))),
+                  SliverToBoxAdapter(child: _header(u)),
+                  if (u.canSee) ...[
+                    SliverToBoxAdapter(child: _highlightsRow(u)),
+                    SliverPersistentHeader(
+                      pinned: true,
+                      delegate: _TabsDelegate(_tab, (i) {
+                        setState(() => _tab = i);
+                        _loadTab(i);
+                      }, MediaQuery.of(context).padding.top),
+                    ),
+                    ..._grid(),
+                  ] else
+                    SliverToBoxAdapter(
+                      child: Glass(
+                        margin: const EdgeInsets.all(12),
+                        radius: 26,
+                        padding: const EdgeInsets.all(28),
+                        child: Column(
+                          children: [
+                            Icon(Icons.lock_outline_rounded, size: 48, color: context.fg),
+                            const SizedBox(height: 10),
+                            Text(
+                              context.t('private_hint'),
+                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: context.fg),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              context.t('private_hint2'),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: context.fgMuted),
+                            ),
+                          ],
                         ),
-                      SliverToBoxAdapter(child: SizedBox(height: bottomInset(context))),
-                    ],
-                  ),
-                ),
+                      ),
+                    ),
+                  SliverToBoxAdapter(child: SizedBox(height: bottomInset(context))),
+                ],
+              ),
+            ),
     );
   }
 
   Widget _stat(String n, String label, VoidCallback? onTap) => Expanded(
-        child: GestureDetector(
-          onTap: onTap,
-          behavior: HitTestBehavior.opaque,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(n, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: context.fg)),
-            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: context.fg)),
-          ]),
-        ),
-      );
+    child: GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            n,
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: context.fg),
+          ),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, color: context.fg),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Future<void> _addStory() => openCreate(context, initialMode: CreateMode.story).then((_) => _load());
 
   Widget _avatar(User u) {
     final ring = u.story != 'none';
-    final av = Avatar(
-      user: u,
-      size: 80,
-      onTap: ring ? _openStory : (_isMe ? _addStory : null),
-    );
+    final av = Avatar(user: u, size: 80, onTap: ring ? _openStory : (_isMe ? _addStory : null));
     if (!_isMe) return av;
     // o'z profilida: story qo'shish uchun "+" belgisi
-    return Stack(clipBehavior: Clip.none, children: [
-      av,
-      Positioned(
-        right: -2,
-        bottom: -2,
-        child: GestureDetector(
-          onTap: _addStory,
-          child: Container(
-            width: 26,
-            height: 26,
-            padding: const EdgeInsets.all(2.5),
-            decoration: BoxDecoration(shape: BoxShape.circle, color: context.bg),
-            child: GlassPill(circle: true, shadow: false, child: Icon(Icons.add_rounded, size: 16, color: context.onPill)),
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        av,
+        Positioned(
+          right: -2,
+          bottom: -2,
+          child: GestureDetector(
+            onTap: _addStory,
+            child: Container(
+              width: 26,
+              height: 26,
+              padding: const EdgeInsets.all(2.5),
+              decoration: BoxDecoration(shape: BoxShape.circle, color: context.bg),
+              child: GlassPill(circle: true, shadow: false, child: Icon(Icons.add_rounded, size: 16, color: context.onPill)),
+            ),
           ),
         ),
-      ),
-    ]);
+      ],
+    );
   }
 
-  Widget _btn(String label, VoidCallback onTap, {bool primary = false}) =>
-      Expanded(child: GlassButton(label: label, primary: primary, height: 34, onTap: onTap));
+  Widget _btn(String label, VoidCallback onTap, {bool primary = false}) => Expanded(
+    child: GlassButton(label: label, primary: primary, height: 34, onTap: onTap),
+  );
 
   Widget _header(User u) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-          _avatar(u),
-          const SizedBox(width: 18),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              if (u.name.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Text(u.name,
-                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: context.fg)),
-                ),
-              Row(children: [
-                _stat(compactNum(u.postCount), context.t('posts'), null),
-                _stat(compactNum(u.followerCount), context.t('followers'),
-                    u.canSee ? () => push(context, FollowListScreen(username: u.username, initialTab: 0)).then((_) => _load()) : null),
-                _stat(compactNum(u.followingCount), context.t('following'),
-                    u.canSee ? () => push(context, FollowListScreen(username: u.username, initialTab: 1)).then((_) => _load()) : null),
-              ]),
-            ]),
-          ),
-        ]),
-        const SizedBox(height: 10),
-        if (u.bio.isNotEmpty) RichCaption(text: u.bio, maxLines: 4),
-        if (u.website.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 3),
-            child: Row(children: [
-              Icon(Icons.link_rounded, size: 15, color: context.fg),
-              const SizedBox(width: 4),
-              Flexible(
-                child: Text(u.website.replaceFirst(RegExp(r'^https?://'), ''),
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: context.fg, fontWeight: FontWeight.w600, fontSize: 13.5)),
-              ),
-            ]),
-          ),
-        if (u.mutual.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Row(children: [
-              SizedBox(
-                width: 20.0 + 14 * (u.mutual.length - 1),
-                height: 20,
-                child: Stack(children: [
-                  for (var i = 0; i < u.mutual.length; i++)
-                    Positioned(left: i * 14.0, child: Avatar(user: u.mutual[i], size: 20, ring: 'none')),
-                ]),
-              ),
-              const SizedBox(width: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              _avatar(u),
+              const SizedBox(width: 18),
               Expanded(
-                child: Text(context.t('followed_by', {'u': u.mutual.map((m) => m.username).join(', ')}),
-                    maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: context.fgMuted)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (u.name.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: Text(
+                          u.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: context.fg),
+                        ),
+                      ),
+                    Row(
+                      children: [
+                        _stat(compactNum(u.postCount), context.t('posts'), null),
+                        _stat(
+                          compactNum(u.followerCount),
+                          context.t('followers'),
+                          u.canSee ? () => push(context, FollowListScreen(username: u.username, initialTab: 0)).then((_) => _load()) : null,
+                        ),
+                        _stat(
+                          compactNum(u.followingCount),
+                          context.t('following'),
+                          u.canSee ? () => push(context, FollowListScreen(username: u.username, initialTab: 1)).then((_) => _load()) : null,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ]),
+            ],
           ),
-        const SizedBox(height: 12),
-        Row(children: [
-          if (_isMe) ...[
-            _btn(context.t('edit_profile'), () => push(context, const EditProfileScreen()).then((_) => _load())),
-            const SizedBox(width: 6),
-            _btn(context.t('share_profile'), () {
-              Clipboard.setData(ClipboardData(text: '${Api.instance.baseUrl}/@${u.username}'));
-              toast(context, context.t('copy_link'));
-            }),
-            const SizedBox(width: 6),
-            _SquareGlass(icon: Icons.person_add_alt_1_outlined, onTap: () => push(context, const DiscoverPeopleScreen())),
-          ] else if (u.blocked)
-            _btn(context.t('unblock'), () async {
-              await Api.instance.delete('/users/${u.username}/block');
-              _load();
-            }, primary: true)
-          else ...[
-            Expanded(child: SizedBox(height: 34, child: FollowButton(user: u, compact: true, onChanged: (_) => _load()))),
-            const SizedBox(width: 6),
-            _btn(context.t('message'), _message),
-            const SizedBox(width: 6),
-            _SquareGlass(icon: Icons.person_add_alt_1_outlined, onTap: () => push(context, const DiscoverPeopleScreen())),
-          ],
-        ]),
-      ]),
+          const SizedBox(height: 10),
+          if (u.bio.isNotEmpty) RichCaption(text: u.bio, maxLines: 4),
+          if (u.website.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Row(
+                children: [
+                  Icon(Icons.link_rounded, size: 15, color: context.fg),
+                  const SizedBox(width: 4),
+                  Flexible(
+                    child: Text(
+                      u.website.replaceFirst(RegExp(r'^https?://'), ''),
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: context.fg, fontWeight: FontWeight.w600, fontSize: 13.5),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          if (u.mutual.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 20.0 + 14 * (u.mutual.length - 1),
+                    height: 20,
+                    child: Stack(
+                      children: [
+                        for (var i = 0; i < u.mutual.length; i++)
+                          Positioned(
+                            left: i * 14.0,
+                            child: Avatar(user: u.mutual[i], size: 20, ring: 'none'),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      context.t('followed_by', {'u': u.mutual.map((m) => m.username).join(', ')}),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: context.fgMuted),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              if (_isMe) ...[
+                _btn(context.t('edit_profile'), () => push(context, const EditProfileScreen()).then((_) => _load())),
+                const SizedBox(width: 6),
+                _btn(context.t('share_profile'), () {
+                  Clipboard.setData(ClipboardData(text: '${Api.instance.baseUrl}/@${u.username}'));
+                  toast(context, context.t('copy_link'));
+                }),
+                const SizedBox(width: 6),
+                _SquareGlass(icon: Icons.person_add_alt_1_outlined, onTap: () => push(context, const DiscoverPeopleScreen())),
+              ] else if (u.blocked)
+                _btn(context.t('unblock'), () async {
+                  await Api.instance.delete('/users/${u.username}/block');
+                  _load();
+                }, primary: true)
+              else ...[
+                Expanded(
+                  child: SizedBox(
+                    height: 34,
+                    child: FollowButton(user: u, compact: true, onChanged: (_) => _load()),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                _btn(context.t('message'), _message),
+                const SizedBox(width: 6),
+                _SquareGlass(icon: Icons.person_add_alt_1_outlined, onTap: () => push(context, const DiscoverPeopleScreen())),
+              ],
+            ],
+          ),
+        ],
+      ),
     );
   }
 
@@ -404,7 +471,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   List<Widget> _grid() {
-    final list = switch (_tab) { 1 => _reels, 2 => _tagged, _ => _posts };
+    final list = switch (_tab) {
+      1 => _reels,
+      2 => _tagged,
+      _ => _posts,
+    };
     if (list == null) return const [SliverToBoxAdapter(child: Loader())];
     if (list.isEmpty) {
       return [
@@ -414,17 +485,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
             child: EmptyState(
               icon: _tab == 2 ? Icons.person_pin_outlined : Icons.photo_camera_outlined,
               title: context.t(_isMe && _tab == 0 ? 'share_first' : 'no_posts'),
-              action: _isMe && _tab == 0
-                  ? GlassButton(label: context.t('new_post'), expand: false, onTap: () => openCreate(context))
-                  : null,
+              action: _isMe && _tab == 0 ? GlassButton(label: context.t('new_post'), expand: false, onTap: () => openCreate(context)) : null,
             ),
           ),
         ),
       ];
     }
-    return [
-      PostGrid(posts: list, reels: _tab == 1),
-    ];
+    return [PostGrid(posts: list, reels: _tab == 1)];
   }
 }
 
@@ -436,15 +503,34 @@ class _HighlightBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       width: 74,
-      child: Column(children: [
-        Container(
-          padding: const EdgeInsets.all(2.5),
-          decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: context.hairline, width: 1)),
-          child: ClipOval(child: SizedBox(width: 58, height: 58, child: ColoredBox(color: context.fieldFill, child: Center(child: child)))),
-        ),
-        const SizedBox(height: 5),
-        Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: context.fg)),
-      ]),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(2.5),
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: context.hairline, width: 1),
+            ),
+            child: ClipOval(
+              child: SizedBox(
+                width: 58,
+                height: 58,
+                child: ColoredBox(
+                  color: context.fieldFill,
+                  child: Center(child: child),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 5),
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12, color: context.fg),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -464,28 +550,29 @@ class _TabsDelegate extends SliverPersistentHeaderDelegate {
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
     final icons = [Icons.grid_on_rounded, Icons.smart_display_outlined, Icons.person_pin_outlined];
     final pinned = shrinkOffset > 0 || overlapsContent;
-    return ClipRect(
-      child: BackdropFilter(
-        filter: liquidFilter(pinned ? 20 : 0.01),
-        child: Container(
-          padding: EdgeInsets.only(top: topPad * (pinned ? 1 : 0)),
-          color: context.bg.withValues(alpha: pinned ? 0.75 : 1),
-          alignment: Alignment.bottomCenter,
-          child: LayoutBuilder(builder: (context, c) {
-            final w = c.maxWidth / 3;
-            return SizedBox(
-              height: 44,
-              child: Stack(children: [
-                Row(children: [
-                  for (var i = 0; i < 3; i++)
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () => onTap(i),
-                        child: Center(child: Icon(icons[i], size: 25, color: tab == i ? context.fg : context.fgMuted)),
+    final bar = Container(
+      padding: EdgeInsets.only(top: topPad * (pinned ? 1 : 0)),
+      color: context.bg.withValues(alpha: pinned ? 0.75 : 1),
+      alignment: Alignment.bottomCenter,
+      child: LayoutBuilder(
+        builder: (context, c) {
+          final w = c.maxWidth / 3;
+          return SizedBox(
+            height: 44,
+            child: Stack(
+              children: [
+                Row(
+                  children: [
+                    for (var i = 0; i < 3; i++)
+                      Expanded(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => onTap(i),
+                          child: Center(child: Icon(icons[i], size: 25, color: tab == i ? context.fg : context.fgMuted)),
+                        ),
                       ),
-                    ),
-                ]),
+                  ],
+                ),
                 Positioned(left: 0, right: 0, bottom: 0, child: Divider(height: 0.5, thickness: 0.5, color: context.hairline)),
                 AnimatedPositioned(
                   duration: const Duration(milliseconds: 260),
@@ -495,11 +582,16 @@ class _TabsDelegate extends SliverPersistentHeaderDelegate {
                   bottom: 0,
                   child: Container(height: 1.6, color: context.fg),
                 ),
-              ]),
-            );
-          }),
-        ),
+              ],
+            ),
+          );
+        },
       ),
+    );
+    // Faqat yopishib qolganda (kontent ostidan o'tganda) xiralashtiriladi
+    if (!pinned) return bar;
+    return ClipRect(
+      child: BackdropFilter.grouped(filter: liquidFilter(20), child: bar),
     );
   }
 
@@ -514,14 +606,14 @@ class _SquareGlass extends StatelessWidget {
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => GestureDetector(
-        onTap: onTap,
-        child: Glass(
-          radius: 17,
-          shadow: false,
-          strength: 1.3,
-          child: SizedBox(width: 40, height: 34, child: Icon(icon, size: 19, color: context.fg)),
-        ),
-      );
+    onTap: onTap,
+    child: Glass(
+      radius: 17,
+      shadow: false,
+      strength: 1.3,
+      child: SizedBox(width: 40, height: 34, child: Icon(icon, size: 19, color: context.fg)),
+    ),
+  );
 }
 
 /// "Odamlarni kashf etish" — tavsiya etilgan akkauntlar
@@ -536,11 +628,14 @@ class _DiscoverPeopleScreenState extends State<DiscoverPeopleScreen> {
   @override
   void initState() {
     super.initState();
-    Api.instance.get('/users/suggestions').then((r) {
-      if (mounted) setState(() => _users = (r['users'] as List).cast<Json>().map(User.fromJson).toList());
-    }).catchError((_) {
-      if (mounted) setState(() => _users = []);
-    });
+    Api.instance
+        .get('/users/suggestions')
+        .then((r) {
+          if (mounted) setState(() => _users = (r['users'] as List).cast<Json>().map(User.fromJson).toList());
+        })
+        .catchError((_) {
+          if (mounted) setState(() => _users = []);
+        });
   }
 
   @override
@@ -551,14 +646,14 @@ class _DiscoverPeopleScreenState extends State<DiscoverPeopleScreen> {
       body: _users == null
           ? const Loader()
           : _users!.isEmpty
-              ? EmptyState(icon: Icons.people_outline_rounded, title: context.t('no_results'))
-              : ListView(
-                  padding: EdgeInsets.only(top: topInset(context) + 4, bottom: bottomInset(context)),
-                  children: [
-                    for (final u in _users!)
-                      UserTile(user: u, subtitle: u.reason == 'mutual' ? context.t('mutual') : (u.name.isNotEmpty ? u.name : context.t('popular'))),
-                  ],
-                ),
+          ? EmptyState(icon: Icons.people_outline_rounded, title: context.t('no_results'))
+          : ListView(
+              padding: EdgeInsets.only(top: topInset(context) + 4, bottom: bottomInset(context)),
+              children: [
+                for (final u in _users!)
+                  UserTile(user: u, subtitle: u.reason == 'mutual' ? context.t('mutual') : (u.name.isNotEmpty ? u.name : context.t('popular'))),
+              ],
+            ),
     );
   }
 }
@@ -593,59 +688,69 @@ class _HighlightEditorState extends State<HighlightEditor> {
   Widget build(BuildContext context) {
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: GlassTopBar(title: context.t('new_highlight'), actions: [
-        TextButton(onPressed: _busy || _sel.isEmpty ? null : _save, child: Text(context.t('done'))),
-      ]),
-      body: CustomScrollView(slivers: [
-        SliverToBoxAdapter(child: SizedBox(height: topInset(context))),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            child: GlassField(controller: _title, hint: context.t('highlight_name'), maxLength: 30),
-          ),
-        ),
-        if (widget.stories.isEmpty)
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: EmptyState(icon: Icons.history_toggle_off_rounded, title: context.t('stories_archive')),
-          )
-        else
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            sliver: SliverGrid(
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 3, childAspectRatio: 9 / 16, mainAxisSpacing: 4, crossAxisSpacing: 4),
-              delegate: SliverChildBuilderDelegate((_, i) {
-                final s = widget.stories[i];
-                final sel = _sel.contains(s.id);
-                return GestureDetector(
-                  onTap: () => setState(() => sel ? _sel.remove(s.id) : _sel.add(s.id)),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Stack(fit: StackFit.expand, children: [
-                      s.isVideo ? VideoThumb(url: s.url, thumb: s.thumb) : NetImage(s.url),
-                      Positioned(
-                        top: 6,
-                        right: 6,
-                        child: Container(
-                          width: 24,
-                          height: 24,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: sel ? Colors.white : Colors.black26,
-                            border: Border.all(color: Colors.white, width: 2),
-                          ),
-                          child: sel ? const Icon(Icons.check_rounded, size: 14, color: Colors.black) : null,
-                        ),
-                      ),
-                    ]),
-                  ),
-                );
-              }, childCount: widget.stories.length),
+      appBar: GlassTopBar(
+        title: context.t('new_highlight'),
+        actions: [TextButton(onPressed: _busy || _sel.isEmpty ? null : _save, child: Text(context.t('done')))],
+      ),
+      body: CustomScrollView(
+        slivers: [
+          SliverToBoxAdapter(child: SizedBox(height: topInset(context))),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: GlassField(controller: _title, hint: context.t('highlight_name'), maxLength: 30),
             ),
           ),
-        SliverToBoxAdapter(child: SizedBox(height: bottomInset(context))),
-      ]),
+          if (widget.stories.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: EmptyState(icon: Icons.history_toggle_off_rounded, title: context.t('stories_archive')),
+            )
+          else
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              sliver: SliverGrid(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  childAspectRatio: 9 / 16,
+                  mainAxisSpacing: 4,
+                  crossAxisSpacing: 4,
+                ),
+                delegate: SliverChildBuilderDelegate((_, i) {
+                  final s = widget.stories[i];
+                  final sel = _sel.contains(s.id);
+                  return GestureDetector(
+                    onTap: () => setState(() => sel ? _sel.remove(s.id) : _sel.add(s.id)),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          s.isVideo ? VideoThumb(url: s.url, thumb: s.thumb) : NetImage(s.url),
+                          Positioned(
+                            top: 6,
+                            right: 6,
+                            child: Container(
+                              width: 24,
+                              height: 24,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: sel ? Colors.white : Colors.black26,
+                                border: Border.all(color: Colors.white, width: 2),
+                              ),
+                              child: sel ? const Icon(Icons.check_rounded, size: 14, color: Colors.black) : null,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }, childCount: widget.stories.length),
+              ),
+            ),
+          SliverToBoxAdapter(child: SizedBox(height: bottomInset(context))),
+        ],
+      ),
     );
   }
 }

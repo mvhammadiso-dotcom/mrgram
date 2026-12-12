@@ -17,7 +17,11 @@ class Brand {
   static const closeFriends = LinearGradient(colors: [Color(0xFF34D399), Color(0xFF10B981)]);
 }
 
-ThemeData buildTheme(Brightness b) {
+/// Mavzu bir marta quriladi va qayta ishlatiladi (har build'da yangi ThemeData yaratmaslik uchun)
+final _themeCache = <Brightness, ThemeData>{};
+ThemeData buildTheme(Brightness b) => _themeCache[b] ??= _buildTheme(b);
+
+ThemeData _buildTheme(Brightness b) {
   final dark = b == Brightness.dark;
   final fg = dark ? Colors.white : const Color(0xFF0A0A0A);
   final bg = dark ? Colors.black : Colors.white;
@@ -43,11 +47,7 @@ ThemeData buildTheme(Brightness b) {
     textTheme: Typography.material2021(platform: TargetPlatform.iOS).englishLike.apply(bodyColor: fg, displayColor: fg),
     iconTheme: IconThemeData(color: fg),
     dividerColor: dark ? Colors.white12 : Colors.black12,
-    textSelectionTheme: TextSelectionThemeData(
-      cursorColor: fg,
-      selectionColor: fg.withValues(alpha: 0.25),
-      selectionHandleColor: fg,
-    ),
+    textSelectionTheme: TextSelectionThemeData(cursorColor: fg, selectionColor: fg.withValues(alpha: 0.25), selectionHandleColor: fg),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: fg),
     visualDensity: const VisualDensity(horizontal: -1, vertical: -2),
     listTileTheme: ListTileThemeData(
@@ -58,10 +58,9 @@ ThemeData buildTheme(Brightness b) {
       titleTextStyle: TextStyle(fontSize: 15, color: fg, fontWeight: FontWeight.w500),
       subtitleTextStyle: TextStyle(fontSize: 13, color: dark ? const Color(0xFF8E8E93) : const Color(0xFF6E6E73)),
     ),
-    pageTransitionsTheme: const PageTransitionsTheme(builders: {
-      TargetPlatform.android: CupertinoPageTransitionsBuilder(),
-      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-    }),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {TargetPlatform.android: CupertinoPageTransitionsBuilder(), TargetPlatform.iOS: CupertinoPageTransitionsBuilder()},
+    ),
   );
 }
 
@@ -98,9 +97,13 @@ class Glass extends StatelessWidget {
     this.strength = 1,
     this.shadow = true,
     this.tint,
+    this.grouped = false,
   });
   final Widget child;
   final double radius;
+
+  /// Doimiy turadigan panellar (pastki menyu, yuqori panel) bitta umumiy fon nusxasidan foydalanadi
+  final bool grouped;
 
   /// Orqa fonni xiralashtirish (BackdropFilter) — qimmat amal, faqat suzuvchi panellar
   /// (yuqori panel, menyu, oynalar, media ustidagi tugmalar) uchun yoqiladi.
@@ -121,15 +124,12 @@ class Glass extends StatelessWidget {
     final colors = tint != null
         ? [tint!.withValues(alpha: 0.55), tint!.withValues(alpha: 0.35)]
         : dark
-            ? floating
-                ? [const Color(0xFF2C2C2E).withValues(alpha: (0.50 * s).clamp(0.0, 1.0)), const Color(0xFF1C1C1E).withValues(alpha: (0.42 * s).clamp(0.0, 1.0))]
-                : [Colors.white.withValues(alpha: 0.105 * s), Colors.white.withValues(alpha: 0.045 * s)]
-            : floating
-                ? [Colors.white.withValues(alpha: (0.58 * s).clamp(0.0, 1.0)), const Color(0xFFF7F7FA).withValues(alpha: (0.46 * s).clamp(0.0, 1.0))]
-                : [
-                    const Color(0xFFFFFFFF).withValues(alpha: (0.80 * s).clamp(0.0, 1.0)),
-                    const Color(0xFFF2F2F5).withValues(alpha: (0.72 * s).clamp(0.0, 1.0)),
-                  ];
+        ? floating
+              ? [const Color(0xFF2C2C2E).withValues(alpha: (0.50 * s).clamp(0.0, 1.0)), const Color(0xFF1C1C1E).withValues(alpha: (0.42 * s).clamp(0.0, 1.0))]
+              : [Colors.white.withValues(alpha: 0.105 * s), Colors.white.withValues(alpha: 0.045 * s)]
+        : floating
+        ? [Colors.white.withValues(alpha: (0.58 * s).clamp(0.0, 1.0)), const Color(0xFFF7F7FA).withValues(alpha: (0.46 * s).clamp(0.0, 1.0))]
+        : [const Color(0xFFFFFFFF).withValues(alpha: (0.80 * s).clamp(0.0, 1.0)), const Color(0xFFF2F2F5).withValues(alpha: (0.72 * s).clamp(0.0, 1.0))];
     final surface = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: br,
@@ -147,35 +147,33 @@ class Glass extends StatelessWidget {
           borderRadius: br,
           boxShadow: shadow
               ? dark
-                  ? (floating ? [BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 24, offset: const Offset(0, 8))] : null)
-                  : [
-                      BoxShadow(color: Colors.black.withValues(alpha: floating ? 0.12 : 0.07), blurRadius: floating ? 28 : 22, offset: const Offset(0, 8)),
-                      BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 2, offset: const Offset(0, 1)),
-                    ]
+                    ? (floating ? [BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 24, offset: const Offset(0, 8))] : null)
+                    : [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: floating ? 0.12 : 0.07),
+                          blurRadius: floating ? 28 : 22,
+                          offset: const Offset(0, 8),
+                        ),
+                        BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 2, offset: const Offset(0, 1)),
+                      ]
               : null,
         ),
         child: ClipRRect(
           borderRadius: br,
-          child: floating ? BackdropFilter(filter: liquidFilter(blur), child: surface) : surface,
+          child: !floating
+              ? surface
+              : grouped
+              ? BackdropFilter.grouped(filter: liquidFilter(blur), child: surface)
+              : BackdropFilter(filter: liquidFilter(blur), child: surface),
         ),
       ),
     );
   }
 }
 
-/// Liquid glass filtri: orqa fon xiralashadi va ranglari biroz to'yinadi (vibrancy)
-ImageFilter liquidFilter(double sigma) => ImageFilter.compose(
-      outer: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.mirror),
-      inner: const ColorFilter.matrix(_saturate),
-    );
-
-// to'yinganlik ×1.5 (luminance koeffitsiyentlari bilan)
-const List<double> _saturate = [
-  1.393, -0.358, -0.036, 0, 0, //
-  -0.107, 1.142, -0.036, 0, 0,
-  -0.107, -0.358, 1.464, 0, 0,
-  0, 0, 0, 1, 0,
-];
+/// Liquid glass filtri: orqa fon xiralashadi. Rang matritsasi qo'shilmaydi —
+/// telefonlarda har kadrda ikkinchi o'tish qimmat (video ustida qotishga sabab bo'ladi).
+ImageFilter liquidFilter(double sigma) => ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.mirror);
 
 /// Shishaning 3D qirrasi: yuqori qismida yorug' aks, chegarasi yuqoridan pastga so'nadi
 class _GlassRimPainter extends CustomPainter {
@@ -201,7 +199,10 @@ class _GlassRimPainter extends CustomPainter {
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Colors.white.withValues(alpha: dark ? 0.07 : 0.55), Colors.white.withValues(alpha: 0)],
+          colors: [
+            Colors.white.withValues(alpha: dark ? 0.07 : 0.55),
+            Colors.white.withValues(alpha: 0),
+          ],
         ).createShader(Rect.fromLTWH(0, 0, size.width, glossH)),
     );
     if (liquid) {
@@ -214,7 +215,10 @@ class _GlassRimPainter extends CustomPainter {
           ..shader = LinearGradient(
             begin: Alignment.bottomCenter,
             end: Alignment.topCenter,
-            colors: [Colors.white.withValues(alpha: dark ? 0.10 : 0.35), Colors.white.withValues(alpha: 0)],
+            colors: [
+              Colors.white.withValues(alpha: dark ? 0.10 : 0.35),
+              Colors.white.withValues(alpha: 0),
+            ],
           ).createShader(low),
       );
     }
@@ -230,10 +234,14 @@ class _GlassRimPainter extends CustomPainter {
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: dark
-              ? [Colors.white.withValues(alpha: liquid ? 0.38 : 0.26), Colors.white.withValues(alpha: 0.06), Colors.white.withValues(alpha: liquid ? 0.22 : 0.12)]
+              ? [
+                  Colors.white.withValues(alpha: liquid ? 0.38 : 0.26),
+                  Colors.white.withValues(alpha: 0.06),
+                  Colors.white.withValues(alpha: liquid ? 0.22 : 0.12),
+                ]
               : liquid
-                  ? [Colors.white, Colors.white.withValues(alpha: 0.35), Colors.white.withValues(alpha: 0.9)]
-                  : [Colors.white, Colors.black.withValues(alpha: 0.06), Colors.black.withValues(alpha: 0.10)],
+              ? [Colors.white, Colors.white.withValues(alpha: 0.35), Colors.white.withValues(alpha: 0.9)]
+              : [Colors.white, Colors.black.withValues(alpha: 0.06), Colors.black.withValues(alpha: 0.10)],
           stops: const [0, 0.55, 1],
         ).createShader(rect),
     );
@@ -256,16 +264,7 @@ class _GlassRimPainter extends CustomPainter {
 /// Yuqori kontrastli 3D shisha: qorong'ida "oq marvarid", yorug'da "tutunli qora" shisha.
 /// Asosiy tugmalar, tanlangan tablar va yaratish tugmasi uchun.
 class GlassPill extends StatelessWidget {
-  const GlassPill({
-    super.key,
-    this.child,
-    this.radius = 999,
-    this.circle = false,
-    this.padding = EdgeInsets.zero,
-    this.width,
-    this.height,
-    this.shadow = true,
-  });
+  const GlassPill({super.key, this.child, this.radius = 999, this.circle = false, this.padding = EdgeInsets.zero, this.width, this.height, this.shadow = true});
   final Widget? child;
   final double radius;
   final bool circle;
@@ -286,18 +285,16 @@ class GlassPill extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: dark
-              ? const [Color(0xFFFFFFFF), Color(0xFFE6E6EA), Color(0xFFC4C4CA)]
-              : const [Color(0xFF48484E), Color(0xFF1C1C1F), Color(0xFF050506)],
+          colors: dark ? const [Color(0xFFFFFFFF), Color(0xFFE6E6EA), Color(0xFFC4C4CA)] : const [Color(0xFF48484E), Color(0xFF1C1C1F), Color(0xFF050506)],
           stops: const [0, 0.55, 1],
         ),
         boxShadow: shadow
             ? dark
-                ? [BoxShadow(color: Colors.white.withValues(alpha: 0.10), blurRadius: 16, offset: const Offset(0, 2))]
-                : [
-                    BoxShadow(color: Colors.black.withValues(alpha: 0.26), blurRadius: 14, offset: const Offset(0, 6)),
-                    BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 2, offset: const Offset(0, 1)),
-                  ]
+                  ? [BoxShadow(color: Colors.white.withValues(alpha: 0.10), blurRadius: 16, offset: const Offset(0, 2))]
+                  : [
+                      BoxShadow(color: Colors.black.withValues(alpha: 0.26), blurRadius: 14, offset: const Offset(0, 6)),
+                      BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 2, offset: const Offset(0, 1)),
+                    ]
             : null,
       ),
       child: CustomPaint(
@@ -324,17 +321,17 @@ class _PillPainter extends CustomPainter {
     canvas.clipRRect(rrect);
 
     // yuqori yaltiroq qatlam (shishaning qalinligi)
-    final gloss = RRect.fromRectAndRadius(
-      Rect.fromLTWH(1.5, 1.5, size.width - 3, size.height * 0.48),
-      Radius.circular(math.max(0, r - 1.5)),
-    );
+    final gloss = RRect.fromRectAndRadius(Rect.fromLTWH(1.5, 1.5, size.width - 3, size.height * 0.48), Radius.circular(math.max(0, r - 1.5)));
     canvas.drawRRect(
       gloss,
       Paint()
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Colors.white.withValues(alpha: dark ? 0.85 : 0.22), Colors.white.withValues(alpha: 0)],
+          colors: [
+            Colors.white.withValues(alpha: dark ? 0.85 : 0.22),
+            Colors.white.withValues(alpha: 0),
+          ],
         ).createShader(gloss.outerRect),
     );
 
@@ -346,7 +343,10 @@ class _PillPainter extends CustomPainter {
         ..shader = RadialGradient(
           center: const Alignment(0, 1),
           radius: 0.9,
-          colors: [Colors.white.withValues(alpha: dark ? 0.55 : 0.14), Colors.white.withValues(alpha: 0)],
+          colors: [
+            Colors.white.withValues(alpha: dark ? 0.55 : 0.14),
+            Colors.white.withValues(alpha: 0),
+          ],
         ).createShader(low),
     );
     canvas.restore();
@@ -383,39 +383,31 @@ class MediaGlass extends StatelessWidget {
   Widget build(BuildContext context) {
     final br = BorderRadius.circular(radius);
     final deco = BoxDecoration(
-      color: Colors.black.withValues(alpha: 0.40),
+      color: Colors.black.withValues(alpha: 0.46),
       shape: circle ? BoxShape.circle : BoxShape.rectangle,
       borderRadius: circle ? null : br,
       border: Border.all(color: Colors.white.withValues(alpha: 0.18), width: 0.8),
     );
-    final inner = BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-      child: DecoratedBox(
-        decoration: deco,
-        child: Padding(
-          padding: padding,
-          child: IconTheme.merge(
-            data: const IconThemeData(color: Colors.white),
-            child: DefaultTextStyle.merge(style: const TextStyle(color: Colors.white), child: child),
+    // Video ustida BackdropFilter ishlatilmaydi: u har video kadrida qayta hisoblanib, ijroni qotirardi
+    return DecoratedBox(
+      decoration: deco,
+      child: Padding(
+        padding: padding,
+        child: IconTheme.merge(
+          data: const IconThemeData(color: Colors.white),
+          child: DefaultTextStyle.merge(
+            style: const TextStyle(color: Colors.white),
+            child: child,
           ),
         ),
       ),
     );
-    return circle ? ClipOval(child: inner) : ClipRRect(borderRadius: br, child: inner);
   }
 }
 
 /// Tanlanadigan element (tab, rejim): tanlanganda ostida 3D shisha paydo bo'ladi
 class SelectPill extends StatelessWidget {
-  const SelectPill({
-    super.key,
-    required this.selected,
-    required this.child,
-    this.radius = 999,
-    this.padding = EdgeInsets.zero,
-    this.height,
-    this.solid = true,
-  });
+  const SelectPill({super.key, required this.selected, required this.child, this.radius = 999, this.padding = EdgeInsets.zero, this.height, this.solid = true});
   final bool selected;
   final Widget child;
   final double radius;
@@ -429,17 +421,20 @@ class SelectPill extends StatelessWidget {
   Widget build(BuildContext context) {
     return SizedBox(
       height: height,
-      child: Stack(alignment: Alignment.center, children: [
-        Positioned.fill(
-          child: AnimatedOpacity(
-            opacity: selected ? 1 : 0,
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            child: solid ? GlassPill(radius: radius) : Glass(radius: radius, shadow: false, strength: 1.7, blur: 0, child: const SizedBox.expand()),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Positioned.fill(
+            child: AnimatedOpacity(
+              opacity: selected ? 1 : 0,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: solid ? GlassPill(radius: radius) : Glass(radius: radius, shadow: false, strength: 1.7, blur: 0, child: const SizedBox.expand()),
+            ),
           ),
-        ),
-        Padding(padding: padding, child: child),
-      ]),
+          Padding(padding: padding, child: child),
+        ],
+      ),
     );
   }
 }
@@ -452,14 +447,23 @@ class GlassChip extends StatelessWidget {
   final bool solid;
   @override
   Widget build(BuildContext context) {
-    final text = Row(mainAxisSize: MainAxisSize.min, children: [
-      if (dot != null) ...[
-        Container(width: 7, height: 7, decoration: BoxDecoration(color: dot, shape: BoxShape.circle)),
-        const SizedBox(width: 5),
+    final text = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (dot != null) ...[
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 5),
+        ],
+        Text(
+          label,
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: solid ? context.onPill : context.fg),
+        ),
       ],
-      Text(label,
-          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: solid ? context.onPill : context.fg)),
-    ]);
+    );
     const pad = EdgeInsets.symmetric(horizontal: 9, vertical: 4);
     if (solid) return GlassPill(radius: 10, padding: pad, shadow: false, child: text);
     return Glass(radius: 10, shadow: false, strength: 1.4, padding: pad, child: text);
@@ -489,7 +493,7 @@ class GlassTopBar extends StatelessWidget implements PreferredSizeWidget {
     final big = large ?? !canPop;
     final top = MediaQuery.paddingOf(context).top;
     return ClipRect(
-      child: BackdropFilter(
+      child: BackdropFilter.grouped(
         filter: liquidFilter(22),
         child: DecoratedBox(
           decoration: BoxDecoration(
@@ -504,17 +508,20 @@ class GlassTopBar extends StatelessWidget implements PreferredSizeWidget {
             padding: EdgeInsets.only(top: top),
             child: SizedBox(
               height: height,
-              child: Row(children: [
-                if (leading != null)
-                  leading!
-                else if (canPop)
-                  GlassIconButton(icon: Icons.arrow_back_rounded, size: 25, onTap: () => Navigator.of(context).maybePop())
-                else
-                  const SizedBox(width: 12),
-                const SizedBox(width: 2),
-                Expanded(
-                  child: titleWidget ??
-                      Text(title ?? '',
+              child: Row(
+                children: [
+                  if (leading != null)
+                    leading!
+                  else if (canPop)
+                    GlassIconButton(icon: Icons.arrow_back_rounded, size: 25, onTap: () => Navigator.of(context).maybePop())
+                  else
+                    const SizedBox(width: 12),
+                  const SizedBox(width: 2),
+                  Expanded(
+                    child:
+                        titleWidget ??
+                        Text(
+                          title ?? '',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -522,11 +529,13 @@ class GlassTopBar extends StatelessWidget implements PreferredSizeWidget {
                             fontWeight: big ? FontWeight.w800 : FontWeight.w700,
                             letterSpacing: big ? -0.4 : -0.2,
                             color: context.fg,
-                          )),
-                ),
-                ...actions,
-                const SizedBox(width: 4),
-              ]),
+                          ),
+                        ),
+                  ),
+                  ...actions,
+                  const SizedBox(width: 4),
+                ],
+              ),
             ),
           ),
         ),
@@ -555,36 +564,46 @@ class GlassIconButton extends StatelessWidget {
       child: SizedBox(
         width: 42,
         height: 42,
-        child: Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
-          Icon(icon, size: size, color: color ?? context.fg),
-          if (dot && badge == 0)
-            Positioned(
-              right: 7,
-              top: 8,
-              child: Container(
-                width: 9,
-                height: 9,
-                decoration: BoxDecoration(color: Brand.like, shape: BoxShape.circle, border: Border.all(color: context.bg, width: 1.5)),
-              ),
-            ),
-          if (badge > 0)
-            Positioned(
-              right: 4,
-              top: 6,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                constraints: const BoxConstraints(minWidth: 18),
-                decoration: BoxDecoration(
-                  color: Brand.like,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: context.bg, width: 1.5),
+        child: Stack(
+          alignment: Alignment.center,
+          clipBehavior: Clip.none,
+          children: [
+            Icon(icon, size: size, color: color ?? context.fg),
+            if (dot && badge == 0)
+              Positioned(
+                right: 7,
+                top: 8,
+                child: Container(
+                  width: 9,
+                  height: 9,
+                  decoration: BoxDecoration(
+                    color: Brand.like,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: context.bg, width: 1.5),
+                  ),
                 ),
-                child: Text(badge > 99 ? '99+' : '$badge',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700)),
               ),
-            ),
-        ]),
+            if (badge > 0)
+              Positioned(
+                right: 4,
+                top: 6,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  constraints: const BoxConstraints(minWidth: 18),
+                  decoration: BoxDecoration(
+                    color: Brand.like,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: context.bg, width: 1.5),
+                  ),
+                  child: Text(
+                    badge > 99 ? '99+' : '$badge',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -634,17 +653,22 @@ class _GlassButtonState extends State<GlassButton> {
         else ...[
           if (w.icon != null) ...[Icon(w.icon, size: 18, color: color), const SizedBox(width: 6)],
           Flexible(
-            child: Text(w.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontWeight: FontWeight.w600, fontSize: w.height < 38 ? 13.5 : 14.5, letterSpacing: -0.1, color: color)),
+            child: Text(
+              w.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: w.height < 38 ? 13.5 : 14.5, letterSpacing: -0.1, color: color),
+            ),
           ),
         ],
       ],
     );
     final body = SizedBox(
       height: w.height,
-      child: Padding(padding: EdgeInsets.symmetric(horizontal: w.height < 38 ? 12 : 16), child: content),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: w.height < 38 ? 12 : 16),
+        child: content,
+      ),
     );
     return Semantics(
       button: true,
@@ -663,9 +687,7 @@ class _GlassButtonState extends State<GlassButton> {
           child: AnimatedOpacity(
             opacity: w.onTap == null ? 0.45 : (_down ? 0.85 : 1),
             duration: const Duration(milliseconds: 120),
-            child: solid
-                ? GlassPill(radius: w.height / 2, child: body)
-                : Glass(radius: w.height / 2, shadow: false, strength: 1.3, child: body),
+            child: solid ? GlassPill(radius: w.height / 2, child: body) : Glass(radius: w.height / 2, shadow: false, strength: 1.3, child: body),
           ),
         ),
       ),
@@ -715,35 +737,37 @@ class GlassField extends StatelessWidget {
       shadow: false,
       strength: 0.9,
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      child: Row(children: [
-        if (prefix != null) ...[prefix!, const SizedBox(width: 8)],
-        Expanded(
-          child: TextField(
-            controller: controller,
-            focusNode: focusNode,
-            obscureText: obscure,
-            keyboardType: keyboard,
-            maxLines: obscure ? 1 : maxLines,
-            minLines: 1,
-            maxLength: maxLength,
-            autofocus: autofocus,
-            onChanged: onChanged,
-            onSubmitted: onSubmitted,
-            textInputAction: textInputAction,
-            autofillHints: autofill,
-            style: TextStyle(color: context.fg, fontSize: 15),
-            decoration: InputDecoration(
-              hintText: hint,
-              hintStyle: TextStyle(color: context.fgMuted),
-              border: InputBorder.none,
-              counterText: '',
-              contentPadding: const EdgeInsets.symmetric(vertical: 12),
-              isDense: true,
+      child: Row(
+        children: [
+          if (prefix != null) ...[prefix!, const SizedBox(width: 8)],
+          Expanded(
+            child: TextField(
+              controller: controller,
+              focusNode: focusNode,
+              obscureText: obscure,
+              keyboardType: keyboard,
+              maxLines: obscure ? 1 : maxLines,
+              minLines: 1,
+              maxLength: maxLength,
+              autofocus: autofocus,
+              onChanged: onChanged,
+              onSubmitted: onSubmitted,
+              textInputAction: textInputAction,
+              autofillHints: autofill,
+              style: TextStyle(color: context.fg, fontSize: 15),
+              decoration: InputDecoration(
+                hintText: hint,
+                hintStyle: TextStyle(color: context.fgMuted),
+                border: InputBorder.none,
+                counterText: '',
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                isDense: true,
+              ),
             ),
           ),
-        ),
-        ?suffix,
-      ]),
+          ?suffix,
+        ],
+      ),
     );
   }
 }
@@ -756,13 +780,7 @@ class MrgramLogo extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       'mrgram',
-      style: TextStyle(
-        fontSize: size,
-        fontWeight: FontWeight.w800,
-        letterSpacing: -0.04 * size,
-        color: context.fg,
-        height: 1.1,
-      ),
+      style: TextStyle(fontSize: size, fontWeight: FontWeight.w800, letterSpacing: -0.04 * size, color: context.fg, height: 1.1),
     );
   }
 }
@@ -804,26 +822,28 @@ class NetImage extends StatelessWidget {
     final ph = Container(width: width, height: height, color: context.isDark ? Colors.white10 : Colors.black12);
     if (url.isEmpty) return ph;
     // Rasmni ko'rinadigan o'lchamda dekodlash (to'r ko'rinishida xotira va tezlik uchun muhim)
-    return LayoutBuilder(builder: (context, c) {
-      final dpr = MediaQuery.devicePixelRatioOf(context);
-      final w = width ?? (c.maxWidth.isFinite ? c.maxWidth : null);
-      final cacheW = w == null ? null : (w * dpr).clamp(64, 1440).round();
-      return CachedNetworkImage(
-        imageUrl: url,
-        fit: fit,
-        width: width,
-        height: height,
-        memCacheWidth: cacheW,
-        fadeInDuration: const Duration(milliseconds: 120),
-        placeholder: (_, _) => ph,
-        errorWidget: (_, _, _) => Container(
+    return LayoutBuilder(
+      builder: (context, c) {
+        final dpr = MediaQuery.devicePixelRatioOf(context);
+        final w = width ?? (c.maxWidth.isFinite ? c.maxWidth : null);
+        final cacheW = w == null ? null : (w * dpr).clamp(64, 1440).round();
+        return CachedNetworkImage(
+          imageUrl: url,
+          fit: fit,
           width: width,
           height: height,
-          color: context.isDark ? Colors.white10 : Colors.black12,
-          child: Icon(Icons.broken_image_outlined, color: context.fgMuted),
-        ),
-      );
-    });
+          memCacheWidth: cacheW,
+          fadeInDuration: const Duration(milliseconds: 120),
+          placeholder: (_, _) => ph,
+          errorWidget: (_, _, _) => Container(
+            width: width,
+            height: height,
+            color: context.isDark ? Colors.white10 : Colors.black12,
+            child: Icon(Icons.broken_image_outlined, color: context.fgMuted),
+          ),
+        );
+      },
+    );
   }
 }
 
@@ -853,19 +873,13 @@ class Avatar extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
-                    colors: context.isDark
-                        ? const [Color(0xFF3A3A3C), Color(0xFF1C1C1E)]
-                        : const [Color(0xFFEDEDF0), Color(0xFFD8D8DD)],
+                    colors: context.isDark ? const [Color(0xFF3A3A3C), Color(0xFF1C1C1E)] : const [Color(0xFFEDEDF0), Color(0xFFD8D8DD)],
                   ),
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   (u?.username.isNotEmpty ?? false) ? u!.username[0].toUpperCase() : '?',
-                  style: TextStyle(
-                    color: context.isDark ? Colors.white : const Color(0xFF3A3A3C),
-                    fontWeight: FontWeight.w700,
-                    fontSize: size * 0.42,
-                  ),
+                  style: TextStyle(color: context.isDark ? Colors.white : const Color(0xFF3A3A3C), fontWeight: FontWeight.w700, fontSize: size * 0.42),
                 ),
               ),
       ),
@@ -883,10 +897,7 @@ class Avatar extends StatelessWidget {
         ),
         child: Container(
           padding: EdgeInsets.all(gap),
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: context.bg,
-          ),
+          decoration: BoxDecoration(shape: BoxShape.circle, color: context.bg),
           child: inner,
         ),
       );
@@ -901,17 +912,17 @@ class VerifiedBadge extends StatelessWidget {
   final double size;
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(left: 3),
-        child: Icon(Icons.verified_rounded, size: size, color: Brand.verified),
-      );
+    padding: const EdgeInsets.only(left: 3),
+    child: Icon(Icons.verified_rounded, size: size, color: Brand.verified),
+  );
 }
 
 /// Ko'rilmagan story halqasi: xrom (metall) monoxrom gradient
 Gradient storyRing(BuildContext context) => SweepGradient(
-      colors: context.isDark
-          ? const [Colors.white, Color(0xFF8E8E93), Colors.white, Color(0xFFB0B0B5), Colors.white]
-          : const [Color(0xFF0A0A0A), Color(0xFF6E6E73), Color(0xFF0A0A0A), Color(0xFF48484A), Color(0xFF0A0A0A)],
-    );
+  colors: context.isDark
+      ? const [Colors.white, Color(0xFF8E8E93), Colors.white, Color(0xFFB0B0B5), Colors.white]
+      : const [Color(0xFF0A0A0A), Color(0xFF6E6E73), Color(0xFF0A0A0A), Color(0xFF48484A), Color(0xFF0A0A0A)],
+);
 
 /// Pastdan chiqadigan liquid glass panel
 Future<T?> showGlassSheet<T>(BuildContext context, Widget Function(BuildContext) builder, {bool full = false, String? title}) {
@@ -931,25 +942,28 @@ Future<T?> showGlassSheet<T>(BuildContext context, Widget Function(BuildContext)
           blur: 26,
           strength: 1.45,
           margin: const EdgeInsets.fromLTRB(6, 0, 6, 6),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const SizedBox(height: 7),
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: ctx.isDark ? Colors.white30 : Colors.black26,
-                borderRadius: BorderRadius.circular(2),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 7),
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(color: ctx.isDark ? Colors.white30 : Colors.black26, borderRadius: BorderRadius.circular(2)),
               ),
-            ),
-            if (title != null) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-                child: Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: ctx.fg)),
-              ),
-              Divider(height: 0.5, thickness: 0.5, color: ctx.hairline),
+              if (title != null) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                  child: Text(
+                    title,
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: ctx.fg),
+                  ),
+                ),
+                Divider(height: 0.5, thickness: 0.5, color: ctx.hairline),
+              ],
+              Flexible(child: builder(ctx)),
             ],
-            Flexible(child: builder(ctx)),
-          ]),
+          ),
         ),
       ),
     ),
@@ -983,18 +997,34 @@ class _ActionRow extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: 48),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-          child: Row(children: [
-            a.leading ?? Icon(a.icon, size: 24, color: c),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(a.label, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: c, fontWeight: FontWeight.w500)),
-                if (a.subtitle != null)
-                  Text(a.subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: context.fgMuted)),
-              ]),
-            ),
-            ?a.trailing,
-          ]),
+          child: Row(
+            children: [
+              a.leading ?? Icon(a.icon, size: 24, color: c),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      a.label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 15, color: c, fontWeight: FontWeight.w500),
+                    ),
+                    if (a.subtitle != null)
+                      Text(
+                        a.subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.5, color: context.fgMuted),
+                      ),
+                  ],
+                ),
+              ),
+              ?a.trailing,
+            ],
+          ),
         ),
       ),
     );
@@ -1002,19 +1032,22 @@ class _ActionRow extends StatelessWidget {
 }
 
 Widget _actionList(BuildContext ctx, List<SheetAction?> actions) {
-  return Column(mainAxisSize: MainAxisSize.min, children: [
-    for (final a in actions)
-      if (a == null)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Divider(height: 0.5, thickness: 0.5, indent: 18, endIndent: 18, color: ctx.hairline),
-        )
-      else
-        _ActionRow(a, () {
-          Navigator.pop(ctx);
-          a.onTap();
-        }),
-  ]);
+  return Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      for (final a in actions)
+        if (a == null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Divider(height: 0.5, thickness: 0.5, indent: 18, endIndent: 18, color: ctx.hairline),
+          )
+        else
+          _ActionRow(a, () {
+            Navigator.pop(ctx);
+            a.onTap();
+          }),
+    ],
+  );
 }
 
 /// Pastdan chiqadigan amallar menyusi
@@ -1022,10 +1055,7 @@ Future<void> showActions(BuildContext context, List<SheetAction?> actions, {Stri
   return showGlassSheet(context, title: title, (ctx) {
     return SafeArea(
       top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: _actionList(ctx, actions),
-      ),
+      child: SingleChildScrollView(padding: const EdgeInsets.symmetric(vertical: 6), child: _actionList(ctx, actions)),
     );
   });
 }
@@ -1045,39 +1075,34 @@ Future<void> showGlassMenu(BuildContext anchor, List<SheetAction?> actions) {
     barrierLabel: 'menu',
     barrierColor: Colors.black.withValues(alpha: anchor.isDark ? 0.25 : 0.06),
     transitionDuration: const Duration(milliseconds: 220),
-    pageBuilder: (ctx, _, _) => Stack(children: [
-      Positioned(
-        top: top,
-        bottom: bottom,
-        right: fromRight,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: math.min(280, screen.width - 32), maxHeight: screen.height * 0.7),
-          child: Material(
-            type: MaterialType.transparency,
-            child: Glass(
-              radius: 22,
-              blur: 24,
-              strength: 1.5,
-              child: IntrinsicWidth(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
-                  child: _actionList(ctx, actions),
+    pageBuilder: (ctx, _, _) => Stack(
+      children: [
+        Positioned(
+          top: top,
+          bottom: bottom,
+          right: fromRight,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: math.min(280, screen.width - 32), maxHeight: screen.height * 0.7),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Glass(
+                radius: 22,
+                blur: 24,
+                strength: 1.5,
+                child: IntrinsicWidth(
+                  child: SingleChildScrollView(padding: const EdgeInsets.symmetric(vertical: 6), child: _actionList(ctx, actions)),
                 ),
               ),
             ),
           ),
         ),
-      ),
-    ]),
+      ],
+    ),
     transitionBuilder: (ctx, anim, _, child) {
       final c = CurvedAnimation(parent: anim, curve: Curves.easeOutBack, reverseCurve: Curves.easeInCubic);
       return FadeTransition(
         opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut),
-        child: ScaleTransition(
-          scale: Tween(begin: 0.85, end: 1.0).animate(c),
-          alignment: openUp ? Alignment.bottomRight : Alignment.topRight,
-          child: child,
-        ),
+        child: ScaleTransition(scale: Tween(begin: 0.85, end: 1.0).animate(c), alignment: openUp ? Alignment.bottomRight : Alignment.topRight, child: child),
       );
     },
   );
@@ -1089,15 +1114,20 @@ Future<bool> confirmDialog(BuildContext context, String title, String ok, String
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Text(title,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              title,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: ctx.fg)),
-          const SizedBox(height: 18),
-          GlassButton(label: ok, primary: !danger, danger: danger, onTap: () => Navigator.pop(ctx, true)),
-          const SizedBox(height: 10),
-          GlassButton(label: cancel, primary: false, onTap: () => Navigator.pop(ctx, false)),
-        ]),
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: ctx.fg),
+            ),
+            const SizedBox(height: 18),
+            GlassButton(label: ok, primary: !danger, danger: danger, onTap: () => Navigator.pop(ctx, true)),
+            const SizedBox(height: 10),
+            GlassButton(label: cancel, primary: false, onTap: () => Navigator.pop(ctx, false)),
+          ],
+        ),
       ),
     );
   });
@@ -1107,19 +1137,24 @@ Future<bool> confirmDialog(BuildContext context, String title, String ok, String
 void toast(BuildContext context, String text) {
   final m = ScaffoldMessenger.maybeOf(context);
   m?.hideCurrentSnackBar();
-  m?.showSnackBar(SnackBar(
-    behavior: SnackBarBehavior.floating,
-    backgroundColor: Colors.transparent,
-    elevation: 0,
-    margin: const EdgeInsets.fromLTRB(16, 0, 16, 96),
-    content: Glass(
-      radius: 16,
-      blur: 18,
-      strength: 1.5,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-      child: Text(text, style: TextStyle(color: context.fg, fontWeight: FontWeight.w600, fontSize: 14)),
+  m?.showSnackBar(
+    SnackBar(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+      content: Glass(
+        radius: 16,
+        blur: 18,
+        strength: 1.5,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        child: Text(
+          text,
+          style: TextStyle(color: context.fg, fontWeight: FontWeight.w600, fontSize: 14),
+        ),
+      ),
     ),
-  ));
+  );
 }
 
 /// Bo'sh holat / xato ko'rsatkichi
@@ -1134,22 +1169,34 @@ class EmptyState extends StatelessWidget {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: context.fg, width: 1.6)),
-            child: Icon(icon, size: 34, color: context.fg),
-          ),
-          const SizedBox(height: 14),
-          Text(title,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: context.fg, width: 1.6),
+              ),
+              child: Icon(icon, size: 34, color: context.fg),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              title,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: context.fg)),
-          if (subtitle != null) ...[
-            const SizedBox(height: 6),
-            Text(subtitle!, textAlign: TextAlign.center, style: TextStyle(color: context.fgMuted)),
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: context.fg),
+            ),
+            if (subtitle != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                subtitle!,
+                textAlign: TextAlign.center,
+                style: TextStyle(color: context.fgMuted),
+              ),
+            ],
+            if (action != null) ...[const SizedBox(height: 16), action!],
           ],
-          if (action != null) ...[const SizedBox(height: 16), action!],
-        ]),
+        ),
       ),
     );
   }
@@ -1159,9 +1206,9 @@ class Loader extends StatelessWidget {
   const Loader({super.key});
   @override
   Widget build(BuildContext context) => const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5)),
-        ),
-      );
+    child: Padding(
+      padding: EdgeInsets.all(24),
+      child: SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2.5)),
+    ),
+  );
 }

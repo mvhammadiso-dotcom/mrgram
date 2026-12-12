@@ -82,7 +82,7 @@ class _MrgramAppState extends State<MrgramApp> with WidgetsBindingObserver {
         final mq = MediaQuery.of(context);
         return MediaQuery(
           data: mq.copyWith(textScaler: mq.textScaler.clamp(minScaleFactor: 0.9, maxScaleFactor: 1.05)),
-          child: GlassBackground(child: child!),
+          child: BackdropGroup(child: GlassBackground(child: child!)),
         );
       },
       home: !s.ready

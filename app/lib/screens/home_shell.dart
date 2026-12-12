@@ -101,11 +101,15 @@ class HomeShellState extends State<HomeShell> {
 
   Widget _tabNav(int i, Widget Function() root) {
     if (!_built.contains(i)) return const SizedBox.shrink();
-    return HeroControllerScope(
-      controller: MaterialApp.createMaterialHeroController(),
-      child: Navigator(
-        key: _navKeys[i],
-        onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => root()),
+    // Ko'rinmayotgan bo'limda animatsiya va videolar to'xtaydi (TickerMode) — telefon qotmasligi uchun
+    return TickerMode(
+      enabled: i == _tab,
+      child: HeroControllerScope(
+        controller: MaterialApp.createMaterialHeroController(),
+        child: Navigator(
+          key: _navKeys[i],
+          onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => root()),
+        ),
       ),
     );
   }
@@ -128,19 +132,24 @@ class HomeShellState extends State<HomeShell> {
       },
       child: Scaffold(
         extendBody: true,
-        body: IndexedStack(index: _tab, children: [
-          _tabNav(_feed, () => FeedScreen(key: _feedKey)),
-          _tabNav(_reels, () => const ReelsScreen(tabIndex: _reels)),
-          _tabNav(_inbox, () => const InboxScreen()),
-          _tabNav(_explore, () => const ExploreScreen()),
-          _tabNav(_profile, () => ProfileScreen(username: me.username, isTab: true)),
-        ]),
+        body: IndexedStack(
+          index: _tab,
+          children: [
+            _tabNav(_feed, () => FeedScreen(key: _feedKey)),
+            _tabNav(_reels, () => const ReelsScreen(tabIndex: _reels)),
+            _tabNav(_inbox, () => const InboxScreen()),
+            _tabNav(_explore, () => const ExploreScreen()),
+            _tabNav(_profile, () => ProfileScreen(username: me.username, isTab: true)),
+          ],
+        ),
         bottomNavigationBar: Theme(
           // Reels ustida menyu doim qorong'i shisha
           data: darkBar ? buildTheme(Brightness.dark) : Theme.of(context),
           child: Builder(
             builder: (context) => LiquidNavBar(
               index: _tab,
+              // Reels'da menyu qora fon ustida — xiralashtirish kerak emas (video ustida har kadrda qayta hisoblanmaydi)
+              solid: darkBar,
               onTap: _select,
               items: [
                 NavEntry(Icons.home_outlined, Icons.home_rounded, context.t('home')),
@@ -179,14 +188,10 @@ class NavEntry {
 
 /// Suzuvchi liquid glass menyu: tanlangan bo'lim ostida "linza" sirpanib o'tadi
 class LiquidNavBar extends StatelessWidget {
-  const LiquidNavBar({
-    super.key,
-    required this.index,
-    required this.items,
-    required this.onTap,
-    required this.profile,
-    this.onLongPress,
-  });
+  const LiquidNavBar({super.key, required this.index, required this.items, required this.onTap, required this.profile, this.onLongPress, this.solid = false});
+
+  /// true — xiralashtirishsiz to'q panel (Reels qora foni ustida)
+  final bool solid;
   final int index;
   final List<NavEntry> items;
   final ValueChanged<int> onTap;
@@ -204,41 +209,48 @@ class LiquidNavBar extends StatelessWidget {
           child: Glass(
             margin: const EdgeInsets.fromLTRB(18, 0, 18, 8),
             radius: 30,
-            blur: 22,
-            strength: 1.1,
+            blur: solid ? 0 : 22,
+            grouped: true,
+            strength: solid ? 1.6 : 1.1,
             padding: const EdgeInsets.all(5),
             child: SizedBox(
               height: 50,
-              child: LayoutBuilder(builder: (context, c) {
-                final w = c.maxWidth / items.length;
-                return Stack(children: [
-                  AnimatedPositioned(
-                    duration: const Duration(milliseconds: 360),
-                    curve: Curves.easeOutBack,
-                    left: w * index + 2,
-                    top: 0,
-                    bottom: 0,
-                    width: w - 4,
-                    child: const _Lens(),
-                  ),
-                  Row(children: [
-                    for (var i = 0; i < items.length; i++)
-                      Expanded(
-                        child: Semantics(
-                          label: items[i].label,
-                          button: true,
-                          selected: i == index,
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: () => onTap(i),
-                            onLongPress: onLongPress == null ? null : () => onLongPress!(i),
-                            child: Center(child: _icon(context, i)),
-                          ),
-                        ),
+              child: LayoutBuilder(
+                builder: (context, c) {
+                  final w = c.maxWidth / items.length;
+                  return Stack(
+                    children: [
+                      AnimatedPositioned(
+                        duration: const Duration(milliseconds: 360),
+                        curve: Curves.easeOutBack,
+                        left: w * index + 2,
+                        top: 0,
+                        bottom: 0,
+                        width: w - 4,
+                        child: const _Lens(),
                       ),
-                  ]),
-                ]);
-              }),
+                      Row(
+                        children: [
+                          for (var i = 0; i < items.length; i++)
+                            Expanded(
+                              child: Semantics(
+                                label: items[i].label,
+                                button: true,
+                                selected: i == index,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () => onTap(i),
+                                  onLongPress: onLongPress == null ? null : () => onLongPress!(i),
+                                  child: Center(child: _icon(context, i)),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -257,31 +269,40 @@ class LiquidNavBar extends StatelessWidget {
             child: Icon(sel ? e.active : e.icon, size: 26, color: context.fg),
           );
     if (e.badge == 0 && !e.dot) return icon;
-    return Stack(clipBehavior: Clip.none, children: [
-      icon,
-      Positioned(
-        right: -6,
-        top: -4,
-        child: e.badge > 0
-            ? Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                constraints: const BoxConstraints(minWidth: 17),
-                decoration: BoxDecoration(
-                  color: Brand.like,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: context.bg, width: 1.5),
-                ),
-                child: Text(e.badge > 99 ? '99+' : '${e.badge}',
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        icon,
+        Positioned(
+          right: -6,
+          top: -4,
+          child: e.badge > 0
+              ? Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  constraints: const BoxConstraints(minWidth: 17),
+                  decoration: BoxDecoration(
+                    color: Brand.like,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: context.bg, width: 1.5),
+                  ),
+                  child: Text(
+                    e.badge > 99 ? '99+' : '${e.badge}',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700)),
-              )
-            : Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(color: Brand.like, shape: BoxShape.circle, border: Border.all(color: context.bg, width: 1.5)),
-              ),
-      ),
-    ]);
+                    style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700),
+                  ),
+                )
+              : Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: Brand.like,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: context.bg, width: 1.5),
+                  ),
+                ),
+        ),
+      ],
+    );
   }
 }
 
