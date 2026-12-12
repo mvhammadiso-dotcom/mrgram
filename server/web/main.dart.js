@@ -116327,7 +116327,7 @@ A.ay2.prototype={
 $1(a){var s,r=null,q=A.t(A.u(a),"mrgram_about",r)
 q=A.V(q,r,r,r,A.ae(r,r,A.q(a).ax.a===B.h?B.t:B.u,r,r,r,r,r,r,r,r,r,r,r,r,r,r,!0,r,r,r,r,r,r,r,r),B.aN,r,r)
 s=t.N
-s=A.a5(["v","8.8.12"],s,s)
+s=A.a5(["v","8.9.2"],s,s)
 s=A.t(A.u(a),"current_version",s)
 return new A.ac(B.nj,A.b2(A.b([B.AN,B.cg,B.a1w,B.cg,q,B.dp,A.V(s,r,r,r,A.ae(r,r,A.q(a).ax.a===B.h?B.t:B.u,r,r,r,r,r,r,r,r,13,r,r,r,r,r,!0,r,r,r,r,r,r,r,r),r,r,r)],t.p),B.p,B.m,B.V),r)},
 $S:59}
@@ -117359,7 +117359,7 @@ p.toString
 A.bO(p,o)}return A.n(null,r)}})
 return A.o($async$Dg,r)},
 F(a){var s,r=null,q=$.tq(),p=A.fg(B.bi,!0,r,A.t(A.u(a),"update_app",r),B.aF,r),o=A.aE(a,r,t.w).w,n=A.dJ(a),m=t.N
-m=A.a5(["v","8.8.12"],m,m)
+m=A.a5(["v","8.9.2"],m,m)
 m=A.t(A.u(a),"current_version",m)
 m=A.cG(A.V(m,r,r,r,A.ae(r,r,A.q(a).ax.a===B.h?B.e:B.n,r,r,r,r,r,r,r,r,15,r,r,B.aB,r,r,!0,r,r,r,r,r,r,r,r),r,r,r),r,r)
 s=A.t(A.u(a),"auto_check_hint",r)
