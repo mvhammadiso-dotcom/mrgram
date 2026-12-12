@@ -41,6 +41,7 @@ test('config: mintaqa endpoint\'dan olinadi, env bo\'lmasa o\'chiq', () => {
 
 function fakeS3() {
   const objects = new Map();
+  const buckets = new Set();
   const srv = http.createServer((req, res) => {
     const chunks = [];
     req.on('data', (c) => chunks.push(c));
@@ -50,6 +51,17 @@ function fakeS3() {
         return res.end('no auth');
       }
       const key = decodeURIComponent(req.url);
+      const [, bucket, rest] = /^\/([^/]+)(\/.*)?$/.exec(key) || [];
+      if (!rest) {
+        // bucket darajasidagi so'rovlar
+        if (req.method === 'PUT') buckets.add(bucket);
+        else if (!buckets.has(bucket)) res.statusCode = 404;
+        return res.end();
+      }
+      if (!buckets.has(bucket)) {
+        res.statusCode = 404;
+        return res.end('<Error><Code>NoSuchBucket</Code></Error>');
+      }
       if (req.method === 'PUT') {
         objects.set(key, Buffer.concat(chunks));
         return res.end();
@@ -59,17 +71,20 @@ function fakeS3() {
       res.end('<Error><Code>NoSuchKey</Code></Error>');
     });
   });
-  return new Promise((resolve) => srv.listen(0, () => resolve({ srv, objects, port: srv.address().port })));
+  return new Promise((resolve) => srv.listen(0, () => resolve({ srv, objects, buckets, port: srv.address().port })));
 }
 
 test('zaxira: baza yuklanadi, yangi serverda tiklanadi; media bulutdan olinadi', async () => {
-  const { srv, objects, port } = await fakeS3();
+  const { srv, objects, buckets, port } = await fakeS3();
   const s = new Storage(config({ S3_ENDPOINT: `http://127.0.0.1:${port}`, S3_BUCKET: 'mrg', S3_ACCESS_KEY_ID: 'key', S3_SECRET_ACCESS_KEY: 'secret' }));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mrg-s3-'));
   try {
     // 1) birinchi server: zaxira bo'sh
     const dbFile = path.join(dir, 'a', 'mrgram.db');
+    assert.equal(buckets.has('mrg'), false);
     assert.equal(await restoreDb(dbFile, s), 'empty');
+    assert.ok(buckets.has('mrg'), 'bucket avtomatik yaratildi');
+    assert.equal(await s.ensureBucket(), 'exists');
     fs.mkdirSync(path.dirname(dbFile), { recursive: true });
     const db = new DatabaseSync(dbFile);
     db.exec('PRAGMA journal_mode = WAL; CREATE TABLE t (v TEXT); INSERT INTO t VALUES (\'salom\')');

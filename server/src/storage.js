@@ -61,7 +61,9 @@ class Storage {
   async _request(method, key, body) {
     const { endpoint, bucket, accessKey, secretKey, region } = this.cfg;
     const url = new URL(endpoint);
-    const p = `${url.pathname.replace(/\/$/, '')}/${enc(bucket)}/${encPath(key)}`;
+    // key === null — bucket'ning o'zi (HEAD/PUT bucket)
+    const base = `${url.pathname.replace(/\/$/, '')}/${enc(bucket)}`;
+    const p = key === null ? base : `${base}/${encPath(key)}`;
     const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
     const payloadHash = body ? sha256(body) : sha256('');
     const headers = { host: url.host, 'x-amz-content-sha256': payloadHash, 'x-amz-date': amzDate };
@@ -89,6 +91,18 @@ class Storage {
     }
   }
 
+  /**
+   * Bucket yo'q bo'lsa yaratadi: foydalanuvchi uni saytda qo'lda ochishi shart emas.
+   * Faqat aniq 404 (bucket yo'q) bo'lganda yaratiladi; 403 kabi javoblarda (kalit faqat bitta bucket'ga ruxsatli) tegilmaydi.
+   */
+  async ensureBucket() {
+    const head = await this._request('HEAD', null);
+    if (head.status !== 404) return head.ok ? 'exists' : 'unknown';
+    const res = await this._request('PUT', null);
+    if (res.ok || res.status === 409) return 'created';
+    throw new Error(`S3 bucket "${this.cfg.bucket}" yaratib bo'lmadi: ${res.status} ${(await res.text()).slice(0, 200)}`);
+  }
+
   /** @returns {Promise<Buffer|null>} yo'q bo'lsa null */
   async get(key) {
     const res = await this._request('GET', key);
@@ -104,6 +118,7 @@ const DB_KEY = 'db/mrgram.db';
 /** Server ishga tushishidan oldin: mahalliy baza yo'q bo'lsa — zaxiradan tiklash */
 async function restoreDb(dbFile, s = storage) {
   if (!s.enabled) return 'disabled';
+  if ((await s.ensureBucket()) === 'created') console.log(`zaxira: "${s.cfg.bucket}" bucket yaratildi`);
   if (fs.existsSync(dbFile) && fs.statSync(dbFile).size > 0) return 'local';
   const buf = await s.get(DB_KEY);
   if (!buf) return 'empty';
