@@ -97,11 +97,7 @@ class FeedScreenState extends State<FeedScreen> {
 
   Future<void> _load() async {
     try {
-      final results = await Future.wait([
-        Api.instance.get('/posts/feed'),
-        Api.instance.get('/stories/tray'),
-        Api.instance.get('/users/suggestions'),
-      ]);
+      final results = await Future.wait([Api.instance.get('/posts/feed'), Api.instance.get('/stories/tray'), Api.instance.get('/users/suggestions')]);
       final posts = (results[0]['posts'] as List).cast<Json>().map(Post.fromJson).toList();
       if (!mounted) return;
       setState(() {
@@ -157,110 +153,125 @@ class FeedScreenState extends State<FeedScreen> {
     final me = s.me!;
     final hasMine = _tray.isNotEmpty && _tray.first.user.id == me.id;
     return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: GlassTopBar(
-        back: false,
-        leading: GlassIconButton(icon: Icons.add_rounded, size: 28, onTap: () => openCreate(context).then((_) => _load())),
-        titleWidget: const Center(child: MrgramLogo(size: 25)),
-        actions: [
-          GlassIconButton(
-            icon: Icons.favorite_border_rounded,
-            badge: s.unreadNotifications,
-            onTap: () => push(context, const NotificationsScreen()).then((_) => s.refreshCounters()),
+      body: Stack(
+        children: [
+          _body(context, s, me, hasMine),
+          // yuqorida umumiy fon yo'q: "+", logotip va bildirishnomalar alohida suzuvchi shisha bo'laklar
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: FloatingTopBar(
+              leading: FloatingIconButton(icon: Icons.add_rounded, size: 28, onTap: () => openCreate(context).then((_) => _load())),
+              title: const MrgramLogo(size: 24),
+              trailing: FloatingIconButton(
+                icon: Icons.favorite_border_rounded,
+                badge: s.unreadNotifications,
+                onTap: () => push(context, const NotificationsScreen()).then((_) => s.refreshCounters()),
+              ),
+            ),
           ),
         ],
       ),
-      body: RefreshIndicator(
-        edgeOffset: topInset(context),
-        onRefresh: _load,
-        child: CustomScrollView(
-          controller: _scroll,
-          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-          slivers: [
-            SliverToBoxAdapter(child: SizedBox(height: topInset(context))),
-            // ---- stories qatori ----
-            SliverToBoxAdapter(
-              child: SizedBox(
-                height: 118,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  children: [
-                    if (!hasMine)
-                      _StoryBubble(
-                        user: me,
-                        label: context.t('your_story'),
-                        ring: 'none',
-                        add: true,
-                        onTap: () => openStoryCreate(context).then((_) => _load()),
-                      ),
-                    for (var i = 0; i < _tray.length; i++)
-                      _StoryBubble(
-                        user: _tray[i].user,
-                        label: _tray[i].user.id == me.id ? context.t('your_story') : _tray[i].user.username,
-                        ring: _tray[i].allSeen ? 'seen' : 'unseen',
-                        closeFriends: _tray[i].hasCloseFriends,
-                        add: _tray[i].user.id == me.id,
-                        onAdd: () => openStoryCreate(context).then((_) => _load()),
-                        onTap: () => _openTray(i),
-                      ),
-                  ],
-                ),
+    );
+  }
+
+  Widget _body(BuildContext context, AppState s, User me, bool hasMine) {
+    return RefreshIndicator(
+      edgeOffset: topInset(context),
+      onRefresh: _load,
+      child: CustomScrollView(
+        controller: _scroll,
+        physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+        slivers: [
+          SliverToBoxAdapter(child: SizedBox(height: topInset(context))),
+          // ---- stories qatori ----
+          SliverToBoxAdapter(
+            child: SizedBox(
+              height: 118,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                children: [
+                  if (!hasMine)
+                    _StoryBubble(user: me, label: context.t('your_story'), ring: 'none', add: true, onTap: () => openStoryCreate(context).then((_) => _load())),
+                  for (var i = 0; i < _tray.length; i++)
+                    _StoryBubble(
+                      user: _tray[i].user,
+                      label: _tray[i].user.id == me.id ? context.t('your_story') : _tray[i].user.username,
+                      ring: _tray[i].allSeen ? 'seen' : 'unseen',
+                      closeFriends: _tray[i].hasCloseFriends,
+                      add: _tray[i].user.id == me.id,
+                      onAdd: () => openStoryCreate(context).then((_) => _load()),
+                      onTap: () => _openTray(i),
+                    ),
+                ],
               ),
             ),
-            if (_loading)
-              const SliverToBoxAdapter(child: Loader())
-            else if (_error != null && _posts.isEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: EmptyState(
-                  icon: Icons.wifi_off_rounded,
-                  title: context.err(_error!),
-                  action: GlassButton(label: context.t('retry'), expand: false, onTap: () {
+          ),
+          if (_loading)
+            const SliverToBoxAdapter(child: Loader())
+          else if (_error != null && _posts.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: EmptyState(
+                icon: Icons.wifi_off_rounded,
+                title: context.err(_error!),
+                action: GlassButton(
+                  label: context.t('retry'),
+                  expand: false,
+                  onTap: () {
                     setState(() => _loading = true);
                     _load();
-                  }),
-                ),
-              )
-            else ...[
-              if (_posts.isEmpty) SliverToBoxAdapter(child: _Welcome(users: _suggest)),
-              SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (context, i) {
-                    final p = _posts[i];
-                    final card = KeyedSubtree(
-                      key: _cardKeys.putIfAbsent(p.id, () => GlobalKey()),
-                      child: PostCard(
-                        key: ValueKey(p.id),
-                        post: p,
-                        active: i == _activeIndex,
-                        onDeleted: () => setState(() => _posts.removeWhere((x) => x.id == p.id)),
-                      ),
-                    );
-                    // 3-postdan keyin tavsiyalar
-                    if (i == 2 && _suggest.isNotEmpty) {
-                      return Column(children: [card, _SuggestionsRow(users: _suggest)]);
-                    }
-                    return card;
                   },
-                  childCount: _posts.length,
                 ),
               ),
-              if (_posts.isNotEmpty && !_more)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(children: [
+            )
+          else ...[
+            if (_posts.isEmpty) SliverToBoxAdapter(child: _Welcome(users: _suggest)),
+            SliverList(
+              delegate: SliverChildBuilderDelegate((context, i) {
+                final p = _posts[i];
+                final card = KeyedSubtree(
+                  key: _cardKeys.putIfAbsent(p.id, () => GlobalKey()),
+                  child: PostCard(
+                    key: ValueKey(p.id),
+                    post: p,
+                    active: i == _activeIndex,
+                    onDeleted: () => setState(() => _posts.removeWhere((x) => x.id == p.id)),
+                  ),
+                );
+                // 3-postdan keyin tavsiyalar
+                if (i == 2 && _suggest.isNotEmpty) {
+                  return Column(
+                    children: [
+                      card,
+                      _SuggestionsRow(users: _suggest),
+                    ],
+                  );
+                }
+                return card;
+              }, childCount: _posts.length),
+            ),
+            if (_posts.isNotEmpty && !_more)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    children: [
                       Icon(Icons.check_circle_outline_rounded, size: 40, color: context.fg),
                       const SizedBox(height: 8),
-                      Text(context.t('caught_up'), style: TextStyle(color: context.fgMuted, fontWeight: FontWeight.w600)),
-                    ]),
+                      Text(
+                        context.t('caught_up'),
+                        style: TextStyle(color: context.fgMuted, fontWeight: FontWeight.w600),
+                      ),
+                    ],
                   ),
                 ),
-            ],
-            SliverToBoxAdapter(child: SizedBox(height: bottomInset(context))),
+              ),
           ],
-        ),
+          SliverToBoxAdapter(child: SizedBox(height: bottomInset(context))),
+        ],
       ),
     );
   }
@@ -289,32 +300,39 @@ class _StoryBubble extends StatelessWidget {
       onTap: onTap,
       child: SizedBox(
         width: 78,
-        child: Column(children: [
-          const SizedBox(height: 6),
-          Stack(clipBehavior: Clip.none, children: [
-            Avatar(user: user, size: 64, ring: ring == 'none' ? 'none' : ring, closeFriends: closeFriends),
-            if (add)
-              Positioned(
-                right: 0,
-                bottom: 0,
-                child: GestureDetector(
-                  onTap: onAdd ?? onTap,
-                  child: Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: context.bg),
-                    padding: const EdgeInsets.all(2),
-                    child: GlassPill(circle: true, shadow: false, child: Icon(Icons.add_rounded, size: 15, color: context.onPill)),
+        child: Column(
+          children: [
+            const SizedBox(height: 6),
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Avatar(user: user, size: 64, ring: ring == 'none' ? 'none' : ring, closeFriends: closeFriends),
+                if (add)
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: GestureDetector(
+                      onTap: onAdd ?? onTap,
+                      child: Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(shape: BoxShape.circle, color: context.bg),
+                        padding: const EdgeInsets.all(2),
+                        child: GlassPill(circle: true, shadow: false, child: Icon(Icons.add_rounded, size: 15, color: context.onPill)),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-          ]),
-          const SizedBox(height: 6),
-          Text(label,
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: context.fg, fontWeight: ring == 'unseen' ? FontWeight.w600 : FontWeight.w400)),
-        ]),
+              style: TextStyle(fontSize: 12, color: context.fg, fontWeight: ring == 'unseen' ? FontWeight.w600 : FontWeight.w400),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -329,16 +347,25 @@ class _Welcome extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(10, 0, 10, 14),
       radius: 28,
       padding: const EdgeInsets.symmetric(vertical: 18),
-      child: Column(children: [
-        const MrgramMark(size: 56),
-        const SizedBox(height: 12),
-        Text(context.t('welcome'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: context.fg)),
-        const SizedBox(height: 4),
-        Text(context.t('welcome_hint'), textAlign: TextAlign.center, style: TextStyle(color: context.fgMuted)),
-        const SizedBox(height: 10),
-        for (final u in users.take(8))
-          UserTile(user: u, subtitle: u.reason == 'mutual' ? context.t('mutual') : (u.name.isNotEmpty ? u.name : context.t('popular'))),
-      ]),
+      child: Column(
+        children: [
+          const MrgramMark(size: 56),
+          const SizedBox(height: 12),
+          Text(
+            context.t('welcome'),
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: context.fg),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            context.t('welcome_hint'),
+            textAlign: TextAlign.center,
+            style: TextStyle(color: context.fgMuted),
+          ),
+          const SizedBox(height: 10),
+          for (final u in users.take(8))
+            UserTile(user: u, subtitle: u.reason == 'mutual' ? context.t('mutual') : (u.name.isNotEmpty ? u.name : context.t('popular'))),
+        ],
+      ),
     );
   }
 }
@@ -350,42 +377,58 @@ class _SuggestionsRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
-          child: Text(context.t('suggested'), style: TextStyle(fontWeight: FontWeight.w700, color: context.fg)),
-        ),
-        SizedBox(
-          height: 196,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            itemCount: users.length,
-            itemBuilder: (_, i) {
-              final u = users[i];
-              return Glass(
-                margin: const EdgeInsets.symmetric(horizontal: 4),
-                radius: 18,
-                shadow: false,
-                padding: const EdgeInsets.all(10),
-                child: SizedBox(
-                  width: 128,
-                  child: Column(children: [
-                    Avatar(user: u, size: 64, onTap: () => openProfile(context, u.username)),
-                    const SizedBox(height: 8),
-                    Text(u.username,
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: context.fg)),
-                    Text(u.reason == 'mutual' ? context.t('mutual') : context.t('popular'),
-                        maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: context.fgMuted)),
-                    const Spacer(),
-                    FollowButton(user: u, compact: true),
-                  ]),
-                ),
-              );
-            },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+            child: Text(
+              context.t('suggested'),
+              style: TextStyle(fontWeight: FontWeight.w700, color: context.fg),
+            ),
           ),
-        ),
-      ]),
+          SizedBox(
+            height: 196,
+            child: ListView.builder(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              itemCount: users.length,
+              itemBuilder: (_, i) {
+                final u = users[i];
+                return Glass(
+                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  radius: 18,
+                  shadow: false,
+                  padding: const EdgeInsets.all(10),
+                  child: SizedBox(
+                    width: 128,
+                    child: Column(
+                      children: [
+                        Avatar(user: u, size: 64, onTap: () => openProfile(context, u.username)),
+                        const SizedBox(height: 8),
+                        Text(
+                          u.username,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontWeight: FontWeight.w700, color: context.fg),
+                        ),
+                        Text(
+                          u.reason == 'mutual' ? context.t('mutual') : context.t('popular'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, color: context.fgMuted),
+                        ),
+                        const Spacer(),
+                        FollowButton(user: u, compact: true),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

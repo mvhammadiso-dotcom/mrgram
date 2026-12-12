@@ -602,8 +602,9 @@ class _HeartBurstState extends State<HeartBurst> with SingleTickerProviderStateM
 /// Asosiy oynadagi tanlangan bo'lim (reels faqat o'z bo'limida ijro etiladi)
 final homeTab = ValueNotifier<int>(0);
 
-/// Pastki suzuvchi menyu egallaydigan balandlik (xavfsiz hududsiz): 8 chekka + 60 panel + 8 bo'shliq
-const double kNavBarArea = 76;
-
-double bottomInset(BuildContext context) => MediaQuery.of(context).padding.bottom + kNavBarArea + 8;
+double bottomInset(BuildContext context) {
+  final b = MediaQuery.paddingOf(context).bottom;
+  // Asosiy oynada (Scaffold.extendBody) pastki padding suzuvchi menyu balandligini allaqachon o'z ichiga oladi
+  return b >= 56 ? b + 12 : b + 24;
+}
 double topInset(BuildContext context) => MediaQuery.of(context).padding.top + GlassTopBar.height;

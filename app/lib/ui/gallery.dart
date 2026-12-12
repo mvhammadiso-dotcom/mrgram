@@ -36,7 +36,7 @@ class DeviceGallery {
   static Future<List<AssetPathEntity>> albums(RequestType type) =>
       PhotoManager.getAssetPathList(type: type, filterOption: FilterOptionGroup(orders: [const OrderOption(type: OrderOptionType.createDate)]));
 
-  /// Rasmni JPEG'ga aylantirib (eng uzun tomoni 1440px), videoni asl holida o'qiydi
+  /// Rasm va video asl holida (o'lchami, sifati, formati o'zgarmasdan) o'qiladi
   static Future<Picked?> read(AssetEntity a) async {
     if (a.type == AssetType.video) {
       final f = await a.originFile;
@@ -55,8 +55,14 @@ class DeviceGallery {
         path: f.path,
       );
     }
-    final size = _fit(a, 1440);
-    final bytes = await a.thumbnailDataWithSize(size, format: ThumbnailFormat.jpeg, quality: 88);
+    final mime = (await a.mimeTypeAsync) ?? '';
+    if (const {'image/jpeg', 'image/png', 'image/webp', 'image/gif'}.contains(mime)) {
+      final orig = await a.originBytes;
+      if (orig != null) return Picked(bytes: orig, mime: mime, isVideo: false, w: a.orientatedWidth, h: a.orientatedHeight);
+    }
+    // HEIC kabi formatlar brauzerlarda ochilmaydi — asl o'lchamda, yuqori sifatli JPEG'ga o'giriladi
+    final size = _fit(a, 16384);
+    final bytes = await a.thumbnailDataWithSize(size, format: ThumbnailFormat.jpeg, quality: 95);
     if (bytes == null) return null;
     return Picked(bytes: bytes, mime: 'image/jpeg', isVideo: false, w: size.width, h: size.height);
   }
@@ -77,9 +83,9 @@ Future<List<Picked>> pickWithSystem({required bool multiple, bool videoOnly = fa
     final x = await picker.pickVideo(source: ImageSource.gallery);
     if (x != null) files.add(x);
   } else if (multiple) {
-    files.addAll(await picker.pickMultipleMedia(maxWidth: 1440, imageQuality: 88, limit: limit));
+    files.addAll(await picker.pickMultipleMedia(limit: limit));
   } else {
-    final x = await picker.pickMedia(maxWidth: 1440, imageQuality: 88);
+    final x = await picker.pickMedia();
     if (x != null) files.add(x);
   }
   return Future.wait(files.map(pickedFromXFile));

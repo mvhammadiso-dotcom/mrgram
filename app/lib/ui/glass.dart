@@ -470,6 +470,87 @@ class GlassChip extends StatelessWidget {
   }
 }
 
+/// Bosh sahifa yuqori qismi: umumiy fon yo'q — chapdagi tugma, o'rtadagi logotip va o'ngdagi tugma
+/// alohida-alohida suzuvchi liquid glass bo'laklari. Ular orasidan kontent ko'rinib turadi.
+class FloatingTopBar extends StatelessWidget {
+  const FloatingTopBar({super.key, required this.leading, required this.title, required this.trailing});
+  final Widget leading;
+  final Widget title;
+  final Widget trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(10, MediaQuery.paddingOf(context).top + 3, 10, 0),
+      child: SizedBox(
+        height: 44,
+        child: Row(children: [
+          leading,
+          const Spacer(),
+          FloatingGlass(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: Center(child: title))),
+          const Spacer(),
+          trailing,
+        ]),
+      ),
+    );
+  }
+}
+
+/// Bitta suzuvchi shisha bo'lak (doira yoki kapsula)
+class FloatingGlass extends StatelessWidget {
+  const FloatingGlass({super.key, required this.child, this.circle = false});
+  final Widget child;
+  final bool circle;
+  @override
+  Widget build(BuildContext context) => Glass(
+        radius: 22,
+        blur: 16,
+        grouped: true,
+        strength: 1.15,
+        child: SizedBox(width: circle ? 44 : null, height: 44, child: child),
+      );
+}
+
+/// Suzuvchi doira shaklidagi tugma; nishon (badge) shishadan tashqarida, kesilib qolmaydi
+class FloatingIconButton extends StatelessWidget {
+  const FloatingIconButton({super.key, required this.icon, this.onTap, this.badge = 0, this.size = 25});
+  final IconData icon;
+  final VoidCallback? onTap;
+  final int badge;
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    return Stack(clipBehavior: Clip.none, children: [
+      FloatingGlass(
+        circle: true,
+        child: InkResponse(
+          onTap: onTap,
+          radius: 22,
+          child: Center(child: Icon(icon, size: size, color: context.fg)),
+        ),
+      ),
+      if (badge > 0)
+        Positioned(
+          right: -3,
+          top: -3,
+          child: IgnorePointer(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              constraints: const BoxConstraints(minWidth: 18),
+              decoration: BoxDecoration(
+                color: Brand.like,
+                borderRadius: BorderRadius.circular(9),
+                border: Border.all(color: context.bg, width: 1.5),
+              ),
+              child: Text(badge > 99 ? '99+' : '$badge',
+                  textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ),
+    ]);
+  }
+}
+
 /// Yuqori panel: butun eni bo'ylab shaffof liquid glass qatlami (kontent ostidan ko'rinib turadi)
 class GlassTopBar extends StatelessWidget implements PreferredSizeWidget {
   const GlassTopBar({super.key, this.title, this.leading, this.actions = const [], this.titleWidget, this.back = true, this.large});

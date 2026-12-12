@@ -100,7 +100,8 @@ class MediaItem {
   final int w;
   final int h;
   bool get isVideo => kind == 'video';
-  double get aspect => (w > 0 && h > 0) ? (w / h).clamp(0.8, 1.91) : 1.0;
+  /// Asl format saqlanadi: tik (9:16) dan keng (1.91:1) gacha kesilmasdan ko'rsatiladi
+  double get aspect => (w > 0 && h > 0) ? (w / h).clamp(0.5625, 1.91) : 1.0;
   factory MediaItem.fromJson(Json j) =>
       MediaItem(url: _s(j['url']), kind: _s(j['kind']).isEmpty ? 'image' : _s(j['kind']), w: _i(j['w']), h: _i(j['h']), thumb: _s(j['thumb']));
 }

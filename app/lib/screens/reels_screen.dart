@@ -197,7 +197,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
                         ),
                       ),
                     ),
-                    if (_isTab) SizedBox(height: kNavBarArea + mq.padding.bottom) else _CommentBar(post: current, onTap: _openComments),
+                    if (_isTab) SizedBox(height: mq.padding.bottom + 6) else _CommentBar(post: current, onTap: _openComments),
                   ],
                 ),
               ),

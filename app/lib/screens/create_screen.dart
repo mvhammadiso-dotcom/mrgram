@@ -107,7 +107,7 @@ class _CaptureScreenState extends State<CaptureScreen> with WidgetsBindingObserv
         return;
       }
       _camIndex = _camIndex.clamp(0, _cams.length - 1);
-      final c = CameraController(_cams[_camIndex], ResolutionPreset.high, enableAudio: true);
+      final c = CameraController(_cams[_camIndex], ResolutionPreset.veryHigh, enableAudio: true);
       await c.initialize();
       if (!mounted || !_wantCamera) {
         await c.dispose();
@@ -773,7 +773,7 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
               separatorBuilder: (_, _) => const SizedBox(width: 8),
               itemBuilder: (_, i) {
                 final m = _media[i];
-                final ar = widget.reel ? 9 / 16 : m.aspect.clamp(0.8, 1.91).toDouble();
+                final ar = widget.reel ? 9 / 16 : m.aspect.clamp(0.5625, 1.91).toDouble();
                 return ClipRRect(
                   borderRadius: BorderRadius.circular(18),
                   child: AspectRatio(

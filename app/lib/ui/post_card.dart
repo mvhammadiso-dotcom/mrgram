@@ -179,7 +179,7 @@ class _PostCardState extends State<PostCard> {
   @override
   Widget build(BuildContext context) {
     // juda baland rasm/video ekranni to'ldirib yubormasligi uchun 4:5 dan balandroq qilinmaydi
-    final aspect = (p.media.isEmpty ? 1.0 : p.media.first.aspect).clamp(0.8, 1.91);
+    final aspect = p.media.isEmpty ? 1.0 : p.media.first.aspect;
     final firstVideo = p.media.isNotEmpty && p.media[_page.clamp(0, p.media.length - 1)].isVideo;
     return Padding(
       padding: const EdgeInsets.only(bottom: 14),
