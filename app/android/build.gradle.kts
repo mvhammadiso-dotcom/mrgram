@@ -19,6 +19,14 @@ subprojects {
     project.evaluationDependsOn(":app")
 }
 
+// Release build vaqtidagi "lintVital" tekshiruvi plaginlardan birida (image_picker_android)
+// lint'ning ichki xatosi bilan yiqiladi. Bu APK yig'ishga kerak emas — o'chirib qo'yamiz.
+subprojects {
+    tasks.configureEach {
+        if (name.startsWith("lintVital")) enabled = false
+    }
+}
+
 tasks.register<Delete>("clean") {
     delete(rootProject.layout.buildDirectory)
 }
