@@ -15,7 +15,7 @@ val keyProps = Properties().apply {
 
 android {
     namespace = "uz.mrgram.mrgram"
-    compileSdk = flutter.compileSdkVersion
+    compileSdk = maxOf(37, flutter.compileSdkVersion)
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
