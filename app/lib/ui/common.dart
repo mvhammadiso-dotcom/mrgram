@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
@@ -7,6 +9,7 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import '../screens/post_screen.dart';
 import '../screens/profile_screen.dart';
+import '../screens/reels_screen.dart';
 import '../screens/tag_screen.dart';
 import 'glass.dart';
 
@@ -16,8 +19,50 @@ Future<T?> push<T>(BuildContext context, Widget page) =>
 
 void openProfile(BuildContext context, String username) => push(context, ProfileScreen(username: username));
 void openTag(BuildContext context, String tag) => push(context, TagScreen(tag: tag));
-void openPost(BuildContext context, Post post, {List<Post>? list}) =>
-    push(context, PostListScreen(posts: list ?? [post], initial: post));
+/// To'rdagi post bosilganda: rasm bo'lsa — kattalashib post ko'rinishi ochiladi,
+/// video bo'lsa — reels kabi vertikal surib ko'riladigan oyna (shu to'rdagi videolar bilan).
+void openPost(BuildContext context, Post post, {List<Post>? list, String? heroTag}) {
+  final all = list ?? [post];
+  if (post.firstIsVideo) {
+    final videos = all.where((p) => p.firstIsVideo).toList();
+    Navigator.of(context).push(ZoomRoute(page: ReelsScreen(list: videos, initial: post, heroTag: heroTag)));
+  } else {
+    Navigator.of(context).push(ZoomRoute(page: PostListScreen(posts: all, initial: post, heroTag: heroTag)));
+  }
+}
+
+/// Kattalashib ochiladigan sahifa o'tishi (Hero bilan birga ishlaydi)
+class ZoomRoute<T> extends PageRouteBuilder<T> {
+  ZoomRoute({required Widget page})
+      : super(
+          transitionDuration: const Duration(milliseconds: 300),
+          reverseTransitionDuration: const Duration(milliseconds: 240),
+          pageBuilder: (_, _, _) => page,
+          transitionsBuilder: (_, a, _, child) {
+            final c = CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+            return FadeTransition(
+              opacity: c,
+              child: ScaleTransition(scale: Tween(begin: 0.94, end: 1.0).animate(c), child: child),
+            );
+          },
+        );
+}
+
+/// Post muqovasi (Hero uchishi paytida ko'rsatiladi)
+Widget postCover(Post p) {
+  if (p.media.isEmpty) return const ColoredBox(color: Colors.black);
+  final m = p.media.first;
+  return m.isVideo ? VideoThumb(url: m.url, thumb: m.thumb) : NetImage(m.url);
+}
+
+/// Media atrofidagi Hero (tag bo'lmasa — o'zgarishsiz)
+Widget mediaHero(String? tag, Post post, Widget child) => tag == null
+    ? child
+    : Hero(
+        tag: tag,
+        flightShuttleBuilder: (_, _, _, _, _) => ClipRect(child: postCover(post)),
+        child: child,
+      );
 
 /// Matndagi #hashtag va @mention'larni bosiladigan qiladi
 class RichCaption extends StatefulWidget {
@@ -143,8 +188,8 @@ class _FollowButtonState extends State<FollowButton> {
       label: label,
       primary: primary,
       loading: _busy,
-      expand: !widget.compact,
-      height: widget.compact ? 34 : 40,
+      expand: true,
+      height: widget.compact ? 32 : 36,
       onTap: _onTap,
     );
   }
@@ -164,9 +209,9 @@ class UserTile extends StatelessWidget {
       onTap: onTap ?? () => openProfile(context, user.username),
       borderRadius: BorderRadius.circular(18),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         child: Row(children: [
-          Avatar(user: user, size: 48),
+          Avatar(user: user, size: 44),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -175,7 +220,7 @@ class UserTile extends StatelessWidget {
                   child: Text(user.username,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontWeight: FontWeight.w700, color: context.fg)),
+                      style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: context.fg)),
                 ),
                 if (user.verified) const VerifiedBadge(),
               ]),
@@ -187,7 +232,10 @@ class UserTile extends StatelessWidget {
           if (trailing != null)
             trailing!
           else if (showFollow && user.followStatus != 'self')
-            SizedBox(width: 120, child: FollowButton(user: user, compact: true)),
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 92, maxWidth: 124),
+              child: IntrinsicWidth(child: FollowButton(user: user, compact: true)),
+            ),
         ]),
       ),
     );
@@ -205,12 +253,19 @@ class PostGrid extends StatelessWidget {
     return SliverGrid(
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 3,
-        mainAxisSpacing: 2,
-        crossAxisSpacing: 2,
-        childAspectRatio: reels ? 9 / 16 : 1,
+        mainAxisSpacing: 1.5,
+        crossAxisSpacing: 1.5,
+        childAspectRatio: reels ? 9 / 16 : 3 / 4,
       ),
       delegate: SliverChildBuilderDelegate(
-        (context, i) => PostThumb(post: posts[i], onTap: () => (onTap ?? (p) => openPost(context, p, list: posts))(posts[i])),
+        (context, i) {
+          final tag = 'g${identityHashCode(posts)}-${posts[i].id}';
+          return PostThumb(
+            post: posts[i],
+            heroTag: onTap == null ? tag : null,
+            onTap: () => onTap != null ? onTap!(posts[i]) : openPost(context, posts[i], list: posts, heroTag: tag),
+          );
+        },
         childCount: posts.length,
       ),
     );
@@ -218,21 +273,17 @@ class PostGrid extends StatelessWidget {
 }
 
 class PostThumb extends StatelessWidget {
-  const PostThumb({super.key, required this.post, this.onTap});
+  const PostThumb({super.key, required this.post, this.onTap, this.heroTag});
   final Post post;
   final VoidCallback? onTap;
+  final String? heroTag;
   @override
   Widget build(BuildContext context) {
     final m = post.media.isNotEmpty ? post.media.first : null;
     return GestureDetector(
       onTap: onTap,
       child: Stack(fit: StackFit.expand, children: [
-        if (m == null)
-          Container(color: Colors.black12)
-        else if (m.isVideo)
-          VideoThumb(url: m.url)
-        else
-          NetImage(m.url),
+        if (m == null) Container(color: Colors.black12) else mediaHero(heroTag, post, postCover(post)),
         Positioned(
           top: 6,
           right: 6,
@@ -244,7 +295,7 @@ class PostThumb extends StatelessWidget {
               const _ThumbIcon(Icons.movie_rounded),
           ]),
         ),
-        if (post.isReel && post.likeCount != null)
+        if ((post.isReel || (m?.isVideo ?? false)) && post.likeCount != null)
           Positioned(
             left: 6,
             bottom: 6,
@@ -270,82 +321,91 @@ class _ThumbIcon extends StatelessWidget {
       );
 }
 
-/// Videoning birinchi kadri (to'rlarda)
-class VideoThumb extends StatefulWidget {
-  const VideoThumb({super.key, required this.url});
+/// Video muqovasi (to'rlarda). Video pleyer ochilmaydi — tezlik uchun faqat muqova rasmi
+class VideoThumb extends StatelessWidget {
+  const VideoThumb({super.key, required this.url, this.thumb = ''});
   final String url;
-  @override
-  State<VideoThumb> createState() => _VideoThumbState();
-}
-
-class _VideoThumbState extends State<VideoThumb> {
-  VideoPlayerController? _c;
-  @override
-  void initState() {
-    super.initState();
-    _c = VideoPlayerController.networkUrl(Uri.parse(Api.instance.media(widget.url)))
-      ..initialize().then((_) {
-        if (mounted) setState(() {});
-      }).catchError((_) {});
-  }
-
-  @override
-  void dispose() {
-    _c?.dispose();
-    super.dispose();
-  }
-
+  final String thumb;
   @override
   Widget build(BuildContext context) {
-    final c = _c;
-    if (c == null || !c.value.isInitialized) {
-      return Container(color: Colors.black, child: const Icon(Icons.play_circle_outline_rounded, color: Colors.white54));
-    }
-    return FittedBox(
-      fit: BoxFit.cover,
-      clipBehavior: Clip.hardEdge,
-      child: SizedBox(width: c.value.size.width, height: c.value.size.height, child: VideoPlayer(c)),
+    if (thumb.isNotEmpty) return NetImage(thumb);
+    return const DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF2C2C2E), Color(0xFF0A0A0B)],
+        ),
+      ),
+      child: Center(child: Icon(Icons.play_arrow_rounded, color: Colors.white70, size: 34)),
     );
   }
 }
 
-/// Avtomatik ijro etiladigan video (lenta va reels uchun)
+/// Avtomatik ijro etiladigan video (lenta va reels uchun).
+/// Pleyer faqat kerak bo'lganda (play=true yoki bosilganda) ochiladi — telefon qotmasligi uchun.
 class AutoVideo extends StatefulWidget {
-  const AutoVideo({super.key, required this.url, this.play = true, this.loop = true, this.cover = true, this.onReady, this.muted});
+  const AutoVideo({
+    super.key,
+    required this.url,
+    this.play = true,
+    this.loop = true,
+    this.cover = true,
+    this.onReady,
+    this.muted,
+    this.thumb = '',
+    this.preload = false,
+  });
   final String url;
   final bool play;
+
+  /// Ko'rinmasa ham oldindan yuklab qo'yish (keyingi reel tez boshlanishi uchun)
+  final bool preload;
   final bool loop;
   final bool cover;
   final ValueChanged<VideoPlayerController>? onReady;
   final ValueNotifier<bool>? muted;
+  final String thumb;
   @override
   State<AutoVideo> createState() => AutoVideoState();
 }
 
-/// Butun ilova bo'yicha ovoz holati (lentadagi videolar uchun)
+/// Butun ilova bo'yicha ovoz holati: boshida o'chiq; telefonning ovoz (+) tugmasi yoki videoga bir marta bosish yoqadi
 final globalMuted = ValueNotifier<bool>(true);
 
 class AutoVideoState extends State<AutoVideo> {
   VideoPlayerController? c;
   bool _failed = false;
+  bool _manual = false;
 
   ValueNotifier<bool> get _muted => widget.muted ?? globalMuted;
+  bool get _shouldPlay => widget.play || _manual;
+
+  Timer? _idle;
 
   @override
   void initState() {
     super.initState();
     _muted.addListener(_applyVolume);
-    c = VideoPlayerController.networkUrl(Uri.parse(Api.instance.media(widget.url)))
+    if (widget.play || widget.preload) _ensure();
+  }
+
+  void _ensure() {
+    if (c != null) return;
+    final ctrl = VideoPlayerController.networkUrl(Uri.parse(Api.instance.media(widget.url)));
+    c = ctrl;
+    ctrl
       ..setLooping(widget.loop)
       ..initialize().then((_) {
         if (!mounted) return;
         _applyVolume();
-        if (widget.play) c!.play();
-        widget.onReady?.call(c!);
+        if (_shouldPlay) ctrl.play();
+        widget.onReady?.call(ctrl);
         setState(() {});
       }).catchError((_) {
         if (mounted) setState(() => _failed = true);
       });
+    setState(() {});
   }
 
   void _applyVolume() => c?.setVolume(_muted.value ? 0 : 1);
@@ -353,13 +413,30 @@ class AutoVideoState extends State<AutoVideo> {
   @override
   void didUpdateWidget(AutoVideo oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.play != widget.play && c?.value.isInitialized == true) {
-      widget.play ? c!.play() : c!.pause();
+    if (widget.play || widget.preload) {
+      _idle?.cancel();
+      _ensure();
     }
+    if (oldWidget.play != widget.play && c?.value.isInitialized == true) {
+      _shouldPlay ? c!.play() : c!.pause();
+    }
+    // ko'rinmay qolgan video bir necha soniyadan keyin xotiradan bo'shatiladi (telefon qotmasligi uchun)
+    if (!widget.play && !widget.preload && !_manual && c != null) {
+      _idle?.cancel();
+      _idle = Timer(const Duration(seconds: 4), _release);
+    }
+  }
+
+  void _release() {
+    if (!mounted || widget.play || widget.preload || _manual) return;
+    final old = c;
+    setState(() => c = null);
+    old?.dispose();
   }
 
   @override
   void dispose() {
+    _idle?.cancel();
     _muted.removeListener(_applyVolume);
     c?.dispose();
     super.dispose();
@@ -368,9 +445,21 @@ class AutoVideoState extends State<AutoVideo> {
   @override
   Widget build(BuildContext context) {
     final v = c;
-    if (_failed) return Container(color: Colors.black, child: const Icon(Icons.error_outline, color: Colors.white54));
+    if (_failed) return Container(color: Colors.black, child: const Center(child: Icon(Icons.error_outline, color: Colors.white54)));
     if (v == null || !v.value.isInitialized) {
-      return Container(color: Colors.black, child: const Center(child: CircularProgressIndicator(strokeWidth: 2)));
+      return GestureDetector(
+        onTap: v == null
+            ? () {
+                _manual = true;
+                _ensure();
+              }
+            : null,
+        child: Stack(fit: StackFit.expand, children: [
+          VideoThumb(url: widget.url, thumb: widget.thumb),
+          if (v != null)
+            const Center(child: SizedBox(width: 28, height: 28, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))),
+        ]),
+      );
     }
     final player = SizedBox(width: v.value.size.width, height: v.value.size.height, child: VideoPlayer(v));
     return ColoredBox(
@@ -431,5 +520,8 @@ class _HeartBurstState extends State<HeartBurst> with SingleTickerProviderStateM
 }
 
 /// Pastki menyu uchun bo'sh joy (suzuvchi menyu kontentni yopmasligi uchun)
-double bottomInset(BuildContext context) => MediaQuery.of(context).padding.bottom + 96;
-double topInset(BuildContext context) => MediaQuery.of(context).padding.top + 72;
+/// Asosiy oynadagi tanlangan bo'lim (reels faqat o'z bo'limida ijro etiladi)
+final homeTab = ValueNotifier<int>(0);
+
+double bottomInset(BuildContext context) => MediaQuery.of(context).padding.bottom + 84;
+double topInset(BuildContext context) => MediaQuery.of(context).padding.top + GlassTopBar.height;

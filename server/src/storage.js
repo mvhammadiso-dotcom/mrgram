@@ -1,0 +1,193 @@
+'use strict';
+// Tashqi zaxira: S3 bilan mos bulutli saqlash (Backblaze B2, Cloudflare R2, AWS S3 ...).
+// Render bepul rejasida disk vaqtinchalik — server qayta ishga tushganda baza va rasmlar
+// shu yerdan tiklanadi. Sozlanmagan bo'lsa (env yo'q) hech narsa qilmaydi.
+//
+// Env: S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, S3_REGION (ixtiyoriy)
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
+const hmac = (key, data) => crypto.createHmac('sha256', key).update(data).digest();
+
+// RFC 3986 bo'yicha kodlash (S3 imzosi talab qiladi)
+const enc = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+const encPath = (p) => p.split('/').map(enc).join('/');
+
+/**
+ * AWS Signature V4 (faqat sarlavhalar orqali). headers — kichik harfli nomlar, host bo'lishi shart.
+ * @returns {string} Authorization sarlavhasi
+ */
+function signV4({ method, path: p, query = '', headers, payloadHash, accessKey, secretKey, region, service = 's3', amzDate }) {
+  const date = amzDate.slice(0, 8);
+  const names = Object.keys(headers).map((h) => h.toLowerCase()).sort();
+  const lower = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), String(v).trim()]));
+  const canonicalHeaders = names.map((n) => `${n}:${lower[n]}\n`).join('');
+  const signedHeaders = names.join(';');
+  const canonical = [method, p, query, canonicalHeaders, signedHeaders, payloadHash].join('\n');
+  const scope = `${date}/${region}/${service}/aws4_request`;
+  const toSign = ['AWS4-HMAC-SHA256', amzDate, scope, sha256(canonical)].join('\n');
+  const kDate = hmac(`AWS4${secretKey}`, date);
+  const kSigning = hmac(hmac(hmac(kDate, region), service), 'aws4_request');
+  const signature = crypto.createHmac('sha256', kSigning).update(toSign).digest('hex');
+  return `AWS4-HMAC-SHA256 Credential=${accessKey}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;
+}
+
+function config(env = process.env) {
+  const endpoint = (env.S3_ENDPOINT || '').replace(/\/+$/, '');
+  const bucket = env.S3_BUCKET || '';
+  const accessKey = env.S3_ACCESS_KEY_ID || '';
+  const secretKey = env.S3_SECRET_ACCESS_KEY || '';
+  if (!endpoint || !bucket || !accessKey || !secretKey) return null;
+  // Mintaqa: berilmasa endpoint'dan olinadi (s3.us-west-004.backblazeb2.com -> us-west-004), R2 uchun "auto"
+  let region = env.S3_REGION || '';
+  if (!region) {
+    const m = /s3[.-]([a-z0-9-]+)\.(backblazeb2|amazonaws|wasabisys)\.com/.exec(endpoint);
+    region = m ? m[1] : 'auto';
+  }
+  return { endpoint: /^https?:\/\//.test(endpoint) ? endpoint : `https://${endpoint}`, bucket, accessKey, secretKey, region };
+}
+
+class Storage {
+  constructor(cfg) {
+    this.cfg = cfg;
+  }
+
+  get enabled() {
+    return !!this.cfg;
+  }
+
+  async _request(method, key, body) {
+    const { endpoint, bucket, accessKey, secretKey, region } = this.cfg;
+    const url = new URL(endpoint);
+    const p = `${url.pathname.replace(/\/$/, '')}/${enc(bucket)}/${encPath(key)}`;
+    const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
+    const payloadHash = body ? sha256(body) : sha256('');
+    const headers = { host: url.host, 'x-amz-content-sha256': payloadHash, 'x-amz-date': amzDate };
+    if (body) headers['content-length'] = String(body.length);
+    const authorization = signV4({ method, path: p, headers, payloadHash, accessKey, secretKey, region, amzDate });
+    const res = await fetch(`${url.protocol}//${url.host}${p}`, {
+      method,
+      headers: { ...headers, authorization },
+      body: body || undefined,
+      signal: AbortSignal.timeout(60000),
+    });
+    return res;
+  }
+
+  async put(key, body) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const res = await this._request('PUT', key, body);
+        if (res.ok) return;
+        throw new Error(`S3 PUT ${key}: ${res.status} ${(await res.text()).slice(0, 200)}`);
+      } catch (e) {
+        if (attempt >= 3) throw e;
+        await new Promise((r) => setTimeout(r, 500 * attempt));
+      }
+    }
+  }
+
+  /** @returns {Promise<Buffer|null>} yo'q bo'lsa null */
+  async get(key) {
+    const res = await this._request('GET', key);
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`S3 GET ${key}: ${res.status} ${(await res.text()).slice(0, 200)}`);
+    return Buffer.from(await res.arrayBuffer());
+  }
+}
+
+const storage = new Storage(config());
+const DB_KEY = 'db/mrgram.db';
+
+/** Server ishga tushishidan oldin: mahalliy baza yo'q bo'lsa — zaxiradan tiklash */
+async function restoreDb(dbFile, s = storage) {
+  if (!s.enabled) return 'disabled';
+  if (fs.existsSync(dbFile) && fs.statSync(dbFile).size > 0) return 'local';
+  const buf = await s.get(DB_KEY);
+  if (!buf) return 'empty';
+  fs.mkdirSync(path.dirname(dbFile), { recursive: true });
+  for (const ext of ['-wal', '-shm']) fs.rmSync(dbFile + ext, { force: true });
+  fs.writeFileSync(dbFile, buf);
+  return 'restored';
+}
+
+/**
+ * Bazani davriy zaxiralash: o'zgarish bo'lsa — VACUUM INTO bilan izchil nusxa olib yuklash.
+ * Har kuni bitta kunlik nusxa ham qoladi (db/daily/YYYY-MM-DD.db).
+ */
+function startDbBackup(db, { intervalSec = Number(process.env.BACKUP_INTERVAL_SEC) || 60, s = storage, tmpDir = require('node:os').tmpdir() } = {}) {
+  if (!s.enabled) return { flush: async () => {}, stop: () => {} };
+  const changes = db.prepare('SELECT total_changes() AS n');
+  let last = -1;
+  let lastDay = '';
+  let running = null;
+
+  const backup = async (force = false) => {
+    const n = changes.get().n;
+    const day = new Date().toISOString().slice(0, 10);
+    if (!force && n === last && day === lastDay) return false;
+    const snap = path.join(tmpDir, `mrgram-snap-${process.pid}.db`);
+    fs.rmSync(snap, { force: true });
+    db.exec(`VACUUM INTO '${snap.replace(/'/g, "''")}'`);
+    const buf = fs.readFileSync(snap);
+    fs.rmSync(snap, { force: true });
+    await s.put(DB_KEY, buf);
+    if (day !== lastDay) await s.put(`db/daily/${day}.db`, buf);
+    last = n;
+    lastDay = day;
+    return true;
+  };
+
+  const run = (force) => {
+    if (!running) {
+      running = backup(force)
+        .catch((e) => console.error('zaxira xatosi:', e.message))
+        .finally(() => { running = null; });
+    }
+    return running;
+  };
+
+  const timer = setInterval(() => run(false), intervalSec * 1000);
+  timer.unref();
+  return {
+    flush: async () => {
+      if (running) await running;
+      return run(false);
+    },
+    stop: () => clearInterval(timer),
+  };
+}
+
+const SAFE_MEDIA = /^[a-z0-9]{16,64}\.[a-z0-9]{2,5}$/;
+
+/** Yangi media faylni bulutga ham yozish (xato bo'lsa — keyinroq qayta urinadi) */
+function uploadMedia(name, buf, s = storage) {
+  if (!s.enabled) return Promise.resolve();
+  return s.put(`media/${name}`, buf).catch((e) => {
+    console.error('media zaxira xatosi:', e.message);
+    setTimeout(() => uploadMedia(name, buf, s), 30000).unref();
+  });
+}
+
+/** Express middleware: mahalliy diskda bo'lmagan media faylni bulutdan olib keladi */
+function mediaFallback(mediaDir, s = storage) {
+  return async (req, res, next) => {
+    if (!s.enabled || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
+    const name = path.basename(req.path);
+    if (!SAFE_MEDIA.test(name)) return next();
+    try {
+      const buf = await s.get(`media/${name}`);
+      if (!buf) return next();
+      fs.writeFileSync(path.join(mediaDir, name), buf);
+      res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
+      return res.type(path.extname(name)).send(buf);
+    } catch (e) {
+      console.error('media tiklash xatosi:', e.message);
+      return next();
+    }
+  };
+}
+
+module.exports = { signV4, config, Storage, storage, restoreDb, startDbBackup, uploadMedia, mediaFallback, DB_KEY };

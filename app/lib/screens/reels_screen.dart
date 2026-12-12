@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:video_player/video_player.dart';
@@ -11,147 +13,281 @@ import 'comments_sheet.dart';
 import 'create_screen.dart';
 import 'share_sheet.dart';
 
-/// Vertikal videolar lentasi
+/// Vertikal videolar lentasi.
+///  - [tabIndex] berilsa — asosiy oynadagi Reels bo'limi (tavsiyalar, pastga tortib yangilash)
+///  - [list] berilsa — to'r/profildan ochilgan videolar (tepaga surib keyingisiga o'tiladi)
 class ReelsScreen extends StatefulWidget {
-  const ReelsScreen({super.key, this.active = true, this.initial, this.list});
-  final bool active;
+  const ReelsScreen({super.key, this.tabIndex, this.initial, this.list, this.heroTag});
+  final int? tabIndex;
   final Post? initial;
   final List<Post>? list;
+
+  /// To'rdan ochilganda kattalashish animatsiyasi uchun
+  final String? heroTag;
   @override
   State<ReelsScreen> createState() => _ReelsScreenState();
 }
 
+/// Videoni oxirigacha ko'rgach keyingisiga avtomatik o'tish
+final reelsAutoScroll = ValueNotifier<bool>(false);
+
 class _ReelsScreenState extends State<ReelsScreen> {
   final List<Post> _reels = [];
-  late final PageController _page = PageController();
+  late PageController _page;
   int _index = 0;
+  int _heroIndex = -1;
   bool _loading = true;
   bool _more = true;
+  bool _loadingMore = false;
+  String _seed = '';
+  final _rnd = math.Random();
+
+  bool get _isTab => widget.tabIndex != null;
 
   @override
   void initState() {
     super.initState();
     if (widget.list != null) {
-      _reels.addAll(widget.list!.where((p) => p.media.isNotEmpty && p.media.first.isVideo));
+      _reels.addAll(widget.list!.where((p) => p.firstIsVideo));
       _loading = false;
       _more = false;
       final i = widget.initial == null ? 0 : _reels.indexWhere((p) => p.id == widget.initial!.id);
       _index = i < 0 ? 0 : i;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _page.jumpToPage(_index));
+      _heroIndex = _index;
+      _page = PageController(initialPage: _index);
     } else {
+      _page = PageController();
       _load();
     }
+    homeTab.addListener(_onTab);
   }
 
+  void _onTab() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    homeTab.removeListener(_onTab);
+    _page.dispose();
+    super.dispose();
+  }
+
+  /// Yangi tavsiyalar to'plami (yangi seed — boshqa tartib)
   Future<void> _load() async {
+    _seed = '${DateTime.now().millisecondsSinceEpoch}${_rnd.nextInt(999)}';
     try {
-      final r = await Api.instance.get('/posts/reels');
+      final r = await Api.instance.get('/posts/reels', {'seed': _seed, 'offset': 0});
       final list = (r['posts'] as List).cast<Json>().map(Post.fromJson).toList();
-      if (mounted) {
-        setState(() {
-          _reels
-            ..clear()
-            ..addAll(list);
-          _more = list.length >= 10;
-          _loading = false;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _reels
+          ..clear()
+          ..addAll(list);
+        _more = r['more'] == true;
+        _loading = false;
+        _index = 0;
+      });
+      if (_page.hasClients) _page.jumpToPage(0);
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
   }
 
   Future<void> _loadMore() async {
-    if (!_more || _reels.isEmpty) return;
-    _more = false;
-    final r = await Api.instance.get('/posts/reels', {'before': _reels.last.id});
-    final list = (r['posts'] as List).cast<Json>().map(Post.fromJson).toList();
-    if (mounted) {
-      setState(() {
-        _reels.addAll(list);
-        _more = list.length >= 10;
-      });
+    if (!_more || _loadingMore || _reels.isEmpty || !_isTab) return;
+    _loadingMore = true;
+    try {
+      final r = await Api.instance.get('/posts/reels', {'seed': _seed, 'offset': _reels.length});
+      final list = (r['posts'] as List).cast<Json>().map(Post.fromJson).toList();
+      if (mounted) {
+        setState(() {
+          final have = _reels.map((p) => p.id).toSet();
+          _reels.addAll(list.where((p) => !have.contains(p.id)));
+          _more = r['more'] == true;
+        });
+      }
+    } catch (_) {
+    } finally {
+      _loadingMore = false;
     }
+  }
+
+  void _next() {
+    if (_index < _reels.length - 1) _page.nextPage(duration: const Duration(milliseconds: 350), curve: Curves.easeOutCubic);
   }
 
   @override
   Widget build(BuildContext context) {
+    // faqat ko'rinib turganda ijro etiladi: o'z bo'limida va ustida boshqa sahifa ochilmagan bo'lsa
+    final visible = (!_isTab || homeTab.value == widget.tabIndex) && (ModalRoute.of(context)?.isCurrent ?? true);
+    final top = MediaQuery.paddingOf(context).top;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        body: Stack(children: [
-          if (_loading)
-            const Loader()
-          else if (_reels.isEmpty)
-            Theme(
-              data: ThemeData.dark(),
-              child: EmptyState(
-                icon: Icons.smart_display_outlined,
-                title: context.t('no_posts'),
-                action: GlassButton(
-                  label: context.t('new_reel'),
-                  expand: false,
-                  onTap: () => openCreate(context, initialMode: CreateMode.reel).then((_) => _load()),
-                ),
-              ),
-            )
-          else
-            RefreshIndicator(
-              onRefresh: _load,
-              child: PageView.builder(
-                controller: _page,
-                scrollDirection: Axis.vertical,
-                itemCount: _reels.length,
-                onPageChanged: (i) {
-                  setState(() => _index = i);
-                  if (i >= _reels.length - 3) _loadMore();
-                },
-                itemBuilder: (_, i) => _ReelItem(
-                  key: ValueKey(_reels[i].id),
-                  post: _reels[i],
-                  play: widget.active && i == _index,
-                ),
-              ),
-            ),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 8, 0),
-              child: Row(children: [
-                if (Navigator.of(context).canPop())
-                  GlassIconButton(icon: Icons.arrow_back_ios_new_rounded, color: Colors.white, onTap: () => Navigator.pop(context)),
-                Text(context.t('reels'),
-                    style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800, shadows: [Shadow(blurRadius: 10)])),
-                const Spacer(),
-                GlassIconButton(
-                  icon: Icons.photo_camera_outlined,
+      child: Theme(
+        data: buildTheme(Brightness.dark),
+        child: Builder(builder: (context) {
+          return Scaffold(
+            backgroundColor: Colors.black,
+            resizeToAvoidBottomInset: false,
+            body: Stack(children: [
+              if (_loading)
+                const Loader()
+              else if (_reels.isEmpty)
+                EmptyState(
+                  icon: Icons.smart_display_outlined,
+                  title: context.t('no_posts'),
+                  action: GlassButton(
+                    label: context.t('new_reel'),
+                    expand: false,
+                    onTap: () => openCreate(context, initialMode: CreateMode.reel).then((_) => _load()),
+                  ),
+                )
+              else
+                RefreshIndicator(
+                  // birinchi videoda pastga tortilsa — yangi tavsiyalar
+                  onRefresh: _isTab ? _load : () async {},
+                  notificationPredicate: (n) => _isTab && n.depth == 0,
+                  edgeOffset: top + 40,
                   color: Colors.white,
-                  onTap: () => openCreate(context, initialMode: CreateMode.reel).then((_) => _load()),
+                  backgroundColor: Colors.black87,
+                  child: PageView.builder(
+                    controller: _page,
+                    scrollDirection: Axis.vertical,
+                    physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
+                    itemCount: _reels.length,
+                    onPageChanged: (i) {
+                      setState(() => _index = i);
+                      if (i >= _reels.length - 3) _loadMore();
+                    },
+                    itemBuilder: (_, i) => _ReelItem(
+                      key: ValueKey(_reels[i].id),
+                      post: _reels[i],
+                      play: visible && i == _index,
+                      preload: visible && i == _index + 1,
+                      inTab: _isTab,
+                      heroTag: i == _heroIndex ? widget.heroTag : null,
+                      onEnded: _next,
+                      onHide: () => setState(() => _reels.removeAt(i)),
+                    ),
+                  ),
                 ),
-              ]),
-            ),
-          ),
-        ]),
+              Positioned(
+                top: top + 4,
+                left: 4,
+                right: 8,
+                child: Row(children: [
+                  if (Navigator.of(context).canPop())
+                    GlassIconButton(icon: Icons.arrow_back_rounded, color: Colors.white, onTap: () => Navigator.pop(context))
+                  else
+                    GlassIconButton(
+                      icon: Icons.add_rounded,
+                      size: 28,
+                      color: Colors.white,
+                      onTap: () => openCreate(context, initialMode: CreateMode.reel).then((_) => _load()),
+                    ),
+                  const SizedBox(width: 4),
+                  Text(context.t('reels'),
+                      style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800, shadows: [Shadow(blurRadius: 10)])),
+                  const Spacer(),
+                  ValueListenableBuilder<bool>(
+                    valueListenable: globalMuted,
+                    builder: (_, muted, _) => GlassIconButton(
+                      icon: muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                      size: 22,
+                      color: Colors.white,
+                      onTap: () => globalMuted.value = !muted,
+                    ),
+                  ),
+                ]),
+              ),
+            ]),
+          );
+        }),
       ),
     );
   }
 }
 
 class _ReelItem extends StatefulWidget {
-  const _ReelItem({super.key, required this.post, required this.play});
+  const _ReelItem({
+    super.key,
+    required this.post,
+    required this.play,
+    required this.onEnded,
+    required this.onHide,
+    this.preload = false,
+    this.inTab = true,
+    this.heroTag,
+  });
   final Post post;
   final bool play;
+  final bool preload;
+  final bool inTab;
+  final String? heroTag;
+  final VoidCallback onEnded;
+  final VoidCallback onHide;
   @override
   State<_ReelItem> createState() => _ReelItemState();
 }
 
 class _ReelItemState extends State<_ReelItem> {
-  bool _paused = false;
+  bool _held = false;
   int _burst = 0;
+  int _muteFlash = 0;
   VideoPlayerController? _c;
-  static final _muted = ValueNotifier<bool>(false);
+  bool _endedFired = false;
+
+  // ko'rish vaqti (tavsiyalar uchun serverga yuboriladi)
+  final _watch = Stopwatch();
 
   Post get p => widget.post;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.play) _watch.start();
+  }
+
+  @override
+  void didUpdateWidget(_ReelItem old) {
+    super.didUpdateWidget(old);
+    if (widget.play && !old.play) {
+      _watch.start();
+      _endedFired = false;
+    }
+    if (!widget.play && old.play) _flushWatch();
+  }
+
+  @override
+  void dispose() {
+    _flushWatch();
+    _c?.removeListener(_onTick);
+    super.dispose();
+  }
+
+  void _flushWatch() {
+    _watch.stop();
+    final ms = _watch.elapsedMilliseconds;
+    _watch.reset();
+    if (ms > 600) Api.instance.post('/posts/${p.id}/view', {'ms': ms}).ignore();
+  }
+
+  void _onReady(VideoPlayerController c) {
+    _c?.removeListener(_onTick);
+    _c = c;
+    c.addListener(_onTick);
+  }
+
+  void _onTick() {
+    final c = _c;
+    if (c == null || !widget.play || !reelsAutoScroll.value || _endedFired) return;
+    final v = c.value;
+    if (v.duration > Duration.zero && v.position >= v.duration - const Duration(milliseconds: 250)) {
+      _endedFired = true;
+      widget.onEnded();
+    }
+  }
 
   Future<void> _like({bool only = false}) async {
     if (only && p.liked) return;
@@ -173,14 +309,49 @@ class _ReelItemState extends State<_ReelItem> {
     } catch (_) {}
   }
 
-  Widget _action(IconData icon, String? label, VoidCallback onTap, {Color color = Colors.white}) => GestureDetector(
+  void _more() {
+    showActions(context, [
+      SheetAction(context.t('interested'), Icons.check_circle_outline_rounded, () async {
+        await Api.instance.post('/posts/${p.id}/interest', {'value': 1});
+        if (mounted) toast(context, context.t('interested_done'));
+      }),
+      SheetAction(context.t('not_interested'), Icons.highlight_off_rounded, () async {
+        await Api.instance.post('/posts/${p.id}/interest', {'value': -1});
+        if (mounted) {
+          toast(context, context.t('not_interested_done'));
+          widget.onHide();
+        }
+      }),
+      null,
+      SheetAction(context.t('auto_scroll'), Icons.slideshow_rounded, () => reelsAutoScroll.value = !reelsAutoScroll.value,
+          trailing: ValueListenableBuilder<bool>(
+            valueListenable: reelsAutoScroll,
+            builder: (_, on, _) => Icon(on ? Icons.toggle_on_rounded : Icons.toggle_off_outlined, size: 34),
+          )),
+      SheetAction(context.t('copy_link'), Icons.link_rounded, () {
+        Clipboard.setData(ClipboardData(text: '${Api.instance.baseUrl}/p/${p.id}'));
+        toast(context, context.t('copy_link'));
+      }),
+      SheetAction(context.t('save'), p.saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, _save),
+      null,
+      SheetAction(context.t('report'), Icons.flag_outlined, () async {
+        await Api.instance.post('/report', {'type': 'post', 'id': p.id});
+        if (mounted) toast(context, context.t('reported'));
+      }, danger: true),
+    ]);
+  }
+
+  Widget _action(IconData icon, String? label, VoidCallback onTap, {Color color = Colors.white, double size = 28}) => GestureDetector(
         onTap: onTap,
+        behavior: HitTestBehavior.opaque,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 6),
           child: Column(children: [
-            Icon(icon, color: color, size: 30, shadows: const [Shadow(blurRadius: 10, color: Colors.black54)]),
-            if (label != null)
-              Text(label, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 8)])),
+            Icon(icon, color: color, size: size, shadows: const [Shadow(blurRadius: 10, color: Colors.black54)]),
+            if (label != null) ...[
+              const SizedBox(height: 2),
+              Text(label, style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600, shadows: [Shadow(blurRadius: 8)])),
+            ],
           ]),
         ),
       );
@@ -188,79 +359,196 @@ class _ReelItemState extends State<_ReelItem> {
   @override
   Widget build(BuildContext context) {
     final m = p.media.first;
+    final bottom = widget.inTab ? bottomInset(context) - 8 : MediaQuery.paddingOf(context).bottom + 62;
     return GestureDetector(
+      // bir marta bosish — ovozni yoqish/o'chirish; bosib turish — pauza; ikki marta — like
       onTap: () {
-        setState(() => _paused = !_paused);
-        _paused ? _c?.pause() : _c?.play();
+        globalMuted.value = !globalMuted.value;
+        setState(() => _muteFlash++);
+      },
+      onLongPressStart: (_) {
+        setState(() => _held = true);
+        _c?.pause();
+      },
+      onLongPressEnd: (_) {
+        setState(() => _held = false);
+        if (widget.play) _c?.play();
       },
       onDoubleTap: () {
         setState(() => _burst++);
         _like(only: true);
       },
       child: Stack(fit: StackFit.expand, children: [
-        AutoVideo(url: m.url, play: widget.play && !_paused, muted: _muted, onReady: (c) => _c = c),
+        mediaHero(
+          widget.heroTag,
+          p,
+          AutoVideo(url: m.url, thumb: m.thumb, play: widget.play && !_held, preload: widget.preload, onReady: _onReady),
+        ),
         // pastki qorong'i gradient — matn o'qilishi uchun
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Colors.black26, Colors.transparent, Colors.transparent, Colors.black54],
-              stops: [0, 0.2, 0.6, 1],
+        const IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0x55000000), Colors.transparent, Colors.transparent, Color(0x99000000)],
+                stops: [0, 0.18, 0.62, 1],
+              ),
             ),
           ),
         ),
         HeartBurst(trigger: _burst),
-        if (_paused) const Center(child: Icon(Icons.play_arrow_rounded, color: Colors.white70, size: 80)),
+        _MuteFlash(trigger: _muteFlash),
         Positioned(
-          right: 8,
-          bottom: bottomInset(context),
+          right: 6,
+          bottom: bottom,
           child: Column(children: [
             _action(p.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                 p.likeCount == null ? null : compactNum(p.likeCount!), _like,
                 color: p.liked ? Brand.like : Colors.white),
             if (!p.commentsOff)
-              _action(Icons.chat_bubble_outline_rounded, compactNum(p.commentCount), () => showComments(context, p).then((_) => setState(() {}))),
-            _action(Icons.send_outlined, null, () => showShareSheet(context, p)),
+              _action(Icons.mode_comment_outlined, compactNum(p.commentCount), () => showComments(context, p).then((_) => setState(() {}))),
+            _action(Icons.near_me_outlined, null, () => showShareSheet(context, p)),
             _action(p.saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, null, _save),
-            ValueListenableBuilder<bool>(
-              valueListenable: _muted,
-              builder: (_, muted, _) => _action(muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, null, () => _muted.value = !muted),
-            ),
+            _action(Icons.more_horiz_rounded, null, _more, size: 26),
           ]),
         ),
         Positioned(
           left: 12,
-          right: 70,
-          bottom: bottomInset(context),
+          right: 64,
+          bottom: bottom + 6,
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Avatar(user: p.user, size: 34, ring: 'none', onTap: () => openProfile(context, p.user.username)),
+              Avatar(user: p.user, size: 32, onTap: () => openProfile(context, p.user.username)),
               const SizedBox(width: 8),
               Flexible(
                 child: GestureDetector(
                   onTap: () => openProfile(context, p.user.username),
                   child: Text(p.user.username,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 8)])),
+                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14, shadows: [Shadow(blurRadius: 8)])),
                 ),
               ),
               if (p.user.verified) const VerifiedBadge(),
               const SizedBox(width: 8),
-              if (p.user.followStatus == 'none')
-                SizedBox(width: 110, child: Theme(data: ThemeData.dark(), child: FollowButton(user: p.user, compact: true, onChanged: (_) => setState(() {})))),
+              if (p.user.followStatus == 'none') _FollowChip(post: p, onChanged: () => setState(() {})),
             ]),
             if (p.caption.isNotEmpty) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               RichCaption(
                 text: p.caption,
                 maxLines: 2,
-                style: const TextStyle(color: Colors.white, fontSize: 14, shadows: [Shadow(blurRadius: 8)]),
+                style: const TextStyle(color: Colors.white, fontSize: 13.5, shadows: [Shadow(blurRadius: 8)]),
               ),
             ],
           ]),
         ),
+        // to'rdan ochilgan ko'rinishda pastda izoh qatori
+        if (!widget.inTab)
+          Positioned(
+            left: 10,
+            right: 10,
+            bottom: MediaQuery.paddingOf(context).bottom + 8,
+            child: GestureDetector(
+              onTap: p.commentsOff ? null : () => showComments(context, p).then((_) => setState(() {})),
+              child: Glass(
+                radius: 22,
+                blur: 16,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Text(context.t(p.commentsOff ? 'comments_off' : 'add_comment'),
+                    style: const TextStyle(color: Colors.white70, fontSize: 14)),
+              ),
+            ),
+          ),
       ]),
+    );
+  }
+}
+
+/// Reels'dagi "Obuna bo'lish" — shaffof shisha tugma
+class _FollowChip extends StatefulWidget {
+  const _FollowChip({required this.post, required this.onChanged});
+  final Post post;
+  final VoidCallback onChanged;
+  @override
+  State<_FollowChip> createState() => _FollowChipState();
+}
+
+class _FollowChipState extends State<_FollowChip> {
+  bool _busy = false;
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.post.user;
+    return GestureDetector(
+      onTap: _busy
+          ? null
+          : () async {
+              setState(() => _busy = true);
+              try {
+                final r = await Api.instance.post('/users/${u.username}/follow');
+                u.followStatus = '${(r['user'] as Json?)?['followStatus'] ?? 'accepted'}';
+                widget.onChanged();
+              } catch (_) {
+              } finally {
+                if (mounted) setState(() => _busy = false);
+              }
+            },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(9),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.85), width: 1),
+          color: Colors.white.withValues(alpha: 0.08),
+        ),
+        child: Text(context.t('follow'), style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600)),
+      ),
+    );
+  }
+}
+
+/// Ovoz yoqilganda/o'chirilganda markazda qisqa ko'rinadigan belgi
+class _MuteFlash extends StatefulWidget {
+  const _MuteFlash({required this.trigger});
+  final int trigger;
+  @override
+  State<_MuteFlash> createState() => _MuteFlashState();
+}
+
+class _MuteFlashState extends State<_MuteFlash> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+  @override
+  void didUpdateWidget(_MuteFlash old) {
+    super.didUpdateWidget(old);
+    if (old.trigger != widget.trigger) _c.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: Center(
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (_, _) {
+            final t = _c.value;
+            if (t == 0 || t == 1) return const SizedBox.shrink();
+            final o = t < 0.15 ? t / 0.15 : (t > 0.7 ? (1 - t) / 0.3 : 1.0);
+            return Opacity(
+              opacity: o.clamp(0.0, 1.0),
+              child: MediaGlass(
+                circle: true,
+                padding: const EdgeInsets.all(16),
+                child: Icon(globalMuted.value ? Icons.volume_off_rounded : Icons.volume_up_rounded, size: 30),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 }

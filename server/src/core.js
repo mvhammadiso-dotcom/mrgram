@@ -138,7 +138,7 @@ function userFull(viewer, u) {
 
 function serializePost(viewer, p) {
   if (!p) return null;
-  const media = q.all('SELECT url,kind,w,h FROM post_media WHERE post_id=? ORDER BY idx', p.id);
+  const media = q.all('SELECT url,kind,w,h,thumb FROM post_media WHERE post_id=? ORDER BY idx', p.id);
   const c = q.get(
     `SELECT (SELECT COUNT(*) FROM likes WHERE post_id=?) AS likes,
             (SELECT COUNT(*) FROM comments WHERE post_id=?) AS comments,
@@ -160,7 +160,11 @@ function serializePost(viewer, p) {
   return {
     id: p.id,
     type: p.type,
-    user: { ...userMini(owner), story: hasActiveStory(viewer, owner.id) },
+    user: {
+      ...userMini(owner),
+      story: hasActiveStory(viewer, owner.id),
+      followStatus: viewer === owner.id ? 'self' : viewer ? followStatus(viewer, owner.id) : 'none',
+    },
     caption: p.caption,
     location: p.location,
     media,
@@ -259,8 +263,8 @@ function unnotify(userId, actorId, type, extra = {}) {
 function serializeNotification(viewer, n) {
   let thumb = null;
   if (n.post_id) {
-    const m = q.get('SELECT url,kind FROM post_media WHERE post_id=? ORDER BY idx LIMIT 1', n.post_id);
-    thumb = m ? m.url : null;
+    const m = q.get('SELECT url,kind,thumb FROM post_media WHERE post_id=? ORDER BY idx LIMIT 1', n.post_id);
+    thumb = m ? (m.kind === 'video' && m.thumb ? m.thumb : m.url) : null;
   }
   return {
     id: n.id,

@@ -33,34 +33,34 @@ const users = {};
 
 test('ro\'yxatdan o\'tish va kirish', async () => {
   for (const name of ['ali', 'vali', 'gani']) {
-    const r = await api('POST', '/api/auth/register', null, { username: name, password: 'secret12', name: name.toUpperCase() });
+    const r = await api('POST', '/api/auth/register', null, { username: `${name}jon`, email: `${name}@test.uz`, password: 'secret12', name: name.toUpperCase() });
     assert.equal(r.status, 200, JSON.stringify(r));
     users[name] = r;
   }
-  const dup = await api('POST', '/api/auth/register', null, { username: 'ALI', password: 'secret12' });
+  const dup = await api('POST', '/api/auth/register', null, { username: 'ALIJON', email: 'x@test.uz', password: 'secret12' });
   assert.equal(dup.error, 'username_taken');
-  const bad = await api('POST', '/api/auth/login', null, { login: 'ali', password: 'nope' });
+  const bad = await api('POST', '/api/auth/login', null, { login: 'alijon', password: 'nope' });
   assert.equal(bad.status, 401);
-  const ok = await api('POST', '/api/auth/login', null, { login: 'ali', password: 'secret12' });
+  const ok = await api('POST', '/api/auth/login', null, { login: 'alijon', password: 'secret12' });
   assert.ok(ok.token);
   const me = await api('GET', '/api/auth/me', ok.token);
-  assert.equal(me.user.username, 'ali');
+  assert.equal(me.user.username, 'alijon');
 });
 
 test('yopiq akkaunt va obuna so\'rovi', async () => {
   const { ali, vali, gani } = users;
   await api('PATCH', '/api/auth/me', gani.token, { isPrivate: true, bio: 'salom' });
-  const f = await api('POST', '/api/users/gani/follow', ali.token);
+  const f = await api('POST', '/api/users/ganijon/follow', ali.token);
   assert.equal(f.user.followStatus, 'pending');
   assert.equal(f.user.canSee, false);
   const reqs = await api('GET', '/api/users/requests', gani.token);
   assert.equal(reqs.users.length, 1);
   await api('POST', `/api/users/requests/${ali.user.id}/accept`, gani.token);
-  const p = await api('GET', '/api/users/gani', ali.token);
+  const p = await api('GET', '/api/users/ganijon', ali.token);
   assert.equal(p.user.followStatus, 'accepted');
   assert.equal(p.user.canSee, true);
-  await api('POST', '/api/users/vali/follow', ali.token);
-  await api('POST', '/api/users/ali/follow', vali.token);
+  await api('POST', '/api/users/valijon/follow', ali.token);
+  await api('POST', '/api/users/alijon/follow', vali.token);
 });
 
 let postId;
@@ -72,7 +72,7 @@ test('media yuklash, post, like, izoh, saqlash, hashtag', async () => {
   const served = await fetch(base + up.url);
   assert.equal(served.status, 200);
   const created = await api('POST', '/api/posts', vali.token, {
-    media: [{ url: up.url, kind: 'image', w: 1080, h: 1350 }], caption: 'Toshkent #bahor @ali', tagged: ['ali'],
+    media: [{ url: up.url, kind: 'image', w: 1080, h: 1350 }], caption: 'Toshkent #bahor @alijon', tagged: ['alijon'],
   });
   postId = created.post.id;
   assert.equal(created.post.media.length, 1);
@@ -92,7 +92,7 @@ test('media yuklash, post, like, izoh, saqlash, hashtag', async () => {
   assert.equal(saved.collections[0].name, 'Sayohat');
   const tag = await api('GET', '/api/posts/tag/bahor', ali.token);
   assert.equal(tag.posts.length, 1);
-  const tagged = await api('GET', '/api/users/ali/tagged', vali.token);
+  const tagged = await api('GET', '/api/users/alijon/tagged', vali.token);
   assert.equal(tagged.posts.length, 1);
   const s = await api('GET', '/api/search?q=%23bah', ali.token);
   assert.equal(s.tags[0].tag, 'bahor');
@@ -115,7 +115,7 @@ test('story, yaqin do\'stlar, ko\'rganlar, highlight', async () => {
   const cf = await api('POST', '/api/stories', vali.token, { url: up.url, kind: 'image', closeFriends: true });
   let tray = await api('GET', '/api/stories/tray', ali.token);
   assert.equal(tray.tray[0].stories.length, 1, 'yaqin do\'stlar story\'si ko\'rinmasligi kerak');
-  await api('POST', '/api/users/ali/close-friend', vali.token);
+  await api('POST', '/api/users/alijon/close-friend', vali.token);
   tray = await api('GET', '/api/stories/tray', ali.token);
   assert.equal(tray.tray[0].stories.length, 2);
   await api('POST', `/api/stories/${st.story.id}/view`, ali.token);
@@ -159,14 +159,14 @@ test('DM: real vaqt, o\'qildi, reaksiya, guruh', async () => {
 
 test('bloklash kontentni yashiradi', async () => {
   const { ali, vali } = users;
-  await api('POST', '/api/users/ali/block', vali.token);
+  await api('POST', '/api/users/alijon/block', vali.token);
   const p = await api('GET', `/api/posts/${postId}`, ali.token);
   assert.equal(p.status, 404);
-  const prof = await api('GET', '/api/users/vali', ali.token);
+  const prof = await api('GET', '/api/users/valijon', ali.token);
   assert.equal(prof.status, 404);
   const send = await api('POST', `/api/dm/direct/${vali.user.id}`, ali.token);
   assert.equal(send.status, 403);
-  await api('DELETE', '/api/users/ali/block', vali.token);
+  await api('DELETE', '/api/users/alijon/block', vali.token);
 });
 
 test('explore, reels, tavsiyalar', async () => {
@@ -197,7 +197,7 @@ test('admin: env orqali kirish va boshqaruv', async () => {
   assert.ok(stats.users >= 3);
   const list = await api('GET', '/api/admin/users?q=vali', t);
   const vali = list.users[0];
-  assert.equal(vali.username, 'vali');
+  assert.equal(vali.username, 'valijon');
   const posts = await api('GET', `/api/admin/users/${vali.id}/posts`, t);
   assert.ok(posts.posts.length >= 1);
   const edited = await api('PATCH', `/api/admin/posts/${posts.posts[0].id}`, t, { caption: 'admin tahriri' });
@@ -215,12 +215,125 @@ test('admin: env orqali kirish va boshqaruv', async () => {
   await api('PATCH', `/api/admin/users/${vali.id}`, t, { banned: true });
   const me = await api('GET', '/api/auth/me', users.vali.token);
   assert.equal(me.status, 401);
-  const relog = await api('POST', '/api/auth/login', null, { login: 'vali', password: 'secret12' });
+  const relog = await api('POST', '/api/auth/login', null, { login: 'valijon', password: 'secret12' });
   assert.equal(relog.error, 'banned');
   await api('PATCH', `/api/admin/users/${vali.id}`, t, { banned: false, password: 'newpass12' });
-  const relog2 = await api('POST', '/api/auth/login', null, { login: 'vali', password: 'newpass12' });
+  const relog2 = await api('POST', '/api/auth/login', null, { login: 'valijon', password: 'newpass12' });
   assert.ok(relog2.token);
   const audit = await api('GET', '/api/admin/audit', t);
   assert.ok(audit.entries.some((e) => e.action === 'user_update'));
   assert.ok(!JSON.stringify(audit.entries).includes('newpass12'), 'parol jurnalga yozilmasligi kerak');
+});
+
+test('kontaktlardan topish va video muqova (thumb)', async () => {
+  const reg = (u) => api('POST', '/api/auth/register', null, { username: u, password: 'secret12', email: `${u}@test.uz` });
+  const a = await reg('contacta');
+  const b = await reg('contactb');
+  let r = await api('PATCH', '/api/auth/me', b.token, { phone: '+998 90 123-45-67' });
+  assert.equal(r.status, 200);
+  assert.equal(r.user.phone, '998901234567');
+  r = await api('PATCH', '/api/auth/me', b.token, { phone: '12' });
+  assert.equal(r.status, 400);
+  r = await api('POST', '/api/users/contacts', a.token, { phones: ['90 123 45 67', '+1 555'], emails: ['CONTACTB@test.uz'] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.users.map((u) => u.username), ['contactb']);
+  r = await api('POST', '/api/users/contacts', b.token, { phones: ['901234567'] });
+  assert.equal(r.users.length, 0, "o'zini topmaydi");
+
+  const vid = await api('POST', '/api/media', a.token, Buffer.from('fakevideo'), { 'Content-Type': 'video/mp4' });
+  const img = await api('POST', '/api/media', a.token, Buffer.from('fakeimg'), { 'Content-Type': 'image/jpeg' });
+  r = await api('POST', '/api/posts', a.token, { type: 'reel', media: [{ url: vid.url, kind: 'video', w: 720, h: 1280, thumb: img.url }] });
+  assert.equal(r.status, 200, JSON.stringify(r));
+  assert.equal(r.post.media[0].thumb, img.url);
+  r = await api('POST', '/api/stories', a.token, { url: vid.url, kind: 'video', thumb: img.url });
+  assert.equal(r.story.thumb, img.url);
+});
+
+test('email kod bilan tasdiqlash, parolni tiklash va 6 belgili nom', async () => {
+  const mail = require('../src/mail');
+  const sent = [];
+  mail.setTransport(async (m) => { sent.push(m); });
+  try {
+    let r = await api('POST', '/api/auth/register', null, { username: 'qisqa', email: 'q@test.uz', password: 'secret12' });
+    assert.equal(r.error, 'bad_username', '5 belgili nom qabul qilinmaydi');
+    r = await api('POST', '/api/auth/register', null, { username: 'emailuser', email: 'Mail@Test.uz', password: 'secret12', lang: 'uz' });
+    assert.equal(r.status, 200, JSON.stringify(r));
+    assert.equal(r.verify, true);
+    assert.equal(r.token, undefined, 'kodsiz akkaunt yaratilmaydi');
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].to, 'mail@test.uz');
+    const code = sent[0].text.match(/\d{6}/)[0];
+    r = await api('POST', '/api/auth/code/resend', null, { email: 'mail@test.uz' });
+    assert.equal(r.error, 'code_wait', 'darhol qayta yuborilmaydi');
+    r = await api('POST', '/api/auth/register/verify', null, { email: 'mail@test.uz', code: '000000' === code ? '111111' : '000000' });
+    assert.equal(r.error, 'bad_code');
+    r = await api('POST', '/api/auth/register/verify', null, { email: 'mail@test.uz', code });
+    assert.equal(r.status, 200, JSON.stringify(r));
+    assert.ok(r.token);
+    assert.equal(r.user.username, 'emailuser');
+    r = await api('POST', '/api/auth/register/verify', null, { email: 'mail@test.uz', code });
+    assert.equal(r.error, 'code_expired', 'kod bir marta ishlaydi');
+
+    // foydalanuvchi o'z nomini 6 belgidan qisqa qila olmaydi
+    const tok = r.token;
+    const me = await api('POST', '/api/auth/login', null, { login: 'emailuser', password: 'secret12' });
+    r = await api('PATCH', '/api/auth/me', me.token, { username: 'abc' });
+    assert.equal(r.error, 'bad_username');
+    void tok;
+
+    // parolni tiklash
+    r = await api('POST', '/api/auth/password/forgot', null, { email: 'nobody@test.uz' });
+    assert.equal(r.status, 200);
+    assert.equal(sent.length, 1, "bazada yo'q emailga xat ketmaydi");
+    r = await api('POST', '/api/auth/password/forgot', null, { email: 'mail@test.uz' });
+    assert.equal(sent.length, 2);
+    const rc = sent[1].text.match(/\d{6}/)[0];
+    r = await api('POST', '/api/auth/password/reset', null, { email: 'mail@test.uz', code: rc, password: 'brandnew1' });
+    assert.ok(r.token);
+    r = await api('POST', '/api/auth/login', null, { login: 'emailuser', password: 'brandnew1' });
+    assert.ok(r.token);
+    const old = await api('GET', '/api/auth/me', me.token);
+    assert.equal(old.status, 401, 'eski sessiyalar yopiladi');
+  } finally {
+    mail.setTransport(null);
+  }
+
+  // admin istalgan (qisqa) nom qo'ya oladi
+  process.env.ADMIN_LOGIN = process.env.ADMIN_LOGIN || 'o';
+  const adm = await api('POST', '/api/auth/login', null, { login: process.env.ADMIN_LOGIN, password: process.env.ADMIN_PASSWORD });
+  if (adm.admin) {
+    const u = await api('POST', '/api/auth/login', null, { login: 'emailuser', password: 'brandnew1' });
+    const r = await api('PATCH', `/api/admin/users/${u.user.id}`, adm.token, { username: 'ab' });
+    assert.equal(r.status, 200, JSON.stringify(r));
+  }
+});
+
+test("reels: qiziqishga qarab saralash, ko'rilganlar oxirida, 'qiziq emas'", async () => {
+  const reg = async (u) => (await api('POST', '/api/auth/register', null, { username: u, password: 'secret12', email: `${u}@rl.uz` }));
+  const viewer = await reg('reelviewer');
+  const cat = await reg('catlover');
+  const car = await reg('carlover');
+  const mk = async (who, caption) => {
+    const up = await api('POST', '/api/media', who.token, Buffer.from('00000018', 'hex'), { 'Content-Type': 'video/mp4' });
+    return (await api('POST', '/api/posts', who.token, { type: 'reel', caption, media: [{ url: up.url, kind: 'video' }] })).post;
+  };
+  const cat1 = await mk(cat, 'mushuk #mushuk');
+  const car1 = await mk(car, 'mashina #mashina');
+  const cat2 = await mk(cat, 'yana mushuk #mushuk');
+  const car2 = await mk(car, 'yana mashina #mashina');
+  // tomoshabin mushuklarni uzoq ko'radi va yoqtiradi
+  await api('POST', `/api/posts/${cat1.id}/view`, viewer.token, { ms: 45000 });
+  await api('POST', `/api/posts/${cat1.id}/like`, viewer.token);
+  // mashinani tez o'tkazib yuboradi va "qiziq emas" deydi
+  await api('POST', `/api/posts/${car1.id}/view`, viewer.token, { ms: 500 });
+  await api('POST', `/api/posts/${car1.id}/interest`, viewer.token, { value: -1 });
+
+  const r = await api('GET', '/api/posts/reels?seed=1', viewer.token);
+  assert.equal(r.status, 200, JSON.stringify(r));
+  const ids = r.posts.map((p) => p.id);
+  assert.ok(!ids.includes(car1.id), "'qiziq emas' video chiqmaydi");
+  assert.ok(ids.indexOf(cat2.id) < ids.indexOf(car2.id), 'qiziqqan mavzu yuqorida');
+  assert.ok(ids.indexOf(cat2.id) < ids.indexOf(cat1.id), "ko'rilgan video oxiroqda");
+  const again = await api('GET', '/api/posts/reels?seed=1', viewer.token);
+  assert.deepEqual(again.posts.map((p) => p.id), ids, 'bir xil seed — bir xil tartib');
 });

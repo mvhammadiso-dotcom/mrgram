@@ -27,6 +27,7 @@ class User {
     this.story = 'none',
     this.mutual = const [],
     this.email = '',
+    this.phone = '',
     this.lang = '',
     this.online = false,
     this.reason = '',
@@ -55,6 +56,7 @@ class User {
   String story;
   List<User> mutual;
   String email;
+  String phone;
   String lang;
   bool online;
   String reason;
@@ -81,6 +83,7 @@ class User {
         story: j['story'] == null ? 'none' : _s(j['story']),
         mutual: _l(j['mutual']).map(User.fromJson).toList(),
         email: _s(j['email']),
+        phone: _s(j['phone']),
         lang: _s(j['lang']),
         online: _b(j['online']),
         reason: _s(j['reason']),
@@ -88,15 +91,18 @@ class User {
 }
 
 class MediaItem {
-  MediaItem({required this.url, this.kind = 'image', this.w = 0, this.h = 0});
+  MediaItem({required this.url, this.kind = 'image', this.w = 0, this.h = 0, this.thumb = ''});
   final String url;
+
+  /// Video muqovasi (rasm). Bo'sh bo'lsa — to'rlarda oddiy qora fon ko'rsatiladi
+  final String thumb;
   final String kind;
   final int w;
   final int h;
   bool get isVideo => kind == 'video';
   double get aspect => (w > 0 && h > 0) ? (w / h).clamp(0.8, 1.91) : 1.0;
   factory MediaItem.fromJson(Json j) =>
-      MediaItem(url: _s(j['url']), kind: _s(j['kind']).isEmpty ? 'image' : _s(j['kind']), w: _i(j['w']), h: _i(j['h']));
+      MediaItem(url: _s(j['url']), kind: _s(j['kind']).isEmpty ? 'image' : _s(j['kind']), w: _i(j['w']), h: _i(j['h']), thumb: _s(j['thumb']));
 }
 
 class Post {
@@ -139,6 +145,8 @@ class Post {
   final int createdAt;
 
   bool get isReel => type == 'reel';
+
+  bool get firstIsVideo => media.isNotEmpty && media.first.isVideo;
 
   factory Post.fromJson(Json j) => Post(
         id: _i(j['id']),
@@ -220,10 +228,12 @@ class Story {
     required this.createdAt,
     required this.expiresAt,
     this.viewCount,
+    this.thumb = '',
   });
   final int id;
   final String url;
   final String kind;
+  final String thumb;
   final String caption;
   final bool closeFriends;
   bool seen;
@@ -243,6 +253,7 @@ class Story {
         createdAt: _i(j['createdAt']),
         expiresAt: _i(j['expiresAt']),
         viewCount: j['viewCount'] == null ? null : _i(j['viewCount']),
+        thumb: _s(j['thumb']),
       );
 }
 

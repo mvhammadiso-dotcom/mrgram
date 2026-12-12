@@ -1,6 +1,7 @@
 # Android APK va web versiyani avtomatik yig'ish.
 # APK "Releases" bo'limiga qo'yiladi — telefondan to'g'ridan-to'g'ri yuklab olsa bo'ladi.
-# Server manzili: Settings -> Secrets and variables -> Actions -> Variables -> API_URL
+# Server manzili sukut bo'yicha https://mrgram.onrender.com (boshqasi kerak bo'lsa: Variables -> API_URL).
+# Imzo kaliti: Secrets -> ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
 name: build
 
 on:
@@ -33,11 +34,25 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+      - name: Imzo kaliti
+        working-directory: app/android
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > app/release.jks
+            printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$KEYSTORE_PASS" "$KEY_ALIAS" "$KEYSTORE_PASS" > key.properties
+            echo "Doimiy kalit bilan imzolanadi"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 yo'q — APK vaqtinchalik kalit bilan imzolanadi (yangilashda eski ilovani o'chirish kerak bo'ladi)"
+          fi
       - name: APK yig'ish
         working-directory: app
         run: |
           flutter pub get
-          flutter build apk --release --dart-define=API_URL=${{ vars.API_URL }}
+          flutter build apk --release --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=API_URL=${{ vars.API_URL }}
           cp build/app/outputs/flutter-apk/app-release.apk ../mrgram.apk
       - uses: actions/upload-artifact@v4
         with:

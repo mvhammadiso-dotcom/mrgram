@@ -1,15 +1,39 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'models.dart';
+import 'notifier.dart';
 import 'realtime.dart';
+import 'updater.dart';
+
+/// Qurilmada saqlangan akkaunt (bir nechta akkaunt orasida almashish uchun)
+class SavedAccount {
+  SavedAccount({required this.id, required this.username, required this.avatar, required this.token});
+  final int id;
+  String username;
+  String avatar;
+  String token;
+
+  User get user => User(id: id, username: username, avatar: avatar);
+  Json toJson() => {'id': id, 'username': username, 'avatar': avatar, 'token': token};
+  static SavedAccount fromJson(Json j) => SavedAccount(
+        id: (j['id'] as num).toInt(),
+        username: '${j['username'] ?? ''}',
+        avatar: '${j['avatar'] ?? ''}',
+        token: '${j['token'] ?? ''}',
+      );
+}
 
 /// Ilovaning umumiy holati: kirgan foydalanuvchi, til, mavzu, o'qilmaganlar soni
 class AppState extends ChangeNotifier {
   User? me;
+
+  /// Qurilmadagi barcha akkauntlar (joriy akkaunt ham shu ro'yxatda)
+  List<SavedAccount> accounts = [];
 
   /// Admin rejimi (login/parol serverdagi env'dan tekshiriladi)
   bool isAdmin = false;
@@ -19,17 +43,38 @@ class AppState extends ChangeNotifier {
   int unreadChats = 0;
   bool ready = false;
   StreamSubscription<RtEvent>? _sub;
+  bool _switching = false;
 
   /// Lenta, profil va boshqalar yangilanishi kerak bo'lganda oshiriladi
   int feedVersion = 0;
 
+  /// Yangi APK versiyasi bor (menyuda qizil nuqta)
+  bool get updateAvailable => Updater.instance.available.value != null;
+
+  /// Ilova oldingi planda turibdimi (aks holda real vaqt hodisalari tizim bildirishnomasi bo'lib chiqadi)
+  bool foreground = true;
+
   Future<void> init() async {
+    Updater.instance.available.addListener(notifyListeners);
     await Api.instance.load();
     final p = await SharedPreferences.getInstance();
-    lang = p.getString('lang') ?? _systemLang();
-    themeMode = ThemeMode.values[p.getInt('theme') ?? ThemeMode.system.index];
-    Api.instance.onUnauthorized = logout;
+    int? themeIdx;
+    try {
+      lang = p.getString('lang') ?? _systemLang();
+      themeIdx = p.getInt('theme');
+    } catch (_) {
+      lang = _systemLang();
+    }
+    themeMode = ThemeMode.values[(themeIdx ?? ThemeMode.system.index).clamp(0, ThemeMode.values.length - 1)];
+    Api.instance.onUnauthorized = () {
+      if (!_switching) logout();
+    };
     isAdmin = p.getBool('is_admin') ?? false;
+    try {
+      accounts = ((jsonDecode(p.getString('accounts') ?? '[]') as List).cast<Json>()).map(SavedAccount.fromJson).toList();
+    } catch (_) {
+      accounts = [];
+    }
     if (isAdmin && Api.instance.token != null) {
       try {
         await Api.instance.get('/admin/me');
@@ -44,6 +89,7 @@ class AppState extends ChangeNotifier {
       try {
         final r = await Api.instance.get('/auth/me');
         me = User.fromJson(r['user'] as Json);
+        _rememberAccount(Api.instance.token!, me!);
         _afterLogin();
       } on ApiException catch (e) {
         if (e.status == 401) await Api.instance.setToken(null);
@@ -76,10 +122,52 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> loggedIn(String token, User user) async {
+    Realtime.instance.disconnect();
     await Api.instance.setToken(token);
     me = user;
+    _rememberAccount(token, user);
+    unreadChats = 0;
+    unreadNotifications = 0;
     _afterLogin();
     notifyListeners();
+  }
+
+  void _rememberAccount(String token, User u) {
+    accounts.removeWhere((a) => a.id == u.id);
+    accounts.insert(0, SavedAccount(id: u.id, username: u.username, avatar: u.avatar, token: token));
+    _saveAccounts();
+  }
+
+  Future<void> _saveAccounts() async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString('accounts', jsonEncode([for (final a in accounts) a.toJson()]));
+  }
+
+  /// Boshqa saqlangan akkauntga o'tish. Sessiya eskirgan bo'lsa false qaytadi (akkaunt ro'yxatdan olinadi).
+  Future<bool> switchAccount(SavedAccount a) async {
+    if (a.id == me?.id) return true;
+    final prevToken = Api.instance.token;
+    Realtime.instance.disconnect();
+    _sub?.cancel();
+    await Api.instance.setToken(a.token);
+    _switching = true;
+    try {
+      final r = await Api.instance.get('/auth/me');
+      _switching = false;
+      await loggedIn(a.token, User.fromJson(r['user'] as Json));
+      bumpFeed();
+      return true;
+    } catch (e) {
+      _switching = false;
+      if (e is ApiException && e.status == 401) {
+        accounts.removeWhere((x) => x.id == a.id);
+        _saveAccounts();
+      }
+      await Api.instance.setToken(prevToken);
+      if (me != null) _afterLogin();
+      notifyListeners();
+      return false;
+    }
   }
 
   Future<void> adminLoggedIn(String token) async {
@@ -99,11 +187,42 @@ class AppState extends ChangeNotifier {
       } else if (e.event == 'notification') {
         unreadNotifications++;
         notifyListeners();
+        _systemNotify('notif_last_id', e.data, () async {
+          final id = (e.data['id'] as num?)?.toInt() ?? 0;
+          await Notifier.instance.show(id: id, title: 'mrgram', body: Notifier.notificationText(lang, e.data), payload: 'notifications', lang: lang);
+        });
       } else if (e.event == 'message' || e.event == 'read') {
         refreshCounters();
+        final m = e.data['message'] as Json?;
+        final c = e.data['conversation'] as Json?;
+        if (e.event == 'message' && m != null && c != null && (m['userId'] as num?)?.toInt() != me?.id && c['muted'] != true) {
+          _systemNotify('msg_last_id', m, () async {
+            final from = ((c['members'] as List?) ?? const []).cast<Json>().firstWhere(
+                  (u) => (u['id'] as num).toInt() == (m['userId'] as num?)?.toInt(),
+                  orElse: () => <String, dynamic>{},
+                );
+            final title = '${c['title'] ?? ''}'.isNotEmpty ? '${c['title']}' : '${from['username'] ?? 'mrgram'}';
+            await Notifier.instance.show(
+              id: 500000 + ((c['id'] as num?)?.toInt() ?? 0) % 100000,
+              title: title,
+              body: Notifier.messageText(lang, m),
+              payload: 'chat:${c['id']}',
+              lang: lang,
+            );
+          });
+        }
       }
     });
     refreshCounters();
+  }
+
+  /// Ilova fonda bo'lsa tizim bildirishnomasini ko'rsatadi (id takrorlanmaydi)
+  void _systemNotify(String key, Json data, Future<void> Function() show) {
+    final id = (data['id'] as num?)?.toInt() ?? 0;
+    if (id == 0) return;
+    Notifier.claim(key, id).then((fresh) {
+      if (fresh && !foreground) show();
+    });
   }
 
   Future<void> refreshCounters() async {
@@ -119,13 +238,19 @@ class AppState extends ChangeNotifier {
   Future<void> reloadMe() async {
     try {
       final r = await Api.instance.get('/auth/me');
-      me = User.fromJson(r['user'] as Json);
-      notifyListeners();
+      setMe(User.fromJson(r['user'] as Json));
     } catch (_) {}
   }
 
   void setMe(User u) {
     me = u;
+    for (final a in accounts) {
+      if (a.id == u.id) {
+        a.username = u.username;
+        a.avatar = u.avatar;
+      }
+    }
+    _saveAccounts();
     notifyListeners();
   }
 
@@ -134,10 +259,30 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> logout() async {
+  /// Joriy akkauntdan chiqish. Qurilmada boshqa akkaunt bo'lsa — unga o'tiladi.
+  Future<void> logout({bool all = false}) async {
+    final wasAdmin = isAdmin;
+    final leaving = me?.id;
     try {
       if (Api.instance.token != null) await Api.instance.post(isAdmin ? '/admin/logout' : '/auth/logout');
     } catch (_) {}
+    if (!wasAdmin) {
+      if (all) {
+        for (final a in accounts.where((a) => a.id != leaving)) {
+          Api.instance.postWithToken('/auth/logout', a.token).ignore();
+        }
+        accounts.clear();
+      } else {
+        accounts.removeWhere((a) => a.id == leaving);
+      }
+      await _saveAccounts();
+      me = null;
+      while (accounts.isNotEmpty) {
+        final next = accounts.first;
+        if (await switchAccount(next)) return;
+        if (accounts.contains(next)) break; // tarmoq xatosi — to'xtaymiz
+      }
+    }
     if (isAdmin) {
       isAdmin = false;
       final p = await SharedPreferences.getInstance();

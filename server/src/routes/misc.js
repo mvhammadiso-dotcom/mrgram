@@ -5,6 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const express = require('express');
 const { q, MEDIA_DIR } = require('../db');
+const { uploadMedia } = require('../storage');
 const { now, fail, auth, userMini, followStatus, serializeNotification, int, str } = require('../core');
 
 const r = express.Router();
@@ -42,7 +43,8 @@ r.post('/media', authOrAdmin, express.raw({ type: () => true, limit: `${MAX_MB}m
   if (!Buffer.isBuffer(req.body) || !req.body.length) fail(400, 'empty');
   const name = `${Date.now().toString(36)}${crypto.randomBytes(8).toString('hex')}.${t[0]}`;
   fs.writeFileSync(path.join(MEDIA_DIR, name), req.body);
-  res.json({ url: `/media/${name}`, kind: t[1], size: req.body.length });
+  // bulutli zaxira sozlangan bo'lsa — fayl u yerga ham yozilgach javob beramiz
+  uploadMedia(name, req.body).then(() => res.json({ url: `/media/${name}`, kind: t[1], size: req.body.length }));
 });
 
 r.use(auth);

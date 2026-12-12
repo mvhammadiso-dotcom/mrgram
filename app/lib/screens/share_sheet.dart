@@ -1,14 +1,19 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
+import 'package:photo_manager/photo_manager.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../core/api.dart';
+import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
 import '../ui/glass.dart';
 
 /// Postni DM orqali do'stlarga yuborish
 Future<void> showShareSheet(BuildContext context, Post post) {
-  return showGlassSheet(context, (_) => _ShareView(post: post), full: true);
+  return showGlassSheet(context, (_) => _ShareView(post: post));
 }
 
 class _ShareView extends StatefulWidget {
@@ -84,24 +89,57 @@ class _ShareViewState extends State<_ShareView> {
     }
   }
 
+  String get _link => '${Api.instance.baseUrl}/p/${widget.post.id}';
+
+  Future<void> _toStory() async {
+    final m = widget.post.media.first;
+    try {
+      await Api.instance.post('/stories', {'url': m.url, 'kind': m.kind, if (m.thumb.isNotEmpty) 'thumb': m.thumb});
+      if (!mounted) return;
+      AppScope.read(context).bumpFeed();
+      Navigator.pop(context);
+      toast(context, context.t('added_to_story'));
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    }
+  }
+
+  Future<void> _download() async {
+    final m = widget.post.media.first;
+    Navigator.pop(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final ctx = context;
+    try {
+      final perm = await PhotoManager.requestPermissionExtend();
+      if (!perm.hasAccess) throw Exception();
+      final r = await http.get(Uri.parse(Api.instance.media(m.url)));
+      final name = 'mrgram_${widget.post.id}.${m.isVideo ? 'mp4' : 'jpg'}';
+      await PhotoManager.editor.saveImage(r.bodyBytes, filename: name);
+      if (ctx.mounted) toast(ctx, ctx.t('saved_to_gallery'));
+    } catch (_) {
+      messenger.hideCurrentSnackBar();
+      if (ctx.mounted) toast(ctx, ctx.t('error'));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: MediaQuery.of(context).size.height * 0.75,
+      height: MediaQuery.of(context).size.height * 0.62,
       child: Column(children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
           child: GlassField(
             controller: _q,
             hint: context.t('search'),
-            prefix: Icon(Icons.search_rounded, color: context.fgMuted),
+            prefix: Icon(Icons.search_rounded, size: 20, color: context.fgMuted),
             onChanged: _search,
           ),
         ),
         Expanded(
           child: GridView.builder(
-            padding: const EdgeInsets.all(10),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, childAspectRatio: 0.82),
+            padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, childAspectRatio: 1.08, mainAxisSpacing: 2),
             itemCount: _people.length,
             itemBuilder: (_, i) {
               final u = _people[i];
@@ -110,7 +148,7 @@ class _ShareViewState extends State<_ShareView> {
                 onTap: () => setState(() => sel ? _selected.remove(u.id) : _selected.add(u.id)),
                 child: Column(children: [
                   Stack(children: [
-                    Avatar(user: u, size: 68, ring: 'none'),
+                    Avatar(user: u, size: 62, ring: 'none'),
                     if (sel)
                       Positioned(
                         right: 0,
@@ -139,13 +177,22 @@ class _ShareViewState extends State<_ShareView> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
             child: _selected.isEmpty
-                ? Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                    _QuickAction(icon: Icons.link_rounded, label: context.t('copy_link'), onTap: () {
-                      Clipboard.setData(ClipboardData(text: '${Api.instance.baseUrl}/p/${widget.post.id}'));
-                      Navigator.pop(context);
-                      toast(context, context.t('copy_link'));
-                    }),
-                  ])
+                ? SizedBox(
+                    height: 84,
+                    child: ListView(scrollDirection: Axis.horizontal, children: [
+                      _QuickAction(icon: Icons.add_circle_outline_rounded, label: context.t('add_to_story'), onTap: _toStory),
+                      _QuickAction(icon: Icons.link_rounded, label: context.t('copy_link'), onTap: () {
+                        Clipboard.setData(ClipboardData(text: _link));
+                        Navigator.pop(context);
+                        toast(context, context.t('copy_link'));
+                      }),
+                      _QuickAction(icon: Icons.ios_share_rounded, label: context.t('share'), onTap: () {
+                        SharePlus.instance.share(ShareParams(text: _link, subject: 'mrgram'));
+                      }),
+                      if (!kIsWeb && widget.post.media.isNotEmpty && !widget.post.media.first.isVideo)
+                        _QuickAction(icon: Icons.download_rounded, label: context.t('download'), onTap: _download),
+                    ]),
+                  )
                 : Column(mainAxisSize: MainAxisSize.min, children: [
                     GlassField(controller: _note, hint: context.t('type_message')),
                     const SizedBox(height: 10),
@@ -166,10 +213,13 @@ class _QuickAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GestureDetector(
         onTap: onTap,
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Glass(radius: 28, padding: const EdgeInsets.all(14), child: Icon(icon, color: context.fg)),
-          const SizedBox(height: 6),
-          Text(label, style: TextStyle(fontSize: 12, color: context.fg)),
-        ]),
+        child: SizedBox(
+          width: 76,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Glass(radius: 26, strength: 1.4, shadow: false, child: SizedBox(width: 52, height: 52, child: Icon(icon, size: 24, color: context.fg))),
+            const SizedBox(height: 5),
+            Text(label, maxLines: 2, textAlign: TextAlign.center, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: context.fg)),
+          ]),
+        ),
       );
 }

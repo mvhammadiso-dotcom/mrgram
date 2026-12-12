@@ -1,141 +1,171 @@
-import 'dart:typed_data';
+import 'dart:async';
+import 'dart:io' show File;
 
-import 'package:image_picker/image_picker.dart';
+import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:photo_manager/photo_manager.dart';
 
 import '../core/api.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
+import '../core/permissions.dart';
 import '../ui/common.dart';
+import '../ui/gallery.dart';
 import '../ui/glass.dart';
 import 'search_people_screen.dart';
 
 enum CreateMode { post, story, reel }
 
+/// Yagona yaratish oynasi: pastda Post / Story / Reels rejimlari, kamera va ilova ichidagi galereya
 Future<void> openCreate(BuildContext context, {CreateMode initialMode = CreateMode.post}) {
-  return Navigator.of(context, rootNavigator: true).push(
-    MaterialPageRoute(fullscreenDialog: true, builder: (_) => CreateScreen(initialMode: initialMode)),
-  );
+  return Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(fullscreenDialog: true, builder: (_) => CaptureScreen(initialMode: initialMode)));
 }
 
-class _Picked {
-  _Picked(this.bytes, this.mime, this.isVideo);
-  final Uint8List bytes;
-  final String mime;
-  final bool isVideo;
-  int w = 0;
-  int h = 0;
-}
+const _maxPostItems = 10;
+const _maxReelRecordSec = 90;
+const _maxReelGallerySec = 180;
+const _maxStoryVideoSec = 60;
 
-class CreateScreen extends StatefulWidget {
-  const CreateScreen({super.key, this.initialMode = CreateMode.post});
+class CaptureScreen extends StatefulWidget {
+  const CaptureScreen({super.key, this.initialMode = CreateMode.post});
   final CreateMode initialMode;
   @override
-  State<CreateScreen> createState() => _CreateScreenState();
+  State<CaptureScreen> createState() => _CaptureScreenState();
 }
 
-class _CreateScreenState extends State<CreateScreen> {
+class _CaptureScreenState extends State<CaptureScreen> with WidgetsBindingObserver {
   late CreateMode _mode = widget.initialMode;
-  final List<_Picked> _media = [];
-  final _caption = TextEditingController();
-  final _location = TextEditingController();
-  List<User> _tagged = [];
-  bool _hideLikes = false;
-  bool _commentsOff = false;
-  bool _closeFriends = false;
+
+  // ---- kamera ----
+  List<CameraDescription> _cams = [];
+  CameraController? _cam;
+  int _camIndex = 0;
+  bool _camDenied = false;
+  bool _camFailed = false;
+  bool _flash = false;
+  bool _recording = false;
+  DateTime? _recStart;
+  Timer? _recTimer;
+  double _recProgress = 0;
+
+  /// Post rejimida kamera ochiqmi (aks holda galereya ko'rinadi)
+  bool _postCamera = false;
+
+  // ---- galereya (post) ----
+  final List<AssetEntity> _selected = [];
+  AssetEntity? _preview;
+  bool _multi = false;
   bool _busy = false;
-  double _progress = 0;
-  int _page = 0;
 
-  int get _maxItems => _mode == CreateMode.post ? 10 : 1;
+  bool get _cameraVisible => _mode != CreateMode.post || _postCamera || !DeviceGallery.supported;
+  bool get _wantCamera => _mode != CreateMode.post || _postCamera;
 
-  Future<_Picked> _read(XFile x) async {
-    final bytes = await x.readAsBytes();
-    final mime = x.mimeType ?? mimeFromName(x.name);
-    final video = mime.startsWith('video/');
-    final p = _Picked(bytes, mime, video);
-    if (!video) {
-      try {
-        final img = await decodeImageFromList(bytes);
-        p
-          ..w = img.width
-          ..h = img.height;
-      } catch (_) {}
-    }
-    return p;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (_wantCamera) _initCamera();
   }
 
-  Future<void> _pick(ImageSource source, {bool video = false}) async {
-    final picker = ImagePicker();
-    final files = <XFile>[];
-    try {
-      if (source == ImageSource.camera) {
-        final x = video || _mode == CreateMode.reel
-            ? await picker.pickVideo(source: source, maxDuration: const Duration(seconds: 90))
-            : await picker.pickImage(source: source, maxWidth: 2160, imageQuality: 88);
-        if (x != null) files.add(x);
-      } else if (_mode == CreateMode.reel || video) {
-        final x = await picker.pickVideo(source: source, maxDuration: const Duration(minutes: 3));
-        if (x != null) files.add(x);
-      } else if (_mode == CreateMode.post) {
-        files.addAll(await picker.pickMultipleMedia(maxWidth: 2160, imageQuality: 88, limit: _maxItems - _media.length));
-      } else {
-        final x = await picker.pickMedia(maxWidth: 2160, imageQuality: 88);
-        if (x != null) files.add(x);
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _recTimer?.cancel();
+    _cam?.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final c = _cam;
+    if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused) {
+      if (c != null) {
+        _cam = null;
+        c.dispose();
+        if (mounted) setState(() {});
       }
-    } catch (e) {
-      if (mounted) toast(context, context.err(e));
-      return;
+    } else if (state == AppLifecycleState.resumed && _wantCamera && _cam == null) {
+      _initCamera();
     }
-    if (files.isEmpty) return;
-    final picked = await Future.wait(files.map(_read));
+  }
+
+  Future<void> _initCamera() async {
+    if (_cam != null) return;
+    final ok = await Permissions.camera();
     if (!mounted) return;
-    setState(() {
-      if (_maxItems == 1) _media.clear();
-      _media.addAll(picked.take(_maxItems - _media.length));
-    });
-  }
-
-  Future<void> _share() async {
-    if (_media.isEmpty) return;
-    if (_mode == CreateMode.reel && !_media.first.isVideo) {
-      toast(context, context.t('e_reel_needs_video'));
+    if (!ok) {
+      setState(() => _camDenied = true);
       return;
     }
-    setState(() {
-      _busy = true;
-      _progress = 0;
-    });
     try {
-      final uploaded = <Map<String, dynamic>>[];
-      for (var i = 0; i < _media.length; i++) {
-        final m = _media[i];
-        final r = await Api.instance.upload(m.bytes, m.mime);
-        uploaded.add({'url': r['url'], 'kind': r['kind'], 'w': m.w, 'h': m.h});
-        if (mounted) setState(() => _progress = (i + 1) / (_media.length + 1));
+      if (_cams.isEmpty) _cams = await availableCameras();
+      if (_cams.isEmpty) {
+        setState(() => _camFailed = true);
+        return;
       }
-      if (_mode == CreateMode.story) {
-        await Api.instance.post('/stories', {
-          'url': uploaded.first['url'],
-          'kind': uploaded.first['kind'],
-          'caption': _caption.text.trim(),
-          'closeFriends': _closeFriends,
-        });
-      } else {
-        await Api.instance.post('/posts', {
-          'type': _mode == CreateMode.reel ? 'reel' : 'post',
-          'media': uploaded,
-          'caption': _caption.text.trim(),
-          'location': _location.text.trim(),
-          'tagged': _tagged.map((u) => u.username).toList(),
-          'likesHidden': _hideLikes,
-          'commentsOff': _commentsOff,
-        });
+      _camIndex = _camIndex.clamp(0, _cams.length - 1);
+      final c = CameraController(_cams[_camIndex], ResolutionPreset.high, enableAudio: true);
+      await c.initialize();
+      if (!mounted || !_wantCamera) {
+        await c.dispose();
+        return;
       }
+      setState(() {
+        _cam = c;
+        _camDenied = false;
+        _camFailed = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _camFailed = true);
+    }
+  }
+
+  Future<void> _releaseCamera() async {
+    final c = _cam;
+    _cam = null;
+    await c?.dispose();
+  }
+
+  Future<void> _flip() async {
+    if (_cams.length < 2 || _recording) return;
+    _camIndex = (_camIndex + 1) % _cams.length;
+    await _releaseCamera();
+    if (mounted) setState(() {});
+    await _initCamera();
+  }
+
+  Future<void> _setMode(CreateMode m) async {
+    if (m == _mode || _busy || _recording) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _mode = m;
+      _postCamera = false;
+    });
+    if (_wantCamera) {
+      await _initCamera();
+    } else {
+      await _releaseCamera();
+      if (mounted) setState(() {});
+    }
+  }
+
+  // ---------- suratga olish ----------
+  Future<void> _takePhoto() async {
+    final c = _cam;
+    if (c == null || !c.value.isInitialized || c.value.isTakingPicture || _busy) return;
+    setState(() => _busy = true);
+    try {
+      try {
+        await c.setFlashMode(_flash ? FlashMode.always : FlashMode.off);
+      } catch (_) {}
+      final x = await c.takePicture();
+      final p = await pickedFromXFile(x);
       if (!mounted) return;
-      AppScope.read(context).bumpFeed();
-      Navigator.pop(context);
+      if (_mode == CreateMode.reel) return;
+      await _proceed([p]);
     } catch (e) {
       if (mounted) toast(context, context.err(e));
     } finally {
@@ -143,229 +173,869 @@ class _CreateScreenState extends State<CreateScreen> {
     }
   }
 
-  Widget _modeSwitch() {
-    final modes = [
-      (CreateMode.post, context.t('post'), Icons.grid_on_rounded),
-      (CreateMode.story, context.t('story'), Icons.auto_awesome_rounded),
-      (CreateMode.reel, context.t('reels'), Icons.smart_display_outlined),
-    ];
-    return Glass(
-      radius: 24,
-      padding: const EdgeInsets.all(4),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        for (final m in modes)
-          GestureDetector(
-            onTap: _busy
-                ? null
-                : () => setState(() {
-                      _mode = m.$1;
-                      if (_media.length > _maxItems) _media.removeRange(_maxItems, _media.length);
-                      _page = 0;
-                    }),
-            child: SelectPill(
-              selected: _mode == m.$1,
-              radius: 20,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              child: Row(children: [
-                Icon(m.$3, size: 16, color: context.pillFg(_mode == m.$1)),
-                const SizedBox(width: 6),
-                Text(m.$2, style: TextStyle(fontWeight: FontWeight.w600, color: context.pillFg(_mode == m.$1))),
-              ]),
-            ),
-          ),
-      ]),
-    );
+  Future<void> _startRecording() async {
+    final c = _cam;
+    if (c == null || !c.value.isInitialized || _recording || _busy) return;
+    try {
+      try {
+        await c.setFlashMode(_flash ? FlashMode.torch : FlashMode.off);
+      } catch (_) {}
+      await c.startVideoRecording();
+      HapticFeedback.mediumImpact();
+      final max = _mode == CreateMode.reel ? _maxReelRecordSec : _maxStoryVideoSec;
+      setState(() {
+        _recording = true;
+        _recStart = DateTime.now();
+        _recProgress = 0;
+      });
+      _recTimer = Timer.periodic(const Duration(milliseconds: 100), (_) {
+        final s = DateTime.now().difference(_recStart!).inMilliseconds / 1000;
+        if (s >= max) {
+          _stopRecording();
+        } else if (mounted) {
+          setState(() => _recProgress = s / max);
+        }
+      });
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    }
   }
 
-  Widget _preview() {
-    final aspect = _mode == CreateMode.post
-        ? (_media.first.w > 0 ? (_media.first.w / _media.first.h).clamp(0.8, 1.91) : 1.0)
-        : 9 / 16;
-    return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * (_mode == CreateMode.post ? 0.5 : 0.55)),
-        child: AspectRatio(
-          aspectRatio: aspect.toDouble(),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: Stack(fit: StackFit.expand, children: [
-              PageView.builder(
-                itemCount: _media.length,
-                onPageChanged: (i) => setState(() => _page = i),
-                itemBuilder: (_, i) {
-                  final m = _media[i];
-                  if (m.isVideo) {
-                    return Container(
-                      color: Colors.black,
-                      child: const Center(child: Icon(Icons.play_circle_fill_rounded, color: Colors.white, size: 64)),
-                    );
-                  }
-                  return Image.memory(m.bytes, fit: BoxFit.cover);
-                },
+  Future<void> _stopRecording() async {
+    final c = _cam;
+    _recTimer?.cancel();
+    _recTimer = null;
+    if (c == null || !_recording) return;
+    final secs = DateTime.now().difference(_recStart ?? DateTime.now()).inSeconds;
+    setState(() {
+      _recording = false;
+      _busy = true;
+    });
+    try {
+      final x = await c.stopVideoRecording();
+      try {
+        await c.setFlashMode(FlashMode.off);
+      } catch (_) {}
+      final p = await pickedFromXFile(x);
+      final v = Picked(
+        bytes: p.bytes,
+        mime: p.mime.startsWith('video/') ? p.mime : 'video/mp4',
+        isVideo: true,
+        durationSec: secs,
+        path: p.path,
+        w: 720,
+        h: 1280,
+      );
+      v.thumb = await _thumbForRecorded(x);
+      if (mounted) await _proceed([v]);
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Yozilgan videoni galereyaga saqlab, undan muqova olish (faqat telefonda)
+  Future<Uint8List?> _thumbForRecorded(XFile x) async {
+    if (kIsWeb) return null;
+    try {
+      final a = await PhotoManager.editor.saveVideo(File(x.path), title: 'mrgram_${DateTime.now().millisecondsSinceEpoch}.mp4');
+      return await a.thumbnailDataWithSize(const ThumbnailSize(540, 960), format: ThumbnailFormat.jpeg, quality: 80);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  // ---------- galereya ----------
+  void _onAssetTap(AssetEntity a) {
+    if (_mode != CreateMode.post) return;
+    setState(() {
+      if (_multi) {
+        final i = _selected.indexWhere((x) => x.id == a.id);
+        if (i >= 0) {
+          if (_preview?.id == a.id) {
+            _selected.removeAt(i);
+            _preview = _selected.isEmpty ? null : _selected.last;
+          } else {
+            _preview = a;
+          }
+        } else if (_selected.length < _maxPostItems) {
+          _selected.add(a);
+          _preview = a;
+        }
+      } else {
+        _selected
+          ..clear()
+          ..add(a);
+        _preview = a;
+      }
+    });
+  }
+
+  Future<void> _postNext() async {
+    if (_selected.isEmpty || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final picked = <Picked>[];
+      for (final a in _selected) {
+        final p = await DeviceGallery.read(a);
+        if (p != null) picked.add(p);
+      }
+      if (picked.isNotEmpty && mounted) await _proceed(picked);
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Story/Reels: pastdagi galereya tugmasi — ilova ichidagi galereya oynasi
+  Future<void> _openGallerySheet() async {
+    if (!DeviceGallery.supported) {
+      final list = await pickWithSystem(multiple: _mode == CreateMode.post, videoOnly: _mode == CreateMode.reel, limit: _maxPostItems);
+      if (list.isNotEmpty && mounted) await _proceed(list);
+      return;
+    }
+    final a = await showGlassSheet<AssetEntity>(
+      context,
+      (ctx) => SizedBox(
+        height: MediaQuery.of(ctx).size.height * 0.75,
+        child: GalleryGrid(
+          type: _mode == CreateMode.reel ? RequestType.video : RequestType.common,
+          columns: 3,
+          toolbarActions: const [],
+          onTap: (a) => Navigator.pop(ctx, a),
+        ),
+      ),
+      full: true,
+    );
+    if (a == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final p = await DeviceGallery.read(a);
+      if (p != null && mounted) await _proceed([p]);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _pickSystem() async {
+    final list = await pickWithSystem(multiple: _mode == CreateMode.post, videoOnly: _mode == CreateMode.reel, limit: _maxPostItems);
+    if (list.isNotEmpty && mounted) await _proceed(list);
+  }
+
+  /// Keyingi qadam: post/reels — tafsilotlar, story — story oynasi
+  Future<void> _proceed(List<Picked> media) async {
+    if (_mode == CreateMode.reel) {
+      final v = media.first;
+      if (!v.isVideo) {
+        toast(context, context.t('e_reel_needs_video'));
+        return;
+      }
+      if (v.durationSec > _maxReelGallerySec) {
+        toast(context, context.t('video_too_long', {'n': '$_maxReelGallerySec'}));
+        return;
+      }
+    }
+    if (_mode == CreateMode.story && media.first.isVideo && media.first.durationSec > _maxStoryVideoSec) {
+      toast(context, context.t('video_too_long', {'n': '$_maxStoryVideoSec'}));
+      return;
+    }
+    final page = _mode == CreateMode.story ? StoryComposeScreen(media: media.first) : PostDetailsScreen(media: media, reel: _mode == CreateMode.reel);
+    final done = await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => page));
+    if (done == true && mounted) Navigator.pop(context);
+  }
+
+  // ---------- ko'rinish ----------
+  @override
+  Widget build(BuildContext context) {
+    final camera = _cameraVisible;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: camera ? SystemUiOverlayStyle.light : (context.isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark),
+      child: Scaffold(
+        backgroundColor: camera ? Colors.black : context.bg,
+        body: Stack(
+          children: [
+            Positioned.fill(child: camera ? _cameraView() : _postGallery()),
+            Positioned(left: 0, right: 0, bottom: 0, child: SafeArea(top: false, child: _modeBar(camera))),
+            if (_busy)
+              const Positioned.fill(
+                child: ColoredBox(color: Colors.black38, child: Loader()),
               ),
-              if (_media.length > 1)
-                Positioned(
-                  top: 10,
-                  right: 10,
-                  child: Glass(
-                    radius: 14,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    child: Text('${_page + 1}/${_media.length}',
-                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
-                  ),
-                ),
-              Positioned(
-                top: 10,
-                left: 10,
-                child: GestureDetector(
-                  onTap: () => setState(() {
-                    _media.removeAt(_page.clamp(0, _media.length - 1));
-                    _page = 0;
-                  }),
-                  child: const Glass(radius: 18, padding: EdgeInsets.all(6), child: Icon(Icons.close_rounded, color: Colors.white, size: 20)),
-                ),
-              ),
-            ]),
-          ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _pickers() {
-    return Wrap(spacing: 10, runSpacing: 10, alignment: WrapAlignment.center, children: [
-      GlassButton(
-        label: context.t('gallery'),
-        icon: Icons.photo_library_outlined,
-        expand: false,
-        primary: _media.isEmpty,
-        onTap: () => _pick(ImageSource.gallery),
+  Widget _modeBar(bool onCamera) {
+    final modes = [(CreateMode.post, context.t('post')), (CreateMode.story, context.t('story')), (CreateMode.reel, context.t('reels'))];
+    final bar = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final m in modes)
+          GestureDetector(
+            onTap: () => _setMode(m.$1),
+            behavior: HitTestBehavior.opaque,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: SelectPill(
+                selected: _mode == m.$1,
+                radius: 18,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                child: Text(
+                  m.$2.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 13,
+                    letterSpacing: 0.6,
+                    fontWeight: FontWeight.w700,
+                    color: _mode == m.$1 ? context.onPill : (onCamera ? Colors.white70 : context.fgMuted),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10, top: 6),
+      child: Center(
+        child: onCamera
+            ? MediaGlass(radius: 24, padding: const EdgeInsets.all(4), child: bar)
+            : Glass(radius: 24, blur: 20, strength: 1.3, padding: const EdgeInsets.all(4), child: bar),
       ),
-      GlassButton(label: context.t('camera'), icon: Icons.photo_camera_outlined, expand: false, primary: false,
-          onTap: () => _pick(ImageSource.camera)),
-      if (_mode != CreateMode.reel)
-        GlassButton(label: context.t('video'), icon: Icons.videocam_outlined, expand: false, primary: false,
-            onTap: () => _pick(ImageSource.camera, video: true)),
-    ]);
+    );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final title = switch (_mode) {
-      CreateMode.post => context.t('new_post'),
-      CreateMode.story => context.t('new_story'),
-      CreateMode.reel => context.t('new_reel'),
-    };
-    return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: GlassTopBar(
-        title: title,
-        leading: GlassIconButton(icon: Icons.close_rounded, onTap: _busy ? null : () => Navigator.pop(context)),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: GlassButton(
-              label: context.t('share'),
-              expand: false,
-              height: 36,
-              loading: _busy,
-              onTap: _media.isEmpty ? null : _share,
+  // ---- post: galereya ----
+  Widget _postGallery() {
+    final w = MediaQuery.of(context).size.width;
+    final previewH = (MediaQuery.of(context).size.height * 0.42).clamp(200.0, w);
+    return SafeArea(
+      bottom: false,
+      child: Column(
+        children: [
+          SizedBox(
+            height: 52,
+            child: Row(
+              children: [
+                GlassIconButton(icon: Icons.close_rounded, onTap: () => Navigator.pop(context)),
+                Expanded(
+                  child: Text(
+                    context.t('new_post'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: context.fg),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: GlassButton(label: context.t('next'), expand: false, height: 36, onTap: _selected.isEmpty ? null : _postNext),
+                ),
+              ],
+            ),
+          ),
+          SizedBox(
+            height: previewH,
+            width: double.infinity,
+            child: _preview == null
+                ? ColoredBox(color: context.isDark ? const Color(0xFF0E0E10) : const Color(0xFFF2F2F4))
+                : AssetThumb(key: ValueKey(_preview!.id), asset: _preview!, size: 1080),
+          ),
+          Expanded(
+            child: GalleryGrid(
+              type: RequestType.common,
+              multi: _multi,
+              selected: _selected.map((a) => a.id).toList(),
+              padding: const EdgeInsets.only(bottom: 90),
+              onTap: _onAssetTap,
+              onLoaded: (list) {
+                if (_preview == null && list.isNotEmpty) _onAssetTap(list.first);
+              },
+              toolbarActions: [
+                _roundAction(
+                  icon: Icons.filter_none_rounded,
+                  active: _multi,
+                  onTap: () => setState(() {
+                    _multi = !_multi;
+                    if (!_multi && _selected.length > 1) {
+                      final keep = _preview ?? _selected.first;
+                      _selected
+                        ..clear()
+                        ..add(keep);
+                    }
+                  }),
+                ),
+                const SizedBox(width: 8),
+                _roundAction(
+                  icon: Icons.photo_camera_outlined,
+                  onTap: () async {
+                    setState(() => _postCamera = true);
+                    await _initCamera();
+                  },
+                ),
+              ],
             ),
           ),
         ],
       ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(14, topInset(context), 14, 40),
-        children: [
-          Center(child: _modeSwitch()),
-          const SizedBox(height: 14),
-          if (_busy) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: LinearProgressIndicator(value: _progress == 0 ? null : _progress, minHeight: 4),
+    );
+  }
+
+  Widget _roundAction({required IconData icon, required VoidCallback onTap, bool active = false}) => GestureDetector(
+    onTap: onTap,
+    child: active
+        ? GlassPill(circle: true, width: 38, height: 38, shadow: false, child: Icon(icon, size: 19, color: context.onPill))
+        : Glass(
+            radius: 19,
+            strength: 1.4,
+            child: SizedBox(width: 38, height: 38, child: Icon(icon, size: 19, color: context.fg)),
+          ),
+  );
+
+  // ---- kamera ----
+  Widget _cameraView() {
+    final c = _cam;
+    Widget preview;
+    if (_camDenied) {
+      preview = _cameraMessage(
+        context.t('perm_camera_needed'),
+        action: context.t('allow'),
+        onAction: () {
+          setState(() => _camDenied = false);
+          _initCamera();
+        },
+      );
+    } else if (_camFailed) {
+      preview = _cameraMessage(context.t('no_camera'), action: context.t('choose_from_device'), onAction: _pickSystem);
+    } else if (c == null || !c.value.isInitialized) {
+      preview = const Loader();
+    } else {
+      preview = LayoutBuilder(
+        builder: (context, box) {
+          final portrait = 1 / c.value.aspectRatio;
+          final screen = box.maxWidth / box.maxHeight;
+          final scale = screen > portrait ? screen / portrait : portrait / screen;
+          return ClipRect(
+            child: Transform.scale(
+              scale: scale,
+              child: Center(child: CameraPreview(c)),
             ),
-            const SizedBox(height: 6),
-            Center(child: Text(context.t('posting'), style: TextStyle(color: context.fgMuted))),
-            const SizedBox(height: 10),
-          ],
-          if (_media.isEmpty)
-            Glass(
-              radius: 30,
-              padding: const EdgeInsets.symmetric(vertical: 50, horizontal: 20),
-              child: Column(children: [
-                Icon(
-                  _mode == CreateMode.reel ? Icons.smart_display_outlined : Icons.add_photo_alternate_outlined,
-                  size: 64,
-                  color: context.fg,
+          );
+        },
+      );
+    }
+    final story = _mode == CreateMode.story;
+    final reel = _mode == CreateMode.reel;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ClipRRect(borderRadius: BorderRadius.circular(kIsWeb ? 0 : 18), child: preview),
+        // yuqori tugmalar
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          child: SafeArea(
+            bottom: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+              child: Row(
+                children: [
+                  _camButton(_postCamera ? Icons.arrow_back_ios_new_rounded : Icons.close_rounded, () async {
+                    if (_recording) return;
+                    if (_postCamera) {
+                      setState(() => _postCamera = false);
+                      await _releaseCamera();
+                      if (mounted) setState(() {});
+                    } else {
+                      Navigator.pop(context);
+                    }
+                  }),
+                  const Spacer(),
+                  if (reel && _recording)
+                    MediaGlass(
+                      radius: 14,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(color: Brand.like, shape: BoxShape.circle),
+                          ),
+                          const SizedBox(width: 6),
+                          Text('${(_recProgress * _maxReelRecordSec).floor()}s', style: const TextStyle(fontWeight: FontWeight.w700)),
+                        ],
+                      ),
+                    ),
+                  const Spacer(),
+                  _camButton(_flash ? Icons.flash_on_rounded : Icons.flash_off_rounded, () => setState(() => _flash = !_flash)),
+                ],
+              ),
+            ),
+          ),
+        ),
+        // pastki boshqaruv
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: MediaQuery.of(context).padding.bottom + 66,
+          child: Column(
+            children: [
+              if (!_recording && c != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 14),
+                  child: Text(
+                    reel ? context.t('tap_record_hint') : (story ? context.t('tap_hold_hint') : ''),
+                    style: const TextStyle(color: Colors.white70, fontSize: 13, shadows: [Shadow(blurRadius: 8)]),
+                  ),
                 ),
-                const SizedBox(height: 12),
-                Text(context.t('select_media'), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: context.fg)),
-                const SizedBox(height: 18),
-                _pickers(),
-              ]),
-            )
-          else ...[
-            _preview(),
-            if (_mode == CreateMode.post && _media.length < _maxItems)
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Center(
-                  child: TextButton.icon(
-                    onPressed: () => _pick(ImageSource.gallery),
-                    icon: const Icon(Icons.add_rounded),
-                    label: Text(context.t('add_more')),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _galleryButton(),
+                  _shutter(reel: reel, story: story),
+                  _camButton(Icons.flip_camera_ios_outlined, _flip, size: 52),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _cameraMessage(String text, {required String action, required VoidCallback onAction}) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.no_photography_outlined, color: Colors.white, size: 48),
+          const SizedBox(height: 12),
+          Text(
+            text,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 16),
+          Theme(
+            data: buildTheme(Brightness.dark),
+            child: GlassButton(label: action, expand: false, onTap: onAction),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _camButton(IconData icon, VoidCallback onTap, {double size = 44}) => GestureDetector(
+    onTap: onTap,
+    child: MediaGlass(
+      circle: true,
+      padding: EdgeInsets.all(size * 0.24),
+      child: Icon(icon, size: size * 0.48),
+    ),
+  );
+
+  Widget _galleryButton() => GestureDetector(
+    onTap: _recording ? null : _openGallerySheet,
+    child: Container(
+      width: 52,
+      height: 52,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white, width: 2),
+        color: Colors.white10,
+      ),
+      child: const Icon(Icons.photo_library_outlined, color: Colors.white),
+    ),
+  );
+
+  Widget _shutter({required bool reel, required bool story}) {
+    const size = 80.0;
+    final ring = Stack(
+      alignment: Alignment.center,
+      children: [
+        SizedBox(
+          width: size,
+          height: size,
+          child: CircularProgressIndicator(
+            value: _recording ? _recProgress : 1,
+            strokeWidth: 4,
+            color: _recording ? Brand.like : Colors.white,
+            backgroundColor: Colors.white24,
+          ),
+        ),
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          width: _recording ? 34 : 64,
+          height: _recording ? 34 : 64,
+          decoration: BoxDecoration(color: reel || _recording ? Brand.like : Colors.white, borderRadius: BorderRadius.circular(_recording ? 9 : 32)),
+        ),
+      ],
+    );
+    if (reel) {
+      return GestureDetector(onTap: _recording ? _stopRecording : _startRecording, child: ring);
+    }
+    return GestureDetector(
+      onTap: _takePhoto,
+      onLongPressStart: story ? (_) => _startRecording() : null,
+      onLongPressEnd: story ? (_) => _stopRecording() : null,
+      child: ring,
+    );
+  }
+}
+
+// ======================= post / reels tafsilotlari =======================
+class PostDetailsScreen extends StatefulWidget {
+  const PostDetailsScreen({super.key, required this.media, this.reel = false});
+  final List<Picked> media;
+  final bool reel;
+  @override
+  State<PostDetailsScreen> createState() => _PostDetailsScreenState();
+}
+
+class _PostDetailsScreenState extends State<PostDetailsScreen> {
+  late final List<Picked> _media = List.of(widget.media);
+  final _caption = TextEditingController();
+  final _location = TextEditingController();
+  List<User> _tagged = [];
+  bool _hideLikes = false;
+  bool _commentsOff = false;
+  bool _busy = false;
+  double _progress = 0;
+
+  Future<void> _share() async {
+    if (_media.isEmpty || _busy) return;
+    setState(() {
+      _busy = true;
+      _progress = 0;
+    });
+    try {
+      final uploaded = <Map<String, dynamic>>[];
+      final steps = _media.length + 1;
+      for (var i = 0; i < _media.length; i++) {
+        final m = _media[i];
+        final r = await Api.instance.upload(m.bytes, m.mime);
+        String? thumb;
+        if (m.isVideo && m.thumb != null) {
+          thumb = (await Api.instance.upload(m.thumb!, 'image/jpeg'))['url'] as String?;
+        }
+        uploaded.add({'url': r['url'], 'kind': r['kind'], 'w': m.w, 'h': m.h, 'thumb': ?thumb});
+        if (mounted) setState(() => _progress = (i + 1) / steps);
+      }
+      await Api.instance.post('/posts', {
+        'type': widget.reel ? 'reel' : 'post',
+        'media': uploaded,
+        'caption': _caption.text.trim(),
+        'location': _location.text.trim(),
+        'tagged': _tagged.map((u) => u.username).toList(),
+        'likesHidden': _hideLikes,
+        'commentsOff': _commentsOff,
+      });
+      if (!mounted) return;
+      AppScope.read(context).bumpFeed();
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _thumb(Picked m) {
+    final img = m.isVideo ? m.thumb : m.bytes;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        if (img != null) Image.memory(img, fit: BoxFit.cover) else const ColoredBox(color: Colors.black),
+        if (m.isVideo)
+          const Center(
+            child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 44, shadows: [Shadow(blurRadius: 10)]),
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: GlassTopBar(title: widget.reel ? context.t('new_reel') : context.t('new_post')),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(14, topInset(context), 14, 120),
+        children: [
+          SizedBox(
+            height: widget.reel ? 300 : 220,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _media.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 8),
+              itemBuilder: (_, i) {
+                final m = _media[i];
+                final ar = widget.reel ? 9 / 16 : m.aspect.clamp(0.8, 1.91).toDouble();
+                return ClipRRect(
+                  borderRadius: BorderRadius.circular(18),
+                  child: AspectRatio(
+                    aspectRatio: ar,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        _thumb(m),
+                        if (_media.length > 1)
+                          Positioned(
+                            top: 6,
+                            right: 6,
+                            child: GestureDetector(
+                              onTap: () => setState(() => _media.removeAt(i)),
+                              child: const MediaGlass(circle: true, padding: EdgeInsets.all(4), child: Icon(Icons.close_rounded, size: 16)),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 14),
+          GlassField(controller: _caption, hint: context.t('caption_hint'), maxLines: 6, maxLength: 2200),
+          const SizedBox(height: 12),
+          Glass(
+            radius: 22,
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Column(
+              children: [
+                ListTile(
+                  leading: Icon(Icons.place_outlined, color: context.fg),
+                  title: TextField(
+                    controller: _location,
+                    style: TextStyle(color: context.fg),
+                    decoration: InputDecoration(hintText: context.t('location'), border: InputBorder.none, isDense: true),
+                  ),
+                ),
+                ListTile(
+                  leading: Icon(Icons.person_add_alt_outlined, color: context.fg),
+                  title: Text(context.t('tag_people'), style: TextStyle(color: context.fg)),
+                  subtitle: _tagged.isEmpty ? null : Text(_tagged.map((u) => '@${u.username}').join(', '), style: TextStyle(color: context.fgMuted)),
+                  trailing: Icon(Icons.chevron_right_rounded, color: context.fgMuted),
+                  onTap: () async {
+                    final r = await push<List<User>>(context, SearchPeopleScreen(multi: true, title: context.t('tag_people'), initial: _tagged));
+                    if (r != null) setState(() => _tagged = r);
+                  },
+                ),
+                SwitchListTile(
+                  secondary: Icon(Icons.favorite_border_rounded, color: context.fg),
+                  title: Text(context.t('hide_likes'), style: TextStyle(color: context.fg)),
+                  value: _hideLikes,
+                  onChanged: (v) => setState(() => _hideLikes = v),
+                ),
+                SwitchListTile(
+                  secondary: Icon(Icons.comments_disabled_outlined, color: context.fg),
+                  title: Text(context.t('turn_off_comments'), style: TextStyle(color: context.fg)),
+                  value: _commentsOff,
+                  onChanged: (v) => setState(() => _commentsOff = v),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (_busy) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(value: _progress == 0 ? null : _progress, minHeight: 4),
+                ),
+                const SizedBox(height: 8),
+              ],
+              GlassButton(label: context.t('share'), loading: _busy, onTap: _media.isEmpty ? null : _share, height: 52),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ======================= story =======================
+class StoryComposeScreen extends StatefulWidget {
+  const StoryComposeScreen({super.key, required this.media});
+  final Picked media;
+  @override
+  State<StoryComposeScreen> createState() => _StoryComposeScreenState();
+}
+
+class _StoryComposeScreenState extends State<StoryComposeScreen> {
+  final _caption = TextEditingController();
+  bool _busy = false;
+  bool _editing = false;
+
+  Future<void> _share({required bool closeFriends}) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final m = widget.media;
+      final r = await Api.instance.upload(m.bytes, m.mime);
+      String? thumb;
+      if (m.isVideo && m.thumb != null) {
+        thumb = (await Api.instance.upload(m.thumb!, 'image/jpeg'))['url'] as String?;
+      }
+      await Api.instance.post('/stories', {'url': r['url'], 'kind': r['kind'], 'caption': _caption.text.trim(), 'closeFriends': closeFriends, 'thumb': ?thumb});
+      if (!mounted) return;
+      AppScope.read(context).bumpFeed();
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final m = widget.media;
+    final img = m.isVideo ? m.thumb : m.bytes;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Theme(
+        data: buildTheme(Brightness.dark),
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          resizeToAvoidBottomInset: true,
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: img != null ? Image.memory(img, fit: BoxFit.cover) : const ColoredBox(color: Color(0xFF111111)),
+              ),
+              if (m.isVideo) const Center(child: Icon(Icons.play_circle_outline_rounded, color: Colors.white70, size: 72)),
+              // matn
+              Center(
+                child: GestureDetector(
+                  onTap: () => setState(() => _editing = true),
+                  child: _editing
+                      ? Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: MediaGlass(
+                            radius: 18,
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                            child: TextField(
+                              controller: _caption,
+                              autofocus: true,
+                              maxLength: 300,
+                              maxLines: 4,
+                              minLines: 1,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700),
+                              decoration: const InputDecoration(border: InputBorder.none, counterText: ''),
+                              onSubmitted: (_) => setState(() => _editing = false),
+                            ),
+                          ),
+                        )
+                      : _caption.text.isEmpty
+                      ? const SizedBox(width: 200, height: 200)
+                      : MediaGlass(
+                          radius: 18,
+                          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                          child: Text(
+                            _caption.text,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                ),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+                    child: Row(
+                      children: [
+                        GestureDetector(
+                          onTap: () => Navigator.pop(context),
+                          child: const MediaGlass(circle: true, padding: EdgeInsets.all(10), child: Icon(Icons.arrow_back_ios_new_rounded, size: 20)),
+                        ),
+                        const Spacer(),
+                        GestureDetector(
+                          onTap: () => setState(() => _editing = !_editing),
+                          child: const MediaGlass(circle: true, padding: EdgeInsets.all(10), child: Icon(Icons.text_fields_rounded, size: 22)),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            const SizedBox(height: 12),
-            GlassField(controller: _caption, hint: context.t('caption_hint'), maxLines: 6, maxLength: _mode == CreateMode.story ? 300 : 2200),
-            const SizedBox(height: 12),
-            Glass(
-              radius: 24,
-              padding: const EdgeInsets.symmetric(vertical: 4),
-              child: Column(children: [
-                if (_mode != CreateMode.story) ...[
-                  ListTile(
-                    leading: Icon(Icons.place_outlined, color: context.fg),
-                    title: TextField(
-                      controller: _location,
-                      style: TextStyle(color: context.fg),
-                      decoration: InputDecoration(hintText: context.t('location'), border: InputBorder.none, isDense: true),
+              Positioned(
+                left: 12,
+                right: 12,
+                bottom: MediaQuery.of(context).padding.bottom + 14,
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => _share(closeFriends: false),
+                        child: GlassPill(
+                          height: 50,
+                          radius: 25,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Avatar(user: AppScope.of(context).me, size: 26, ring: 'none'),
+                              const SizedBox(width: 8),
+                              Text(
+                                context.t('your_story'),
+                                style: TextStyle(color: context.onPill, fontWeight: FontWeight.w700),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                  ListTile(
-                    leading: Icon(Icons.person_add_alt_outlined, color: context.fg),
-                    title: Text(context.t('tag_people'), style: TextStyle(color: context.fg)),
-                    subtitle: _tagged.isEmpty ? null : Text(_tagged.map((u) => '@${u.username}').join(', '), style: TextStyle(color: context.fgMuted)),
-                    trailing: Icon(Icons.chevron_right_rounded, color: context.fgMuted),
-                    onTap: () async {
-                      final r = await push<List<User>>(context, SearchPeopleScreen(multi: true, title: context.t('tag_people'), initial: _tagged));
-                      if (r != null) setState(() => _tagged = r);
-                    },
-                  ),
-                  SwitchListTile(
-                    secondary: Icon(Icons.favorite_border_rounded, color: context.fg),
-                    title: Text(context.t('hide_likes'), style: TextStyle(color: context.fg)),
-                    value: _hideLikes,
-                    onChanged: (v) => setState(() => _hideLikes = v),
-                  ),
-                  SwitchListTile(
-                    secondary: Icon(Icons.comments_disabled_outlined, color: context.fg),
-                    title: Text(context.t('turn_off_comments'), style: TextStyle(color: context.fg)),
-                    value: _commentsOff,
-                    onChanged: (v) => setState(() => _commentsOff = v),
-                  ),
-                ] else
-                  SwitchListTile(
-                    secondary: const Icon(Icons.stars_rounded, color: Color(0xFF10B981)),
-                    title: Text(context.t('close_friends_only'), style: TextStyle(color: context.fg)),
-                    value: _closeFriends,
-                    onChanged: (v) => setState(() => _closeFriends = v),
-                  ),
-              ]),
-            ),
-          ],
-        ],
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: GestureDetector(
+                        onTap: () => _share(closeFriends: true),
+                        child: Container(
+                          height: 50,
+                          decoration: BoxDecoration(gradient: Brand.closeFriends, borderRadius: BorderRadius.circular(25)),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const Icon(Icons.star_rounded, color: Colors.white, size: 20),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  context.t('close_friends'),
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (_busy)
+                const Positioned.fill(
+                  child: ColoredBox(color: Colors.black45, child: Loader()),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -387,10 +1057,7 @@ class _EditPostScreenState extends State<EditPostScreen> {
   Future<void> _save() async {
     setState(() => _busy = true);
     try {
-      final r = await Api.instance.patch('/posts/${widget.post.id}', {
-        'caption': _caption.text.trim(),
-        'location': _location.text.trim(),
-      });
+      final r = await Api.instance.patch('/posts/${widget.post.id}', {'caption': _caption.text.trim(), 'location': _location.text.trim()});
       if (mounted) Navigator.pop(context, Post.fromJson(r['post'] as Json));
     } catch (e) {
       if (mounted) toast(context, context.err(e));
@@ -404,21 +1071,31 @@ class _EditPostScreenState extends State<EditPostScreen> {
     final m = widget.post.media.first;
     return Scaffold(
       extendBodyBehindAppBar: true,
-      appBar: GlassTopBar(title: context.t('edit_info'), actions: [
-        Padding(
-          padding: const EdgeInsets.only(right: 6),
-          child: GlassButton(label: context.t('done'), expand: false, height: 36, loading: _busy, onTap: _save),
-        ),
-      ]),
+      appBar: GlassTopBar(
+        title: context.t('edit_info'),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: GlassButton(label: context.t('done'), expand: false, height: 36, loading: _busy, onTap: _save),
+          ),
+        ],
+      ),
       body: ListView(
         padding: EdgeInsets.fromLTRB(14, topInset(context), 14, 40),
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(24),
-            child: AspectRatio(aspectRatio: m.aspect, child: m.isVideo ? VideoThumb(url: m.url) : NetImage(m.url)),
+            child: AspectRatio(
+              aspectRatio: m.aspect,
+              child: m.isVideo ? VideoThumb(url: m.url, thumb: m.thumb) : NetImage(m.url),
+            ),
           ),
           const SizedBox(height: 12),
-          GlassField(controller: _location, hint: context.t('location'), prefix: Icon(Icons.place_outlined, color: context.fgMuted)),
+          GlassField(
+            controller: _location,
+            hint: context.t('location'),
+            prefix: Icon(Icons.place_outlined, color: context.fgMuted),
+          ),
           const SizedBox(height: 10),
           GlassField(controller: _caption, hint: context.t('caption_hint'), maxLines: 8, maxLength: 2200),
         ],

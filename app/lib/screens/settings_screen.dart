@@ -6,9 +6,15 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
+import '../core/updater.dart';
+import 'accounts_sheet.dart';
+import 'auth_screen.dart';
+import 'contacts_screen.dart';
 import 'follow_list_screen.dart';
+import 'permissions_screen.dart';
 import 'post_screen.dart';
 import 'search_people_screen.dart';
+import 'update_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -18,12 +24,13 @@ class SettingsScreen extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
-            child: Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: context.fgMuted)),
+            child: Text(title, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: context.fgMuted)),
           ),
           Glass(
             margin: const EdgeInsets.symmetric(horizontal: 12),
-            radius: 24,
-            padding: const EdgeInsets.symmetric(vertical: 4),
+            radius: 18,
+            shadow: false,
+            padding: const EdgeInsets.symmetric(vertical: 2),
             child: Column(children: children),
           ),
         ],
@@ -31,11 +38,17 @@ class SettingsScreen extends StatelessWidget {
 
   Widget _tile(BuildContext context, IconData icon, String label, VoidCallback onTap, {Widget? trailing, Color? color}) =>
       ListTile(
-        leading: Icon(icon, color: color ?? context.fg),
-        title: Text(label, style: TextStyle(color: color ?? context.fg, fontWeight: FontWeight.w600)),
+        leading: Icon(icon, size: 23, color: color ?? context.fg),
+        title: Text(label, style: TextStyle(color: color ?? context.fg, fontWeight: FontWeight.w500, fontSize: 15)),
         trailing: trailing ?? Icon(Icons.chevron_right_rounded, color: context.fgMuted),
         onTap: onTap,
       );
+
+  Widget _dot(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(width: 9, height: 9, decoration: const BoxDecoration(color: Brand.like, shape: BoxShape.circle)),
+        const SizedBox(width: 6),
+        Icon(Icons.chevron_right_rounded, color: context.fgMuted),
+      ]);
 
   @override
   Widget build(BuildContext context) {
@@ -86,6 +99,11 @@ class SettingsScreen extends StatelessWidget {
                 )),
           ]),
           _section(context, context.t('settings'), [
+            if (Updater.supported)
+              _tile(context, Icons.system_update_rounded, context.t('update_app'), () => push(context, const UpdateScreen()),
+                  trailing: s.updateAvailable ? _dot(context) : null),
+            _tile(context, Icons.verified_user_outlined, context.t('permissions'), () => push(context, const PermissionsScreen())),
+            _tile(context, Icons.contacts_outlined, context.t('find_friends'), () => push(context, const ContactsScreen())),
             _tile(
               context,
               Icons.language_rounded,
@@ -124,13 +142,25 @@ class SettingsScreen extends StatelessWidget {
                     Text(Api.instance.baseUrl, style: TextStyle(fontSize: 12, color: ctx.fgMuted)),
                   ]),
                 ))),
-            _tile(context, Icons.logout_rounded, context.t('logout'), () async {
+            _tile(context, Icons.switch_account_outlined, context.t('accounts'), () => showAccountSwitcher(context),
+                trailing: Text('${s.accounts.length}', style: TextStyle(color: context.fgMuted))),
+            _tile(context, Icons.person_add_alt_outlined, context.t('add_account'),
+                () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const AuthScreen(addAccount: true)))),
+            _tile(context, Icons.logout_rounded, context.t('log_out_of', {'u': me.username}), () async {
               final ok = await confirmDialog(context, context.t('logout_q'), context.t('logout'), context.t('cancel'));
               if (ok) {
                 if (context.mounted) Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
                 await s.logout();
               }
             }, color: Brand.like, trailing: const SizedBox.shrink()),
+            if (s.accounts.length > 1)
+              _tile(context, Icons.logout_rounded, context.t('log_out_all'), () async {
+                final ok = await confirmDialog(context, context.t('log_out_all'), context.t('logout'), context.t('cancel'));
+                if (ok) {
+                  if (context.mounted) Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
+                  await s.logout(all: true);
+                }
+              }, color: Brand.like, trailing: const SizedBox.shrink()),
             _tile(context, Icons.delete_forever_outlined, context.t('delete_account'), () => _deleteAccount(context),
                 color: Brand.like, trailing: const SizedBox.shrink()),
           ]),

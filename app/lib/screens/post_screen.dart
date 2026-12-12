@@ -9,10 +9,11 @@ import '../ui/post_card.dart';
 
 /// Profil yoki qidiruv to'ridan bosilganda: tanlangan postdan boshlab ro'yxat
 class PostListScreen extends StatefulWidget {
-  const PostListScreen({super.key, required this.posts, required this.initial, this.title});
+  const PostListScreen({super.key, required this.posts, required this.initial, this.title, this.heroTag});
   final List<Post> posts;
   final Post initial;
   final String? title;
+  final String? heroTag;
   @override
   State<PostListScreen> createState() => _PostListScreenState();
 }
@@ -48,6 +49,7 @@ class _PostListScreenState extends State<PostListScreen> {
             key: _keys.putIfAbsent(p.id, GlobalKey.new),
             post: p,
             active: i == 0,
+            heroTag: i == 0 ? widget.heroTag : null,
             onDeleted: () {
               setState(() => _posts.removeWhere((x) => x.id == p.id));
               if (_posts.isEmpty) Navigator.pop(context);

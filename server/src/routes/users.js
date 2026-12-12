@@ -18,6 +18,26 @@ function listWithStatus(viewer, rows) {
   return rows.map((u) => ({ ...userMini(u), followStatus: viewer === u.id ? 'self' : followStatus(viewer, u.id) }));
 }
 
+// Kontaktlardan do'stlarni topish: telefon raqamlari (oxirgi 9 raqam) va emaillar bo'yicha.
+// Kontaktlar serverda saqlanmaydi — faqat moslik qidiriladi.
+r.post('/contacts', (req, res) => {
+  const v = req.uid;
+  const phones = [...new Set((Array.isArray(req.body.phones) ? req.body.phones : []).slice(0, 3000)
+    .map((p) => String(p).replace(/\D/g, '')).filter((p) => p.length >= 7).map((p) => p.slice(-9)))];
+  const emails = [...new Set((Array.isArray(req.body.emails) ? req.body.emails : []).slice(0, 3000)
+    .map((e) => String(e).trim().toLowerCase()).filter((e) => e.includes('@') && e.length <= 200))];
+  const found = new Map();
+  const chunk = (arr, n) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
+  for (const part of chunk(phones, 400)) {
+    for (const u of q.all(`SELECT * FROM users WHERE phone<>'' AND banned=0 AND substr(phone,-9) IN (${part.map(() => '?').join(',')})`, ...part)) found.set(u.id, u);
+  }
+  for (const part of chunk(emails, 400)) {
+    for (const u of q.all(`SELECT * FROM users WHERE banned=0 AND lower(email) IN (${part.map(() => '?').join(',')})`, ...part)) found.set(u.id, u);
+  }
+  const users = [...found.values()].filter((u) => u.id !== v && !isBlockedEither(v, u.id));
+  res.json({ users: listWithStatus(v, users) });
+});
+
 // Tavsiya etilgan foydalanuvchilar: do'stlarning do'stlari, keyin mashhurlar
 r.get('/suggestions', (req, res) => {
   const v = req.uid;

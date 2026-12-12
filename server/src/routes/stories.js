@@ -24,6 +24,7 @@ function serializeStory(viewer, s) {
     id: s.id,
     url: s.url,
     kind: s.kind,
+    thumb: s.thumb || '',
     caption: s.caption,
     closeFriends: !!s.close_friends,
     seen: !!s.seen,
@@ -83,9 +84,10 @@ r.post('/', (req, res) => {
   if (!url.startsWith('/media/')) fail(400, 'bad_media');
   const t = now();
   const info = q.run(
-    'INSERT INTO stories(user_id,url,kind,caption,close_friends,created_at,expires_at) VALUES(?,?,?,?,?,?,?)',
+    'INSERT INTO stories(user_id,url,kind,caption,close_friends,created_at,expires_at,thumb) VALUES(?,?,?,?,?,?,?,?)',
     req.uid, url, req.body.kind === 'video' ? 'video' : 'image', str(req.body.caption, 300),
     req.body.closeFriends ? 1 : 0, t, t + DAY,
+    typeof req.body.thumb === 'string' && req.body.thumb.startsWith('/media/') ? req.body.thumb.slice(0, 300) : '',
   );
   const s = q.get('SELECT * FROM stories WHERE id=?', info.lastInsertRowid);
   res.json({ story: serializeStory(req.uid, s) });

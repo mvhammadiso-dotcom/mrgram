@@ -8,7 +8,6 @@ import '../ui/common.dart';
 import '../ui/glass.dart';
 import '../ui/post_card.dart';
 import 'create_screen.dart';
-import 'inbox_screen.dart';
 import 'notifications_screen.dart';
 import 'story_viewer.dart';
 
@@ -124,17 +123,13 @@ class FeedScreenState extends State<FeedScreen> {
       extendBodyBehindAppBar: true,
       appBar: GlassTopBar(
         back: false,
-        titleWidget: const Padding(padding: EdgeInsets.only(left: 6), child: MrgramLogo(size: 26)),
+        leading: GlassIconButton(icon: Icons.add_rounded, size: 28, onTap: () => openCreate(context).then((_) => _load())),
+        titleWidget: const Center(child: MrgramLogo(size: 25)),
         actions: [
           GlassIconButton(
             icon: Icons.favorite_border_rounded,
             badge: s.unreadNotifications,
             onTap: () => push(context, const NotificationsScreen()).then((_) => s.refreshCounters()),
-          ),
-          GlassIconButton(
-            icon: Icons.near_me_outlined,
-            badge: s.unreadChats,
-            onTap: () => push(context, const InboxScreen()).then((_) => s.refreshCounters()),
           ),
         ],
       ),
@@ -149,10 +144,10 @@ class FeedScreenState extends State<FeedScreen> {
             // ---- stories qatori ----
             SliverToBoxAdapter(
               child: SizedBox(
-                height: 112,
+                height: 118,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
                   children: [
                     if (!hasMine)
                       _StoryBubble(
@@ -253,11 +248,11 @@ class _StoryBubble extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: SizedBox(
-        width: 82,
+        width: 78,
         child: Column(children: [
           const SizedBox(height: 6),
           Stack(clipBehavior: Clip.none, children: [
-            Avatar(user: user, size: 66, ring: ring == 'none' ? 'seen' : ring, closeFriends: closeFriends),
+            Avatar(user: user, size: 64, ring: ring == 'none' ? 'none' : ring, closeFriends: closeFriends),
             if (add)
               Positioned(
                 right: 0,
@@ -321,7 +316,7 @@ class _SuggestionsRow extends StatelessWidget {
           child: Text(context.t('suggested'), style: TextStyle(fontWeight: FontWeight.w700, color: context.fg)),
         ),
         SizedBox(
-          height: 210,
+          height: 196,
           child: ListView.builder(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -330,12 +325,13 @@ class _SuggestionsRow extends StatelessWidget {
               final u = users[i];
               return Glass(
                 margin: const EdgeInsets.symmetric(horizontal: 4),
-                radius: 24,
-                padding: const EdgeInsets.all(12),
+                radius: 18,
+                shadow: false,
+                padding: const EdgeInsets.all(10),
                 child: SizedBox(
-                  width: 130,
+                  width: 128,
                   child: Column(children: [
-                    Avatar(user: u, size: 72, onTap: () => openProfile(context, u.username)),
+                    Avatar(user: u, size: 64, onTap: () => openProfile(context, u.username)),
                     const SizedBox(height: 8),
                     Text(u.username,
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: FontWeight.w700, color: context.fg)),

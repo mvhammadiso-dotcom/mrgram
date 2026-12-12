@@ -49,6 +49,15 @@ ThemeData buildTheme(Brightness b) {
       selectionHandleColor: fg,
     ),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: fg),
+    visualDensity: const VisualDensity(horizontal: -1, vertical: -2),
+    listTileTheme: ListTileThemeData(
+      dense: false,
+      minTileHeight: 48,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+      iconColor: fg,
+      titleTextStyle: TextStyle(fontSize: 15, color: fg, fontWeight: FontWeight.w500),
+      subtitleTextStyle: TextStyle(fontSize: 13, color: dark ? const Color(0xFF8E8E93) : const Color(0xFF6E6E73)),
+    ),
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
       TargetPlatform.android: CupertinoPageTransitionsBuilder(),
       TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
@@ -61,6 +70,8 @@ extension GlassCtx on BuildContext {
   Color get fg => isDark ? Colors.white : const Color(0xFF0A0A0A);
   Color get fgMuted => isDark ? const Color(0xFF8E8E93) : const Color(0xFF6E6E73);
   Color get bg => isDark ? Colors.black : Colors.white;
+  Color get hairline => isDark ? const Color(0x33FFFFFF) : const Color(0x1F000000);
+  Color get fieldFill => isDark ? const Color(0xFF1C1C1E) : const Color(0xFFF0F0F3);
 
   /// Yuqori kontrastli 3D shisha (GlassPill) ustidagi matn rangi
   Color get onPill => isDark ? const Color(0xFF0A0A0A) : Colors.white;
@@ -81,7 +92,7 @@ class Glass extends StatelessWidget {
     super.key,
     required this.child,
     this.radius = 24,
-    this.blur = 22,
+    this.blur = 0,
     this.padding = EdgeInsets.zero,
     this.margin = EdgeInsets.zero,
     this.strength = 1,
@@ -90,6 +101,9 @@ class Glass extends StatelessWidget {
   });
   final Widget child;
   final double radius;
+
+  /// Orqa fonni xiralashtirish (BackdropFilter) — qimmat amal, faqat suzuvchi panellar
+  /// (yuqori panel, menyu, oynalar, media ustidagi tugmalar) uchun yoqiladi.
   final double blur;
   final EdgeInsetsGeometry padding;
   final EdgeInsetsGeometry margin;
@@ -102,52 +116,73 @@ class Glass extends StatelessWidget {
     final dark = context.isDark;
     final br = BorderRadius.circular(radius);
     final s = strength.clamp(0.0, 2.0);
+    final floating = blur > 0;
+    // Suzuvchi (blur) shisha shaffofroq — orqadagi kontent ko'rinib turadi
     final colors = tint != null
         ? [tint!.withValues(alpha: 0.55), tint!.withValues(alpha: 0.35)]
         : dark
-            ? [Colors.white.withValues(alpha: 0.105 * s), Colors.white.withValues(alpha: 0.045 * s)]
-            : [
-                const Color(0xFFFFFFFF).withValues(alpha: (0.80 * s).clamp(0.0, 1.0)),
-                const Color(0xFFF2F2F5).withValues(alpha: (0.72 * s).clamp(0.0, 1.0)),
-              ];
+            ? floating
+                ? [const Color(0xFF2C2C2E).withValues(alpha: (0.50 * s).clamp(0.0, 1.0)), const Color(0xFF1C1C1E).withValues(alpha: (0.42 * s).clamp(0.0, 1.0))]
+                : [Colors.white.withValues(alpha: 0.105 * s), Colors.white.withValues(alpha: 0.045 * s)]
+            : floating
+                ? [Colors.white.withValues(alpha: (0.58 * s).clamp(0.0, 1.0)), const Color(0xFFF7F7FA).withValues(alpha: (0.46 * s).clamp(0.0, 1.0))]
+                : [
+                    const Color(0xFFFFFFFF).withValues(alpha: (0.80 * s).clamp(0.0, 1.0)),
+                    const Color(0xFFF2F2F5).withValues(alpha: (0.72 * s).clamp(0.0, 1.0)),
+                  ];
+    final surface = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: br,
+        gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: colors),
+      ),
+      child: CustomPaint(
+        foregroundPainter: _GlassRimPainter(radius: radius, dark: dark, liquid: floating),
+        child: Padding(padding: padding, child: child),
+      ),
+    );
     return Padding(
       padding: margin,
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: br,
-          boxShadow: shadow && !dark
-              ? [
-                  BoxShadow(color: Colors.black.withValues(alpha: 0.07), blurRadius: 22, offset: const Offset(0, 8)),
-                  BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 2, offset: const Offset(0, 1)),
-                ]
+          boxShadow: shadow
+              ? dark
+                  ? (floating ? [BoxShadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 24, offset: const Offset(0, 8))] : null)
+                  : [
+                      BoxShadow(color: Colors.black.withValues(alpha: floating ? 0.12 : 0.07), blurRadius: floating ? 28 : 22, offset: const Offset(0, 8)),
+                      BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 2, offset: const Offset(0, 1)),
+                    ]
               : null,
         ),
         child: ClipRRect(
           borderRadius: br,
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                borderRadius: br,
-                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: colors),
-              ),
-              child: CustomPaint(
-                foregroundPainter: _GlassRimPainter(radius: radius, dark: dark),
-                child: Padding(padding: padding, child: child),
-              ),
-            ),
-          ),
+          child: floating ? BackdropFilter(filter: liquidFilter(blur), child: surface) : surface,
         ),
       ),
     );
   }
 }
 
+/// Liquid glass filtri: orqa fon xiralashadi va ranglari biroz to'yinadi (vibrancy)
+ImageFilter liquidFilter(double sigma) => ImageFilter.compose(
+      outer: ImageFilter.blur(sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.mirror),
+      inner: const ColorFilter.matrix(_saturate),
+    );
+
+// to'yinganlik ×1.5 (luminance koeffitsiyentlari bilan)
+const List<double> _saturate = [
+  1.393, -0.358, -0.036, 0, 0, //
+  -0.107, 1.142, -0.036, 0, 0,
+  -0.107, -0.358, 1.464, 0, 0,
+  0, 0, 0, 1, 0,
+];
+
 /// Shishaning 3D qirrasi: yuqori qismida yorug' aks, chegarasi yuqoridan pastga so'nadi
 class _GlassRimPainter extends CustomPainter {
-  _GlassRimPainter({required this.radius, required this.dark});
+  _GlassRimPainter({required this.radius, required this.dark, this.liquid = false});
   final double radius;
   final bool dark;
+  final bool liquid;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -169,27 +204,53 @@ class _GlassRimPainter extends CustomPainter {
           colors: [Colors.white.withValues(alpha: dark ? 0.07 : 0.55), Colors.white.withValues(alpha: 0)],
         ).createShader(Rect.fromLTWH(0, 0, size.width, glossH)),
     );
+    if (liquid) {
+      // pastki qirradagi yorug' sinishi — "suyuq shisha" qalinligi
+      final lowH = math.min(size.height * 0.35, 22.0);
+      final low = Rect.fromLTWH(0, size.height - lowH, size.width, lowH);
+      canvas.drawRect(
+        low,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.bottomCenter,
+            end: Alignment.topCenter,
+            colors: [Colors.white.withValues(alpha: dark ? 0.10 : 0.35), Colors.white.withValues(alpha: 0)],
+          ).createShader(low),
+      );
+    }
     canvas.restore();
 
-    // qirra: yuqorisi yorqin, pasti xira
+    // qirra: yuqorisi yorqin, o'rtasi xira, pasti yana yorug'roq (yorug'lik shisha ichida aylanadi)
     canvas.drawRRect(
       rrect,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
+        ..strokeWidth = liquid ? 1.2 : 1
         ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
           colors: dark
-              ? [Colors.white.withValues(alpha: 0.26), Colors.white.withValues(alpha: 0.08), Colors.white.withValues(alpha: 0.12)]
-              : [Colors.white, Colors.black.withValues(alpha: 0.06), Colors.black.withValues(alpha: 0.10)],
-          stops: const [0, 0.6, 1],
+              ? [Colors.white.withValues(alpha: liquid ? 0.38 : 0.26), Colors.white.withValues(alpha: 0.06), Colors.white.withValues(alpha: liquid ? 0.22 : 0.12)]
+              : liquid
+                  ? [Colors.white, Colors.white.withValues(alpha: 0.35), Colors.white.withValues(alpha: 0.9)]
+                  : [Colors.white, Colors.black.withValues(alpha: 0.06), Colors.black.withValues(alpha: 0.10)],
+          stops: const [0, 0.55, 1],
         ).createShader(rect),
     );
+    if (liquid && !dark) {
+      // tashqi ingichka kontur — oq fonda ham shisha chegarasi ko'rinsin
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, r),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.6
+          ..color = Colors.black.withValues(alpha: 0.08),
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(_GlassRimPainter old) => old.dark != dark || old.radius != radius;
+  bool shouldRepaint(_GlassRimPainter old) => old.dark != dark || old.radius != radius || old.liquid != liquid;
 }
 
 /// Yuqori kontrastli 3D shisha: qorong'ida "oq marvarid", yorug'da "tutunli qora" shisha.
@@ -311,6 +372,39 @@ class _PillPainter extends CustomPainter {
   bool shouldRepaint(_PillPainter old) => old.dark != dark || old.radius != radius || old.circle != circle;
 }
 
+/// Rasm/video ustidagi kichik tugma va belgilar uchun: mavzudan qat'i nazar qoramtir shisha, oq matn
+class MediaGlass extends StatelessWidget {
+  const MediaGlass({super.key, required this.child, this.radius = 16, this.padding = const EdgeInsets.all(6), this.circle = false});
+  final Widget child;
+  final double radius;
+  final EdgeInsetsGeometry padding;
+  final bool circle;
+  @override
+  Widget build(BuildContext context) {
+    final br = BorderRadius.circular(radius);
+    final deco = BoxDecoration(
+      color: Colors.black.withValues(alpha: 0.40),
+      shape: circle ? BoxShape.circle : BoxShape.rectangle,
+      borderRadius: circle ? null : br,
+      border: Border.all(color: Colors.white.withValues(alpha: 0.18), width: 0.8),
+    );
+    final inner = BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+      child: DecoratedBox(
+        decoration: deco,
+        child: Padding(
+          padding: padding,
+          child: IconTheme.merge(
+            data: const IconThemeData(color: Colors.white),
+            child: DefaultTextStyle.merge(style: const TextStyle(color: Colors.white), child: child),
+          ),
+        ),
+      ),
+    );
+    return circle ? ClipOval(child: inner) : ClipRRect(borderRadius: br, child: inner);
+  }
+}
+
 /// Tanlanadigan element (tab, rejim): tanlanganda ostida 3D shisha paydo bo'ladi
 class SelectPill extends StatelessWidget {
   const SelectPill({
@@ -372,45 +466,69 @@ class GlassChip extends StatelessWidget {
   }
 }
 
+/// Yuqori panel: butun eni bo'ylab shaffof liquid glass qatlami (kontent ostidan ko'rinib turadi)
 class GlassTopBar extends StatelessWidget implements PreferredSizeWidget {
-  const GlassTopBar({super.key, this.title, this.leading, this.actions = const [], this.titleWidget, this.back = true});
+  const GlassTopBar({super.key, this.title, this.leading, this.actions = const [], this.titleWidget, this.back = true, this.large});
   final String? title;
   final Widget? titleWidget;
   final Widget? leading;
   final List<Widget> actions;
   final bool back;
 
+  /// Katta sarlavha (asosiy bo'limlar). null — orqaga tugmasi bo'lmasa katta
+  final bool? large;
+
+  static const double height = 50;
+
   @override
-  Size get preferredSize => const Size.fromHeight(64);
+  Size get preferredSize => const Size.fromHeight(height);
 
   @override
   Widget build(BuildContext context) {
     final canPop = back && Navigator.of(context).canPop();
-    return SafeArea(
-      bottom: false,
-      child: Glass(
-        margin: const EdgeInsets.fromLTRB(10, 6, 10, 0),
-        radius: 26,
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: SizedBox(
-          height: 52,
-          child: Row(children: [
-            if (leading != null)
-              leading!
-            else if (canPop)
-              GlassIconButton(icon: Icons.arrow_back_ios_new_rounded, onTap: () => Navigator.of(context).maybePop())
-            else
-              const SizedBox(width: 10),
-            const SizedBox(width: 4),
-            Expanded(
-              child: titleWidget ??
-                  Text(title ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: context.fg)),
+    final big = large ?? !canPop;
+    final top = MediaQuery.paddingOf(context).top;
+    return ClipRect(
+      child: BackdropFilter(
+        filter: liquidFilter(22),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [context.bg.withValues(alpha: 0.86), context.bg.withValues(alpha: 0.66)],
             ),
-            ...actions,
-          ]),
+            border: Border(bottom: BorderSide(color: context.hairline, width: 0.5)),
+          ),
+          child: Padding(
+            padding: EdgeInsets.only(top: top),
+            child: SizedBox(
+              height: height,
+              child: Row(children: [
+                if (leading != null)
+                  leading!
+                else if (canPop)
+                  GlassIconButton(icon: Icons.arrow_back_rounded, size: 25, onTap: () => Navigator.of(context).maybePop())
+                else
+                  const SizedBox(width: 12),
+                const SizedBox(width: 2),
+                Expanded(
+                  child: titleWidget ??
+                      Text(title ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: big ? 21 : 17,
+                            fontWeight: big ? FontWeight.w800 : FontWeight.w700,
+                            letterSpacing: big ? -0.4 : -0.2,
+                            color: context.fg,
+                          )),
+                ),
+                ...actions,
+                const SizedBox(width: 4),
+              ]),
+            ),
+          ),
         ),
       ),
     );
@@ -418,22 +536,37 @@ class GlassTopBar extends StatelessWidget implements PreferredSizeWidget {
 }
 
 class GlassIconButton extends StatelessWidget {
-  const GlassIconButton({super.key, required this.icon, this.onTap, this.color, this.size = 24, this.badge = 0});
+  const GlassIconButton({super.key, required this.icon, this.onTap, this.color, this.size = 25, this.badge = 0, this.dot = false, this.onLongPress});
   final IconData icon;
   final VoidCallback? onTap;
   final Color? color;
   final double size;
   final int badge;
+
+  /// Raqamsiz qizil nuqta (masalan, yangi versiya bor)
+  final bool dot;
+  final VoidCallback? onLongPress;
   @override
   Widget build(BuildContext context) {
     return InkResponse(
       onTap: onTap,
-      radius: 24,
+      onLongPress: onLongPress,
+      radius: 22,
       child: SizedBox(
-        width: 44,
-        height: 44,
+        width: 42,
+        height: 42,
         child: Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
           Icon(icon, size: size, color: color ?? context.fg),
+          if (dot && badge == 0)
+            Positioned(
+              right: 7,
+              top: 8,
+              child: Container(
+                width: 9,
+                height: 9,
+                decoration: BoxDecoration(color: Brand.like, shape: BoxShape.circle, border: Border.all(color: context.bg, width: 1.5)),
+              ),
+            ),
           if (badge > 0)
             Positioned(
               right: 4,
@@ -467,7 +600,7 @@ class GlassButton extends StatefulWidget {
     this.loading = false,
     this.icon,
     this.expand = true,
-    this.height = 48,
+    this.height = 42,
     this.danger = false,
   });
   final String label;
@@ -504,14 +637,14 @@ class _GlassButtonState extends State<GlassButton> {
             child: Text(w.label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 15, letterSpacing: -0.1, color: color)),
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: w.height < 38 ? 13.5 : 14.5, letterSpacing: -0.1, color: color)),
           ),
         ],
       ],
     );
     final body = SizedBox(
       height: w.height,
-      child: Padding(padding: EdgeInsets.symmetric(horizontal: solid ? 18 : 16), child: content),
+      child: Padding(padding: EdgeInsets.symmetric(horizontal: w.height < 38 ? 12 : 16), child: content),
     );
     return Semantics(
       button: true,
@@ -555,8 +688,12 @@ class GlassField extends StatelessWidget {
     this.autofocus = false,
     this.maxLength,
     this.focusNode,
-    this.radius = 18,
+    this.radius = 14,
+    this.textInputAction,
+    this.autofill,
   });
+  final TextInputAction? textInputAction;
+  final Iterable<String>? autofill;
   final TextEditingController controller;
   final String? hint;
   final bool obscure;
@@ -592,13 +729,15 @@ class GlassField extends StatelessWidget {
             autofocus: autofocus,
             onChanged: onChanged,
             onSubmitted: onSubmitted,
+            textInputAction: textInputAction,
+            autofillHints: autofill,
             style: TextStyle(color: context.fg, fontSize: 15),
             decoration: InputDecoration(
               hintText: hint,
               hintStyle: TextStyle(color: context.fgMuted),
               border: InputBorder.none,
               counterText: '',
-              contentPadding: const EdgeInsets.symmetric(vertical: 14),
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
               isDense: true,
             ),
           ),
@@ -664,20 +803,27 @@ class NetImage extends StatelessWidget {
     final url = Api.instance.media(path);
     final ph = Container(width: width, height: height, color: context.isDark ? Colors.white10 : Colors.black12);
     if (url.isEmpty) return ph;
-    return CachedNetworkImage(
-      imageUrl: url,
-      fit: fit,
-      width: width,
-      height: height,
-      fadeInDuration: const Duration(milliseconds: 180),
-      placeholder: (_, _) => ph,
-      errorWidget: (_, _, _) => Container(
+    // Rasmni ko'rinadigan o'lchamda dekodlash (to'r ko'rinishida xotira va tezlik uchun muhim)
+    return LayoutBuilder(builder: (context, c) {
+      final dpr = MediaQuery.devicePixelRatioOf(context);
+      final w = width ?? (c.maxWidth.isFinite ? c.maxWidth : null);
+      final cacheW = w == null ? null : (w * dpr).clamp(64, 1440).round();
+      return CachedNetworkImage(
+        imageUrl: url,
+        fit: fit,
         width: width,
         height: height,
-        color: context.isDark ? Colors.white10 : Colors.black12,
-        child: Icon(Icons.broken_image_outlined, color: context.fgMuted),
-      ),
-    );
+        memCacheWidth: cacheW,
+        fadeInDuration: const Duration(milliseconds: 120),
+        placeholder: (_, _) => ph,
+        errorWidget: (_, _, _) => Container(
+          width: width,
+          height: height,
+          color: context.isDark ? Colors.white10 : Colors.black12,
+          child: Icon(Icons.broken_image_outlined, color: context.fgMuted),
+        ),
+      );
+    });
   }
 }
 
@@ -767,33 +913,41 @@ Gradient storyRing(BuildContext context) => SweepGradient(
           : const [Color(0xFF0A0A0A), Color(0xFF6E6E73), Color(0xFF0A0A0A), Color(0xFF48484A), Color(0xFF0A0A0A)],
     );
 
-/// Pastdan chiqadigan shisha panel
-Future<T?> showGlassSheet<T>(BuildContext context, Widget Function(BuildContext) builder, {bool full = false}) {
+/// Pastdan chiqadigan liquid glass panel
+Future<T?> showGlassSheet<T>(BuildContext context, Widget Function(BuildContext) builder, {bool full = false, String? title}) {
   return showModalBottomSheet<T>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    barrierColor: Colors.black.withValues(alpha: context.isDark ? 0.6 : 0.25),
+    barrierColor: Colors.black.withValues(alpha: context.isDark ? 0.45 : 0.18),
     useSafeArea: true,
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * (full ? 0.92 : 0.85)),
         child: Glass(
-          radius: 30,
-          blur: 30,
-          strength: 1.3,
-          margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+          radius: 28,
+          blur: 26,
+          strength: 1.45,
+          margin: const EdgeInsets.fromLTRB(6, 0, 6, 6),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const SizedBox(height: 8),
+            const SizedBox(height: 7),
             Container(
-              width: 40,
-              height: 5,
+              width: 36,
+              height: 4,
               decoration: BoxDecoration(
                 color: ctx.isDark ? Colors.white30 : Colors.black26,
-                borderRadius: BorderRadius.circular(3),
+                borderRadius: BorderRadius.circular(2),
               ),
             ),
+            if (title != null) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                child: Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: ctx.fg)),
+              ),
+              Divider(height: 0.5, thickness: 0.5, color: ctx.hairline),
+            ],
             Flexible(child: builder(ctx)),
           ]),
         ),
@@ -802,37 +956,131 @@ Future<T?> showGlassSheet<T>(BuildContext context, Widget Function(BuildContext)
   );
 }
 
-/// Amallar ro'yxati (iOS action sheet uslubida)
+/// Amallar ro'yxatidagi bitta qator. Ro'yxatda `null` — guruhlar orasidagi chiziq.
 class SheetAction {
-  const SheetAction(this.label, this.icon, this.onTap, {this.danger = false});
+  const SheetAction(this.label, this.icon, this.onTap, {this.danger = false, this.subtitle, this.trailing, this.leading});
   final String label;
   final IconData icon;
   final VoidCallback onTap;
   final bool danger;
+  final String? subtitle;
+  final Widget? trailing;
+
+  /// Ikonka o'rniga (masalan, avatar)
+  final Widget? leading;
 }
 
-Future<void> showActions(BuildContext context, List<SheetAction> actions) {
-  return showGlassSheet(context, (ctx) {
+class _ActionRow extends StatelessWidget {
+  const _ActionRow(this.a, this.onTap);
+  final SheetAction a;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final c = a.danger ? Brand.like : context.fg;
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+          child: Row(children: [
+            a.leading ?? Icon(a.icon, size: 24, color: c),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(a.label, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: c, fontWeight: FontWeight.w500)),
+                if (a.subtitle != null)
+                  Text(a.subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: context.fgMuted)),
+              ]),
+            ),
+            ?a.trailing,
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+Widget _actionList(BuildContext ctx, List<SheetAction?> actions) {
+  return Column(mainAxisSize: MainAxisSize.min, children: [
+    for (final a in actions)
+      if (a == null)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Divider(height: 0.5, thickness: 0.5, indent: 18, endIndent: 18, color: ctx.hairline),
+        )
+      else
+        _ActionRow(a, () {
+          Navigator.pop(ctx);
+          a.onTap();
+        }),
+  ]);
+}
+
+/// Pastdan chiqadigan amallar menyusi
+Future<void> showActions(BuildContext context, List<SheetAction?> actions, {String? title}) {
+  return showGlassSheet(context, title: title, (ctx) {
     return SafeArea(
       top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          for (final a in actions)
-            ListTile(
-              leading: Icon(a.icon, color: a.danger ? Brand.like : ctx.fg),
-              title: Text(a.label,
-                  style: TextStyle(color: a.danger ? Brand.like : ctx.fg, fontWeight: FontWeight.w600)),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-              onTap: () {
-                Navigator.pop(ctx);
-                a.onTap();
-              },
-            ),
-        ]),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: _actionList(ctx, actions),
       ),
     );
   });
+}
+
+/// Tugma yonida ochiladigan suzuvchi liquid glass menyu (⋮ menyusi)
+Future<void> showGlassMenu(BuildContext anchor, List<SheetAction?> actions) {
+  final box = anchor.findRenderObject() as RenderBox?;
+  final screen = MediaQuery.sizeOf(anchor);
+  final pos = box == null ? Offset(screen.width - 16, 80) : box.localToGlobal(Offset(box.size.width, box.size.height));
+  final fromRight = (screen.width - pos.dx).clamp(8.0, screen.width);
+  final openUp = pos.dy > screen.height * 0.6;
+  final top = openUp ? null : pos.dy + 4;
+  final bottom = openUp ? screen.height - pos.dy + (box?.size.height ?? 0) + 4 : null;
+  return showGeneralDialog(
+    context: anchor,
+    barrierDismissible: true,
+    barrierLabel: 'menu',
+    barrierColor: Colors.black.withValues(alpha: anchor.isDark ? 0.25 : 0.06),
+    transitionDuration: const Duration(milliseconds: 220),
+    pageBuilder: (ctx, _, _) => Stack(children: [
+      Positioned(
+        top: top,
+        bottom: bottom,
+        right: fromRight,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: math.min(280, screen.width - 32), maxHeight: screen.height * 0.7),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Glass(
+              radius: 22,
+              blur: 24,
+              strength: 1.5,
+              child: IntrinsicWidth(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: _actionList(ctx, actions),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ]),
+    transitionBuilder: (ctx, anim, _, child) {
+      final c = CurvedAnimation(parent: anim, curve: Curves.easeOutBack, reverseCurve: Curves.easeInCubic);
+      return FadeTransition(
+        opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut),
+        child: ScaleTransition(
+          scale: Tween(begin: 0.85, end: 1.0).animate(c),
+          alignment: openUp ? Alignment.bottomRight : Alignment.topRight,
+          child: child,
+        ),
+      );
+    },
+  );
 }
 
 Future<bool> confirmDialog(BuildContext context, String title, String ok, String cancel, {bool danger = true}) async {
@@ -863,12 +1111,13 @@ void toast(BuildContext context, String text) {
     behavior: SnackBarBehavior.floating,
     backgroundColor: Colors.transparent,
     elevation: 0,
-    margin: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+    margin: const EdgeInsets.fromLTRB(16, 0, 16, 96),
     content: Glass(
-      radius: 18,
-      strength: 1.4,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: Text(text, style: TextStyle(color: context.fg, fontWeight: FontWeight.w600)),
+      radius: 16,
+      blur: 18,
+      strength: 1.5,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+      child: Text(text, style: TextStyle(color: context.fg, fontWeight: FontWeight.w600, fontSize: 14)),
     ),
   ));
 }
@@ -886,15 +1135,15 @@ class EmptyState extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(32),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Glass(
-            radius: 40,
-            padding: const EdgeInsets.all(20),
-            child: Icon(icon, size: 40, color: context.fg),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: context.fg, width: 1.6)),
+            child: Icon(icon, size: 34, color: context.fg),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 14),
           Text(title,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: context.fg)),
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: context.fg)),
           if (subtitle != null) ...[
             const SizedBox(height: 6),
             Text(subtitle!, textAlign: TextAlign.center, style: TextStyle(color: context.fgMuted)),

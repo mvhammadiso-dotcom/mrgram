@@ -1,14 +1,9 @@
 'use strict';
 // mrgram ma'lumotlar bazasi: Node.js ichidagi SQLite (qo'shimcha native kutubxona kerak emas)
-const fs = require('node:fs');
-const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
+const { DATA_DIR, MEDIA_DIR, DB_FILE } = require('./config');
 
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
-const MEDIA_DIR = path.join(DATA_DIR, 'media');
-fs.mkdirSync(MEDIA_DIR, { recursive: true });
-
-const db = new DatabaseSync(process.env.DB_FILE || path.join(DATA_DIR, 'mrgram.db'));
+const db = new DatabaseSync(DB_FILE);
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
 
 db.exec(`
@@ -217,6 +212,28 @@ CREATE TABLE IF NOT EXISTS report_status (
   report_id INTEGER PRIMARY KEY REFERENCES reports(id) ON DELETE CASCADE,
   resolved INTEGER NOT NULL DEFAULT 0
 );
+-- emailga yuborilgan tasdiqlash kodlari (ro'yxatdan o'tish / parolni tiklash)
+CREATE TABLE IF NOT EXISTS email_codes (
+  email TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}',
+  attempts INTEGER NOT NULL DEFAULT 0,
+  sent_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  PRIMARY KEY (email, purpose)
+);
+-- kim qaysi postni qancha ko'rgani (reels tavsiyalari uchun)
+CREATE TABLE IF NOT EXISTS post_views (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  watched_ms INTEGER NOT NULL DEFAULT 0,
+  count INTEGER NOT NULL DEFAULT 0,
+  interest INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, post_id)
+);
+CREATE INDEX IF NOT EXISTS idx_post_views_post ON post_views(post_id);
 `);
 
 // Eski bazalar uchun yangi ustunlar (migratsiya)
@@ -225,6 +242,9 @@ function addColumn(table, col, def) {
   if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
 }
 addColumn('users', 'banned', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('users', 'phone', "TEXT NOT NULL DEFAULT ''");
+addColumn('post_media', 'thumb', "TEXT NOT NULL DEFAULT ''");
+addColumn('stories', 'thumb', "TEXT NOT NULL DEFAULT ''");
 
 /** Bitta tranzaksiya ichida bajarish */
 function tx(fn) {

@@ -27,27 +27,60 @@ server/   Node.js server: REST API + WebSocket + media + web versiya (server/web
 
 1. render.com → **New → Blueprint** → `mrgram` repo'sini tanlang (`render.yaml` avtomatik o'qiladi).
 2. **Environment** bo'limida kiriting:
-   - `ADMIN_LOGIN` — admin login
-   - `ADMIN_PASSWORD` — admin paroli
-3. Deploy tugagach server manzili chiqadi, masalan `https://mrgram.onrender.com`.
-   Shu manzil brauzerda ochilsa — mrgram **web sayti** ochiladi.
 
-> **Muhim — ma'lumotlar saqlanishi.** Render bepul rejasida disk vaqtinchalik: qayta deploy yoki restartda baza va yuklangan rasmlar o'chadi.
-> Haqiqiy foydalanish uchun pullik rejada **Disk** qo'shing (mount path: `/var/data`) va `DATA_DIR=/var/data` qiling.
+| O'zgaruvchi | Nima uchun |
+|---|---|
+| `ADMIN_LOGIN`, `ADMIN_PASSWORD` | Admin kirishi (kodda saqlanmaydi) |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (ixtiyoriy `S3_REGION`) | Baza va rasmlarni bepul tashqi saqlash (Cloudflare R2 / Backblaze B2). Shusiz qayta deployda ma'lumotlar o'chadi |
+| `BREVO_API_KEY`, `MAIL_FROM` | Ro'yxatdan o'tishda va parolni tiklashda emailga kod yuborish |
+| `GITHUB_TOKEN` | Ilova ichidagi "Ilovani yangilash": yopiq repo'dagi so'nggi APK'ni o'qish |
+
+3. Deploy tugagach server manzili: `https://mrgram.onrender.com`. Brauzerda ochilsa — mrgram **web sayti**.
+
+### Ma'lumotlar saqlanishi (S3)
+
+Render bepul rejasida disk vaqtinchalik. Server bazani va yuklangan fayllarni har bir necha daqiqada
+S3'ga zaxiralaydi va ishga tushganda qayta tiklaydi, shuning uchun yangilanishlardan keyin eski ma'lumotlar saqlanib qoladi.
+Cloudflare R2: **R2 → Create bucket** → **Manage API tokens → Object Read & Write** →
+`S3_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com`, bucket nomi va kalitlarni kiriting.
+
+### Email kod (Brevo)
+
+1. brevo.com'da bepul ro'yxatdan o'ting (kuniga 300 ta xat).
+2. **Senders & IP → Senders** → o'z emailingizni qo'shib tasdiqlang → shu manzil `MAIL_FROM`.
+3. **SMTP & API → API keys** → yangi kalit → `BREVO_API_KEY`.
+
+Render bepul rejasi SMTP portlarini yopadi, shuning uchun xat HTTP API orqali yuboriladi. Email sozlanmagan bo'lsa,
+ro'yxatdan o'tish kodsiz ishlaydi va "parolni unutdim" o'chiq turadi.
+
+Foydalanuvchi nomi kamida 6 ta belgi (a-z, 0-9, `.` va `_`). Admin istalgan foydalanuvchi nomini qo'ya oladi.
+
+### Ilova yangilanishi (GitHub)
+
+GitHub → **Settings → Developer settings → Fine-grained tokens** → faqat `mrgram` repo'si, **Contents: Read-only** →
+token'ni Render'da `GITHUB_TOKEN` ga qo'ying. Ilova har soatda serverdan yangi versiyani tekshiradi; yangisi chiqsa
+bildirishnoma keladi, Sozlamalar va profil menyusida qizil nuqta chiqadi, "Yuklab o'rnatish" APK'ni o'rnatadi.
 
 Admin kirishi: ilovadagi oddiy kirish oynasiga `ADMIN_LOGIN` va `ADMIN_PASSWORD` ni yozing — ilova admin rejimini ochadi.
-Login/parol kodda saqlanmaydi, faqat serverning env'ida turadi. Noto'g'ri parol 10 marta kiritilsa, o'sha IP 15 daqiqaga bloklanadi.
+Noto'g'ri parol 10 marta kiritilsa, o'sha IP 15 daqiqaga bloklanadi.
 
 ## Android ilova (APK)
 
-GitHub Actions har safar `app/` o'zgarganda APK'ni avtomatik yig'adi va **Releases** bo'limiga qo'yadi.
+GitHub Actions har safar `app/` o'zgarganda APK'ni yig'adi va **Releases** ga `build-N` nomi bilan qo'yadi.
+Ilova server manzili (`https://mrgram.onrender.com`) bilan yig'iladi.
 
-1. Repo → **Settings → Secrets and variables → Actions → Variables** → `API_URL` = server manzili
-   (masalan `https://mrgram.onrender.com`). Shunda ilova shu serverga ulanadi.
-2. **Actions → build → Run workflow** (yoki `app/` ga o'zgartirish push qiling).
-3. **Releases** → eng so'nggi `mrgram.apk` ni telefonga yuklab o'rnating.
+**Imzolash kaliti (majburiy).** Yangi versiya eskisining ustidan o'rnatilishi uchun har bir APK bitta kalit bilan
+imzolanishi kerak. Repo → **Settings → Secrets and variables → Actions → Secrets**:
 
-`API_URL` berilmagan bo'lsa ham, kirish oynasidagi 🖧 tugmasi orqali server manzilini ilovaning o'zida kiritsa bo'ladi.
+- `ANDROID_KEYSTORE_BASE64` — `.jks` faylning base64 ko'rinishi
+- `ANDROID_KEYSTORE_PASSWORD` — keystore paroli
+- `ANDROID_KEY_ALIAS` — `mrgram`
+
+Bular berilmasa CI vaqtinchalik debug kalit bilan imzolaydi, va bunday APK'lar bir-birining ustiga o'rnatilmaydi.
+Keystore faylini xavfsiz joyda saqlang: u yo'qolsa, foydalanuvchilar ilovani o'chirib qayta o'rnatishiga to'g'ri keladi.
+
+Ilova yopiq bo'lganda ham Android taxminan har 15 daqiqada yangi bildirishnoma va xabarlarni tekshiradi
+(Firebase'siz). Ilova ochiq bo'lsa, bildirishnomalar real vaqtda keladi.
 
 Shu workflow web versiyani ham qayta yig'ib, `server/web` ga commit qiladi — Render saytni avtomatik yangilaydi.
 

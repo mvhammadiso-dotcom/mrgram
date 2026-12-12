@@ -1,32 +1,153 @@
 'use strict';
+const crypto = require('node:crypto');
 const express = require('express');
 const { q } = require('../db');
 const { now, fail, hashPassword, checkPassword, createSession, auth, userFull, userById, str } = require('../core');
+const mail = require('../mail');
 
 const r = express.Router();
-const USERNAME_RE = /^[a-z0-9._]{3,30}$/;
+// foydalanuvchi o'zi tanlaydigan nom: kamida 6 ta belgi (admin cheklovsiz o'zgartira oladi)
+const USERNAME_RE = /^[a-z0-9._]{6,30}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const CODE_TTL = 10 * 60 * 1000;
+const RESEND_AFTER = 60 * 1000;
+const MAX_ATTEMPTS = 5;
+
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
+
+function validUsername(u) {
+  return USERNAME_RE.test(u) && !/^[.]|[.]$|\.\./.test(u);
+}
+
+// bitta IP'dan soatiga ko'pi bilan 12 ta kod yuboriladi
+const sendLog = new Map();
+function limitSends(ip) {
+  const t = now();
+  const arr = (sendLog.get(ip) || []).filter((x) => t - x < 3600 * 1000);
+  if (arr.length >= 12) fail(429, 'too_many_attempts');
+  arr.push(t);
+  sendLog.set(ip, arr);
+}
+
+const codeHash = (email, purpose, code) =>
+  crypto.createHash('sha256').update(`${purpose}:${email}:${code}`).digest('hex');
+
+/** Yangi 6 xonali kod yaratib emailga yuboradi */
+async function issueCode(req, email, purpose, data, lang) {
+  const prev = q.get('SELECT sent_at FROM email_codes WHERE email=? AND purpose=?', email, purpose);
+  if (prev && now() - prev.sent_at < RESEND_AFTER) fail(429, 'code_wait');
+  limitSends(req.ip);
+  const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
+  q.run(
+    `INSERT INTO email_codes(email,purpose,code_hash,data,attempts,sent_at,expires_at) VALUES(?,?,?,?,0,?,?)
+     ON CONFLICT(email,purpose) DO UPDATE SET code_hash=excluded.code_hash,data=excluded.data,attempts=0,
+     sent_at=excluded.sent_at,expires_at=excluded.expires_at`,
+    email, purpose, codeHash(email, purpose, code), JSON.stringify(data || {}), now(), now() + CODE_TTL,
+  );
+  try {
+    await mail.sendMail({ to: email, ...mail.codeMail(purpose, lang, code) });
+  } catch (e) {
+    console.error('Email yuborilmadi:', e.message);
+    q.run('DELETE FROM email_codes WHERE email=? AND purpose=?', email, purpose);
+    fail(502, 'mail_failed');
+  }
+}
+
+/** Kodni tekshiradi; to'g'ri bo'lsa saqlangan ma'lumotni qaytaradi va kodni o'chiradi */
+function consumeCode(email, purpose, code) {
+  const row = q.get('SELECT * FROM email_codes WHERE email=? AND purpose=?', email, purpose);
+  if (!row || row.expires_at < now()) fail(400, 'code_expired');
+  if (row.attempts >= MAX_ATTEMPTS) fail(429, 'too_many_attempts');
+  const given = codeHash(email, purpose, String(code || '').replace(/\D/g, ''));
+  if (!crypto.timingSafeEqual(Buffer.from(given), Buffer.from(row.code_hash))) {
+    q.run('UPDATE email_codes SET attempts=attempts+1 WHERE email=? AND purpose=?', email, purpose);
+    fail(400, 'bad_code');
+  }
+  q.run('DELETE FROM email_codes WHERE email=? AND purpose=?', email, purpose);
+  return JSON.parse(row.data || '{}');
+}
+
+/** Telefon: faqat raqamlar (+ belgisiz), 7..15 ta; bo'sh bo'lsa o'chiriladi */
+function normPhone(p) {
+  const d = String(p || '').replace(/\D/g, '');
+  if (!d) return '';
+  if (d.length < 7 || d.length > 15) fail(400, 'bad_phone');
+  return d;
+}
 
 function normUsername(u) {
   return String(u || '').trim().toLowerCase();
 }
 
-r.post('/register', (req, res) => {
-  const username = normUsername(req.body.username);
-  const email = String(req.body.email || '').trim().toLowerCase() || null;
-  const password = String(req.body.password || '');
-  const name = str(req.body.name, 60).trim();
-  if (!USERNAME_RE.test(username) || /^[.]|[.]$|\.\./.test(username)) fail(400, 'bad_username');
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail(400, 'bad_email');
-  if (password.length < 6) fail(400, 'weak_password');
+function createUser({ username, email, passHash, name, lang }) {
   if (q.get('SELECT 1 FROM users WHERE username=?', username)) fail(409, 'username_taken');
-  if (email && q.get('SELECT 1 FROM users WHERE email=?', email)) fail(409, 'email_taken');
-  const lang = ['uz', 'ru', 'en'].includes(req.body.lang) ? req.body.lang : 'uz';
+  if (q.get('SELECT 1 FROM users WHERE email=?', email)) fail(409, 'email_taken');
   const info = q.run(
     'INSERT INTO users(username,email,pass_hash,name,lang,created_at) VALUES(?,?,?,?,?,?)',
-    username, email, hashPassword(password), name, lang, now(),
+    username, email, passHash, name, lang, now(),
   );
   const uid = Number(info.lastInsertRowid);
-  res.json({ token: createSession(uid), user: userFull(uid, userById(uid)) });
+  return { token: createSession(uid), user: userFull(uid, userById(uid)) };
+}
+
+/**
+ * Ro'yxatdan o'tish. Email sozlangan bo'lsa — emailga kod yuboriladi va
+ * {verify:true, email} qaytadi; akkaunt /register/verify'da yaratiladi.
+ */
+r.post('/register', wrap(async (req, res) => {
+  const username = normUsername(req.body.username);
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  const name = str(req.body.name, 60).trim();
+  if (!validUsername(username)) fail(400, 'bad_username');
+  if (!EMAIL_RE.test(email)) fail(400, 'bad_email');
+  if (password.length < 6) fail(400, 'weak_password');
+  if (q.get('SELECT 1 FROM users WHERE username=?', username)) fail(409, 'username_taken');
+  if (q.get('SELECT 1 FROM users WHERE email=?', email)) fail(409, 'email_taken');
+  const lang = ['uz', 'ru', 'en'].includes(req.body.lang) ? req.body.lang : 'uz';
+  const data = { username, email, passHash: hashPassword(password), name, lang };
+  if (!mail.mailEnabled()) return res.json(createUser(data));
+  await issueCode(req, email, 'signup', data, lang);
+  res.json({ verify: true, email });
+}));
+
+r.post('/register/verify', (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const data = consumeCode(email, 'signup', req.body.code);
+  res.json(createUser(data));
+});
+
+/** Kodni qayta yuborish (signup yoki reset) */
+r.post('/code/resend', wrap(async (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const purpose = req.body.purpose === 'reset' ? 'reset' : 'signup';
+  const row = q.get('SELECT data FROM email_codes WHERE email=? AND purpose=?', email, purpose);
+  if (!row) fail(400, 'code_expired');
+  const data = JSON.parse(row.data || '{}');
+  await issueCode(req, email, purpose, data, data.lang);
+  res.json({ ok: true });
+}));
+
+/** Parolni unutdim: emailga kod yuboriladi (email bazada bo'lmasa ham "ok" qaytadi) */
+r.post('/password/forgot', wrap(async (req, res) => {
+  if (!mail.mailEnabled()) fail(503, 'mail_unavailable');
+  const email = String(req.body.email || '').trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) fail(400, 'bad_email');
+  const u = q.get('SELECT id,lang,banned FROM users WHERE email=?', email);
+  if (u && !u.banned) await issueCode(req, email, 'reset', { uid: u.id, lang: u.lang }, u.lang);
+  res.json({ ok: true, email });
+}));
+
+r.post('/password/reset', (req, res) => {
+  const email = String(req.body.email || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  if (password.length < 6) fail(400, 'weak_password');
+  const data = consumeCode(email, 'reset', req.body.code);
+  const u = q.get('SELECT * FROM users WHERE id=? AND email=?', data.uid, email);
+  if (!u) fail(400, 'code_expired');
+  q.run('UPDATE users SET pass_hash=? WHERE id=?', hashPassword(password), u.id);
+  q.run('DELETE FROM sessions WHERE user_id=?', u.id);
+  res.json({ token: createSession(u.id), user: userFull(u.id, userById(u.id)) });
 });
 
 r.post('/login', (req, res) => {
@@ -47,7 +168,7 @@ r.post('/logout', auth, (req, res) => {
 
 r.get('/me', auth, (req, res) => {
   const u = userById(req.uid);
-  res.json({ user: { ...userFull(req.uid, u), email: u.email, lang: u.lang } });
+  res.json({ user: { ...userFull(req.uid, u), email: u.email, phone: u.phone, lang: u.lang } });
 });
 
 r.patch('/me', auth, (req, res) => {
@@ -61,16 +182,17 @@ r.patch('/me', auth, (req, res) => {
     is_private: b.isPrivate !== undefined ? (b.isPrivate ? 1 : 0) : u.is_private,
     lang: ['uz', 'ru', 'en'].includes(b.lang) ? b.lang : u.lang,
     username: u.username,
+    phone: b.phone !== undefined ? normPhone(b.phone) : u.phone,
   };
   if (b.username !== undefined && normUsername(b.username) !== u.username.toLowerCase()) {
     const un = normUsername(b.username);
-    if (!USERNAME_RE.test(un)) fail(400, 'bad_username');
+    if (!validUsername(un)) fail(400, 'bad_username');
     if (q.get('SELECT 1 FROM users WHERE username=? AND id<>?', un, u.id)) fail(409, 'username_taken');
     upd.username = un;
   }
   q.run(
-    'UPDATE users SET name=?,bio=?,website=?,avatar=?,is_private=?,lang=?,username=? WHERE id=?',
-    upd.name, upd.bio, upd.website, upd.avatar, upd.is_private, upd.lang, upd.username, u.id,
+    'UPDATE users SET name=?,bio=?,website=?,avatar=?,is_private=?,lang=?,username=?,phone=? WHERE id=?',
+    upd.name, upd.bio, upd.website, upd.avatar, upd.is_private, upd.lang, upd.username, upd.phone, u.id,
   );
   // yopiq akkaunt ochilsa — kutilayotgan so'rovlar avtomatik qabul qilinadi
   if (u.is_private && !upd.is_private) {
@@ -78,7 +200,7 @@ r.patch('/me', auth, (req, res) => {
     q.run("DELETE FROM notifications WHERE user_id=? AND type='follow_request'", u.id);
   }
   const nu = userById(u.id);
-  res.json({ user: { ...userFull(u.id, nu), email: nu.email, lang: nu.lang } });
+  res.json({ user: { ...userFull(u.id, nu), email: nu.email, phone: nu.phone, lang: nu.lang } });
 });
 
 r.post('/me/password', auth, (req, res) => {

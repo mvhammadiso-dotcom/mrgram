@@ -522,7 +522,7 @@ class _BubbleState extends State<_Bubble> {
                       ),
                       AspectRatio(
                         aspectRatio: 1,
-                        child: p.media.first.isVideo ? VideoThumb(url: p.media.first.url) : NetImage(p.media.first.url),
+                        child: p.media.first.isVideo ? VideoThumb(url: p.media.first.url, thumb: p.media.first.thumb) : NetImage(p.media.first.url),
                       ),
                       if (p.caption.isNotEmpty)
                         Padding(

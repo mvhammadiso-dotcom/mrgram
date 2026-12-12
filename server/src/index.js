@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const express = require('express');
 const { WebSocketServer } = require('ws');
 const { MEDIA_DIR } = require('./db');
+const { mediaFallback } = require('./storage');
 const { HttpError, userIdByToken, addSocket, removeSocket, push } = require('./core');
 const dm = require('./routes/dm');
 
@@ -22,7 +23,7 @@ app.use((req, res, next) => {
 });
 
 app.get('/health', (_req, res) => res.json({ ok: true, name: 'mrgram' }));
-app.use('/media', express.static(MEDIA_DIR, { maxAge: '30d', immutable: true }));
+app.use('/media', express.static(MEDIA_DIR, { maxAge: '30d', immutable: true }), mediaFallback(MEDIA_DIR));
 
 const json = express.json({ limit: '1mb' });
 app.use('/api/auth', json, require('./routes/auth'));
@@ -31,6 +32,7 @@ app.use('/api/posts', json, require('./routes/posts'));
 app.use('/api/stories', json, require('./routes/stories'));
 app.use('/api/dm', json, dm);
 app.use('/api/admin', json, require('./routes/admin'));
+app.use('/api/app', require('./routes/app'));
 app.use('/api', (req, res, next) => (req.path === '/media' ? next() : json(req, res, next)), require('./routes/misc'));
 
 // Flutter web versiyasi (agar yig'ilgan bo'lsa) — brauzerda ham ishlaydi
@@ -87,8 +89,9 @@ setInterval(() => {
 const SELF = process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL;
 if (SELF) setInterval(() => fetch(`${SELF}/health`).catch(() => {}), 9 * 60 * 1000).unref();
 
-const PORT = Number(process.env.PORT) || 3000;
+// To'g'ridan-to'g'ri ishga tushirilsa (zaxirasiz). Odatda src/start.js orqali ishga tushiriladi.
 if (require.main === module) {
+  const PORT = Number(process.env.PORT) || 3000;
   server.listen(PORT, () => console.log(`mrgram server: http://localhost:${PORT}`));
 }
 

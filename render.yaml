@@ -16,6 +16,20 @@ services:
         sync: false
       - key: ADMIN_PASSWORD
         sync: false
-      # Doimiy disk ulansa: /var/data (bepul rejada baza qayta deployda o'chadi)
-      - key: DATA_DIR
+      # Bepul tashqi zaxira (Backblaze B2 / Cloudflare R2): baza va rasmlar qayta deployda saqlanib qoladi
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      # Email orqali tasdiqlash kodi (brevo.com bepul API kaliti + tasdiqlangan jo'natuvchi email)
+      - key: BREVO_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      # Ilova ichida yangilanish: yopiq repo'dagi release'ni o'qish uchun token (faqat Contents: Read)
+      - key: GITHUB_TOKEN
         sync: false

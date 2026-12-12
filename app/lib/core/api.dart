@@ -6,14 +6,14 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Server manzili: build paytida --dart-define=API_URL=... orqali beriladi,
-/// ilova ichida "Server manzili" sozlamasidan ham o'zgartirsa bo'ladi.
-/// Web versiyada sukut bo'yicha sayt joylashgan serverning o'zi ishlatiladi.
+/// Server manzili. Web versiyada — sayt joylashgan serverning o'zi.
+/// Android uchun: build paytida --dart-define=API_URL=... berilsa o'sha, aks holda asosiy server.
+const String kProductionApiUrl = 'https://mrgram.onrender.com';
 const String _envApiUrl = String.fromEnvironment('API_URL');
 String get kDefaultApiUrl {
-  if (_envApiUrl.isNotEmpty) return _envApiUrl;
   if (kIsWeb) return Uri.base.origin;
-  return 'http://10.0.2.2:3000';
+  if (_envApiUrl.isNotEmpty) return _envApiUrl;
+  return kProductionApiUrl;
 }
 
 class ApiException implements Exception {
@@ -37,19 +37,9 @@ class Api {
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
-    baseUrl = p.getString('api_url') ?? kDefaultApiUrl;
+    baseUrl = kDefaultApiUrl;
+    await p.remove('api_url'); // eski versiyalardagi qo'lda kiritilgan manzil
     token = p.getString('token');
-  }
-
-  Future<void> setBaseUrl(String url) async {
-    var u = url.trim();
-    while (u.endsWith('/')) {
-      u = u.substring(0, u.length - 1);
-    }
-    if (!u.startsWith('http')) u = 'https://$u';
-    baseUrl = u;
-    final p = await SharedPreferences.getInstance();
-    await p.setString('api_url', u);
   }
 
   Future<void> setToken(String? t) async {
@@ -86,6 +76,13 @@ class Api {
       throw ApiException(r.statusCode, (data['error'] ?? 'error').toString());
     }
     return data;
+  }
+
+  /// Boshqa akkaunt tokeni bilan so'rov (masalan, barcha akkauntlardan chiqish)
+  Future<void> postWithToken(String path, String t) async {
+    try {
+      await http.post(_uri(path), headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $t'}).timeout(const Duration(seconds: 10));
+    } catch (_) {}
   }
 
   Uri _uri(String path, [Map<String, dynamic>? query]) {

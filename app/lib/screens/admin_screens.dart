@@ -583,7 +583,7 @@ class _AdminUserScreenState extends State<_AdminUserScreen> {
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: Stack(fit: StackFit.expand, children: [
-                    s['kind'] == 'video' ? VideoThumb(url: '${s['url']}') : NetImage('${s['url']}'),
+                    s['kind'] == 'video' ? VideoThumb(url: '${s['url']}', thumb: '${s['thumb'] ?? ''}') : NetImage('${s['url']}'),
                     Positioned(
                       left: 6,
                       top: 6,

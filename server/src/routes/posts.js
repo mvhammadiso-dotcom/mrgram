@@ -67,19 +67,119 @@ r.get('/explore', (req, res) => {
 });
 
 // Reels: vertikal videolar lentasi
+/**
+ * Reels tavsiyalari. Har bir video uchun ball:
+ *  - muallifga qiziqish: shu muallif videolarini qancha ko'rgani, like/izohlari, obuna
+ *  - heshteglarga qiziqish: yoqtirgan / uzoq ko'rgan videolaridagi teglar
+ *  - ommaboplik (like, izoh, ko'rishlar) va yangilik
+ *  - ko'rilgan videolar oxiriga suriladi, "qiziq emas" deganlari chiqmaydi
+ * `seed` — sahifalar orasida tartib o'zgarmasligi uchun; yangilaganda yangi seed beriladi.
+ */
 r.get('/reels', (req, res) => {
   const v = req.uid;
-  const before = int(req.query.before, 0) || Number.MAX_SAFE_INTEGER;
-  const rows = q.all(
-    `SELECT p.* FROM posts p JOIN users u ON u.id=p.user_id
-     WHERE p.type='reel' AND p.archived=0 AND p.id<?
+  const offset = Math.max(0, int(req.query.offset, 0));
+  const seed = String(req.query.seed || '0').slice(0, 20);
+  const t = now();
+  const cands = q.all(
+    `SELECT p.*,
+       (SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id) AS lc,
+       (SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id) AS cc,
+       (SELECT COUNT(*) FROM post_views pv WHERE pv.post_id=p.id) AS vc,
+       pv.watched_ms AS my_ms, pv.count AS my_views, IFNULL(pv.interest,0) AS my_interest
+     FROM posts p JOIN users u ON u.id=p.user_id
+     LEFT JOIN post_views pv ON pv.post_id=p.id AND pv.user_id=?
+     WHERE p.archived=0 AND u.banned=0
+       AND (p.type='reel' OR EXISTS (SELECT 1 FROM post_media m WHERE m.post_id=p.id AND m.idx=0 AND m.kind='video'))
        AND (u.is_private=0 OR p.user_id=? OR p.user_id IN (SELECT followee_id FROM follows WHERE follower_id=? AND status='accepted'))
        AND p.user_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=?)
        AND p.user_id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id=?)
-     ORDER BY p.id DESC LIMIT 10`,
-    before, v, v, v, v,
+     ORDER BY p.id DESC LIMIT 600`,
+    v, v, v, v, v,
   );
-  res.json({ posts: rows.map((p) => serializePost(v, p)) });
+  if (!cands.length) return res.json({ posts: [], more: false });
+
+  // foydalanuvchining qiziqishlari
+  const authorAff = new Map();
+  const addA = (id, w) => authorAff.set(id, (authorAff.get(id) || 0) + w);
+  for (const r0 of q.all(
+    `SELECT p.user_id AS a, SUM(MIN(pv.watched_ms, 60000))/15000.0 + SUM(pv.count)*0.3 + SUM(pv.interest)*4 AS w
+     FROM post_views pv JOIN posts p ON p.id=pv.post_id WHERE pv.user_id=? GROUP BY p.user_id`, v)) addA(r0.a, r0.w);
+  for (const r0 of q.all('SELECT p.user_id AS a, COUNT(*)*3 AS w FROM likes l JOIN posts p ON p.id=l.post_id WHERE l.user_id=? GROUP BY p.user_id', v)) addA(r0.a, r0.w);
+  for (const r0 of q.all('SELECT p.user_id AS a, COUNT(*)*2 AS w FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.user_id=? GROUP BY p.user_id', v)) addA(r0.a, r0.w);
+  for (const r0 of q.all("SELECT followee_id AS a FROM follows WHERE follower_id=? AND status='accepted'", v)) addA(r0.a, 4);
+
+  const tagAff = new Map();
+  for (const r0 of q.all(
+    `SELECT pt.tag AS tag, SUM(w) AS w FROM (
+       SELECT post_id, 3 AS w FROM likes WHERE user_id=?
+       UNION ALL SELECT post_id, MIN(watched_ms, 60000)/20000.0 + interest*4 AS w FROM post_views WHERE user_id=?
+       UNION ALL SELECT post_id, 2 AS w FROM saves WHERE user_id=?
+     ) x JOIN post_tags pt ON pt.post_id=x.post_id GROUP BY pt.tag ORDER BY w DESC LIMIT 60`, v, v, v)) tagAff.set(r0.tag.toLowerCase(), r0.w);
+  const tagsOf = new Map();
+  if (tagAff.size) {
+    for (const r0 of q.all(`SELECT post_id, tag FROM post_tags WHERE post_id IN (${cands.map((c) => c.id).join(',')})`)) {
+      if (!tagsOf.has(r0.post_id)) tagsOf.set(r0.post_id, []);
+      tagsOf.get(r0.post_id).push(r0.tag.toLowerCase());
+    }
+  }
+
+  const jitter = (id) => {
+    let h = 2166136261;
+    for (const ch of `${seed}:${id}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+    return ((h >>> 0) % 1000) / 1000;
+  };
+  const scored = [];
+  for (const p of cands) {
+    if (p.my_interest < 0) continue; // "qiziq emas"
+    const aff = Math.max(-6, authorAff.get(p.user_id) || 0);
+    let tagScore = 0;
+    for (const tg of tagsOf.get(p.id) || []) tagScore += tagAff.get(tg) || 0;
+    const pop = Math.log1p(p.lc * 2 + p.cc * 3 + p.vc);
+    const ageH = (t - p.created_at) / 3600000;
+    const fresh = Math.exp(-ageH / 96);
+    let score = Math.log1p(Math.max(0, aff)) * 1.6 + Math.log1p(Math.max(0, tagScore)) * 1.3 + pop * 0.8 + fresh * 2.2 + jitter(p.id) * 1.4;
+    if (aff < 0) score += aff * 0.4;
+    if (tagScore < 0) score += Math.max(-4, tagScore) * 0.4;
+    if (p.user_id === v) score -= 1.5;
+    if (p.my_views) score -= 6 + Math.min(4, p.my_views); // ko'rilganlar oxirida
+    scored.push({ p, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  // bir muallifning videolari ketma-ket kelmasin
+  const out = [];
+  const pool = scored.slice();
+  while (pool.length) {
+    const last = out.length ? out[out.length - 1].p.user_id : -1;
+    let i = pool.findIndex((x) => x.p.user_id !== last);
+    if (i < 0 || i > 6) i = 0;
+    out.push(pool.splice(i, 1)[0]);
+  }
+  const page = out.slice(offset, offset + 10).map((x) => serializePost(v, x.p));
+  res.json({ posts: page, more: offset + 10 < out.length });
+});
+
+/** Ko'rish vaqtini yozish (reels tavsiyalari uchun) */
+r.post('/:id/view', (req, res) => {
+  const p = loadPost(req.uid, req.params.id);
+  const ms = Math.min(10 * 60 * 1000, Math.max(0, int(req.body.ms, 0)));
+  q.run(
+    `INSERT INTO post_views(user_id,post_id,watched_ms,count,updated_at) VALUES(?,?,?,1,?)
+     ON CONFLICT(user_id,post_id) DO UPDATE SET watched_ms=watched_ms+excluded.watched_ms,count=count+1,updated_at=excluded.updated_at`,
+    req.uid, p.id, ms, now(),
+  );
+  res.json({ ok: true });
+});
+
+/** "Qiziq" (1) / "Qiziq emas" (-1) */
+r.post('/:id/interest', (req, res) => {
+  const p = loadPost(req.uid, req.params.id);
+  const val = Number(req.body.value) > 0 ? 1 : Number(req.body.value) < 0 ? -1 : 0;
+  q.run(
+    `INSERT INTO post_views(user_id,post_id,watched_ms,count,interest,updated_at) VALUES(?,?,0,0,?,?)
+     ON CONFLICT(user_id,post_id) DO UPDATE SET interest=excluded.interest,updated_at=excluded.updated_at`,
+    req.uid, p.id, val, now(),
+  );
+  res.json({ ok: true });
 });
 
 r.get('/saved', (req, res) => {
@@ -135,8 +235,9 @@ r.post('/', (req, res) => {
     );
     const pid = Number(info.lastInsertRowid);
     media.forEach((m, i) => q.run(
-      'INSERT INTO post_media(post_id,idx,url,kind,w,h) VALUES(?,?,?,?,?,?)',
+      'INSERT INTO post_media(post_id,idx,url,kind,w,h,thumb) VALUES(?,?,?,?,?,?,?)',
       pid, i, m.url, m.kind === 'video' ? 'video' : 'image', int(m.w), int(m.h),
+      typeof m.thumb === 'string' && m.thumb.startsWith('/media/') ? m.thumb.slice(0, 300) : '',
     ));
     return pid;
   });

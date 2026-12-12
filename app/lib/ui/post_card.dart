@@ -15,9 +15,10 @@ import 'glass.dart';
 
 /// Lentadagi post: sarlavha, karusel, amallar, izoh
 class PostCard extends StatefulWidget {
-  const PostCard({super.key, required this.post, this.onDeleted, this.active = true});
+  const PostCard({super.key, required this.post, this.onDeleted, this.active = true, this.heroTag});
   final Post post;
   final VoidCallback? onDeleted;
+  final String? heroTag;
 
   /// ekranda ko'rinib turibdimi (video avtomatik ijrosi uchun)
   final bool active;
@@ -154,6 +155,19 @@ class _PostCardState extends State<PostCard> {
     }
   }
 
+  void _comments() => showComments(context, p).then((_) {
+        if (mounted) setState(() {});
+      });
+
+  Widget _count(String text, VoidCallback onTap) => GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
+          padding: const EdgeInsets.only(right: 6),
+          child: Text(text, style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14, color: context.fg)),
+        ),
+      );
+
   void _openStory() async {
     final r = await Api.instance.get('/stories/user/${p.user.id}');
     final stories = (r['stories'] as List).cast<Json>().map(Story.fromJson).toList();
@@ -164,18 +178,19 @@ class _PostCardState extends State<PostCard> {
 
   @override
   Widget build(BuildContext context) {
-    final aspect = p.media.isEmpty ? 1.0 : p.media.first.aspect;
-    return Glass(
-      margin: const EdgeInsets.fromLTRB(10, 0, 10, 14),
-      radius: 28,
+    // juda baland rasm/video ekranni to'ldirib yubormasligi uchun 4:5 dan balandroq qilinmaydi
+    final aspect = (p.media.isEmpty ? 1.0 : p.media.first.aspect).clamp(0.8, 1.91);
+    final firstVideo = p.media.isNotEmpty && p.media[_page.clamp(0, p.media.length - 1)].isVideo;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         // ---- sarlavha ----
         Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+          padding: const EdgeInsets.fromLTRB(12, 4, 0, 6),
           child: Row(children: [
             Avatar(
               user: p.user,
-              size: 36,
+              size: 32,
               onTap: () => p.user.story != 'none' ? _openStory() : openProfile(context, p.user.username),
             ),
             const SizedBox(width: 10),
@@ -187,7 +202,7 @@ class _PostCardState extends State<PostCard> {
                     Flexible(
                       child: Text(p.user.username,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontWeight: FontWeight.w700, color: context.fg)),
+                          style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: context.fg)),
                     ),
                     if (p.user.verified) const VerifiedBadge(),
                     if (p.pinned) ...[
@@ -200,19 +215,21 @@ class _PostCardState extends State<PostCard> {
                 ]),
               ),
             ),
-            GlassIconButton(icon: Icons.more_horiz_rounded, onTap: _menu),
+            GlassIconButton(icon: Icons.more_vert_rounded, size: 22, onTap: _menu),
           ]),
         ),
         // ---- media ----
         GestureDetector(
+          // videoga bir marta bosish — ovozni yoqish/o'chirish
+          onTap: firstVideo ? () => globalMuted.value = !globalMuted.value : null,
           onDoubleTap: () {
             setState(() => _burst++);
             _like(onlyLike: true);
           },
           child: AspectRatio(
             aspectRatio: aspect,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(20),
+            child: mediaHero(widget.heroTag, p, ColoredBox(
+              color: context.isDark ? const Color(0xFF0E0E10) : const Color(0xFFF2F2F4),
               child: Stack(fit: StackFit.expand, children: [
                 PageView.builder(
                   itemCount: p.media.length,
@@ -220,7 +237,7 @@ class _PostCardState extends State<PostCard> {
                   itemBuilder: (_, i) {
                     final m = p.media[i];
                     return m.isVideo
-                        ? _FeedVideo(url: m.url, play: widget.active && i == _page)
+                        ? _FeedVideo(url: m.url, thumb: m.thumb, play: widget.active && i == _page)
                         : NetImage(m.url);
                   },
                 ),
@@ -229,11 +246,10 @@ class _PostCardState extends State<PostCard> {
                   Positioned(
                     top: 10,
                     right: 10,
-                    child: Glass(
+                    child: MediaGlass(
                       radius: 14,
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      child: Text('${_page + 1}/${p.media.length}',
-                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700)),
+                      child: Text('${_page + 1}/${p.media.length}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                     ),
                   ),
                 if (p.tagged.isNotEmpty)
@@ -246,27 +262,24 @@ class _PostCardState extends State<PostCard> {
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             children: [for (final u in p.tagged) UserTile(user: u, showFollow: false)],
                           )),
-                      child: const Glass(
-                        radius: 16,
-                        padding: EdgeInsets.all(6),
-                        child: Icon(Icons.person_rounded, size: 16, color: Colors.white),
-                      ),
+                      child: const MediaGlass(circle: true, child: Icon(Icons.person_rounded, size: 16)),
                     ),
                   ),
               ]),
-            ),
+            )),
           ),
         ),
-        // ---- amallar ----
+        // ---- amallar (sonlari yonida) ----
         Padding(
-          padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+          padding: const EdgeInsets.fromLTRB(4, 0, 0, 0),
           child: Row(children: [
             _LikeIcon(liked: p.liked, onTap: _like),
-            if (!p.commentsOff)
-              GlassIconButton(icon: Icons.chat_bubble_outline_rounded, onTap: () => showComments(context, p).then((_) {
-                    if (mounted) setState(() {});
-                  })),
-            GlassIconButton(icon: Icons.send_outlined, onTap: () => showShareSheet(context, p)),
+            if (p.likeCount != null && p.likeCount! > 0) _count(compactNum(p.likeCount!), () => push(context, LikesScreen(postId: p.id))),
+            if (!p.commentsOff) ...[
+              GlassIconButton(icon: Icons.mode_comment_outlined, size: 24, onTap: _comments),
+              if (p.commentCount > 0) _count(compactNum(p.commentCount), _comments),
+            ],
+            GlassIconButton(icon: Icons.near_me_outlined, size: 24, onTap: () => showShareSheet(context, p)),
             const Spacer(),
             if (p.media.length > 1)
               Row(children: [
@@ -274,8 +287,8 @@ class _PostCardState extends State<PostCard> {
                   AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
                     margin: const EdgeInsets.symmetric(horizontal: 2),
-                    width: i == _page ? 14 : 6,
-                    height: 6,
+                    width: i == _page ? 12 : 5,
+                    height: 5,
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(3),
                       color: i == _page ? context.fg : context.fgMuted.withValues(alpha: 0.4),
@@ -287,6 +300,7 @@ class _PostCardState extends State<PostCard> {
               onLongPress: _saveToCollection,
               child: GlassIconButton(
                 icon: p.saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
+                size: 24,
                 onTap: _save,
               ),
             ),
@@ -294,36 +308,31 @@ class _PostCardState extends State<PostCard> {
         ),
         // ---- like soni, izoh ----
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 0),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (p.likeCount != null && p.likeCount! > 0)
+            if (p.likeCount != null && p.likeCount! > 1 && p.likedBy != null)
               GestureDetector(
                 onTap: () => push(context, LikesScreen(postId: p.id)),
                 child: Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: p.likedBy != null && p.likeCount! > 1
-                      ? Text.rich(TextSpan(style: TextStyle(color: context.fg), children: [
-                          TextSpan(text: p.likedBy!.username, style: const TextStyle(fontWeight: FontWeight.w700)),
-                          TextSpan(text: ' ${context.t('and_others')} ${context.t('liked_by')}'),
-                        ]))
-                      : Text('${compactNum(p.likeCount!)} ${context.t('likes')}',
-                          style: TextStyle(fontWeight: FontWeight.w700, color: context.fg)),
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Text.rich(TextSpan(style: TextStyle(color: context.fg, fontSize: 13.5), children: [
+                    TextSpan(text: p.likedBy!.username, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    TextSpan(text: ' ${context.t('and_others')} ${context.t('liked_by')}'),
+                  ])),
                 ),
               ),
             if (p.caption.isNotEmpty) RichCaption(text: p.caption, username: p.user.username, maxLines: 2),
             if (p.commentCount > 0 && !p.commentsOff)
               GestureDetector(
-                onTap: () => showComments(context, p).then((_) {
-                  if (mounted) setState(() {});
-                }),
+                onTap: _comments,
                 child: Padding(
-                  padding: const EdgeInsets.only(top: 4),
+                  padding: const EdgeInsets.only(top: 3),
                   child: Text(context.t('view_all_comments', {'n': '${p.commentCount}'}),
-                      style: TextStyle(color: context.fgMuted)),
+                      style: TextStyle(color: context.fgMuted, fontSize: 13.5)),
                 ),
               ),
-            const SizedBox(height: 4),
-            Text(timeAgo(context, p.createdAt), style: TextStyle(fontSize: 12, color: context.fgMuted)),
+            const SizedBox(height: 3),
+            Text(timeAgo(context, p.createdAt), style: TextStyle(fontSize: 11.5, color: context.fgMuted)),
           ]),
         ),
       ]),
@@ -362,6 +371,7 @@ class _LikeIconState extends State<_LikeIcon> with SingleTickerProviderStateMixi
       child: GlassIconButton(
         icon: widget.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
         color: widget.liked ? Brand.like : null,
+        size: 25,
         onTap: widget.onTap,
       ),
     );
@@ -369,13 +379,14 @@ class _LikeIconState extends State<_LikeIcon> with SingleTickerProviderStateMixi
 }
 
 class _FeedVideo extends StatelessWidget {
-  const _FeedVideo({required this.url, required this.play});
+  const _FeedVideo({required this.url, required this.play, this.thumb = ''});
   final String url;
+  final String thumb;
   final bool play;
   @override
   Widget build(BuildContext context) {
     return Stack(fit: StackFit.expand, children: [
-      AutoVideo(url: url, play: play),
+      AutoVideo(url: url, play: play, thumb: thumb),
       Positioned(
         right: 10,
         bottom: 10,
@@ -383,11 +394,7 @@ class _FeedVideo extends StatelessWidget {
           valueListenable: globalMuted,
           builder: (_, muted, _) => GestureDetector(
             onTap: () => globalMuted.value = !muted,
-            child: Glass(
-              radius: 16,
-              padding: const EdgeInsets.all(6),
-              child: Icon(muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, size: 16, color: Colors.white),
-            ),
+            child: MediaGlass(circle: true, padding: const EdgeInsets.all(7), child: Icon(muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, size: 15)),
           ),
         ),
       ),

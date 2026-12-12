@@ -135,19 +135,19 @@ class _ExploreScreenState extends State<ExploreScreen> {
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: PreferredSize(
-        preferredSize: const Size.fromHeight(64),
+        preferredSize: const Size.fromHeight(GlassTopBar.height),
         child: SafeArea(
           bottom: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+            padding: const EdgeInsets.fromLTRB(12, 5, 12, 5),
             child: Row(children: [
               Expanded(
                 child: GlassField(
                   controller: _q,
                   focusNode: _focus,
-                  radius: 26,
+                  radius: 20,
                   hint: context.t('search'),
-                  prefix: Icon(Icons.search_rounded, color: context.fgMuted),
+                  prefix: Icon(Icons.search_rounded, size: 20, color: context.fgMuted),
                   onChanged: _onChanged,
                   onSubmitted: (v) {
                     if (v.trim().isNotEmpty) _remember(v.trim());
@@ -276,17 +276,14 @@ class _ExploreScreenState extends State<ExploreScreen> {
               child: EmptyState(icon: Icons.explore_outlined, title: context.t('no_posts')),
             )
           else
-            SliverPadding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              sliver: SliverList(
-                delegate: SliverChildBuilderDelegate(
-                  (context, block) => _MosaicBlock(
-                    posts: _posts.skip(block * 5).take(5).toList(),
-                    bigLeft: block.isOdd,
-                    all: _posts,
-                  ),
-                  childCount: (_posts.length / 5).ceil(),
+            SliverList(
+              delegate: SliverChildBuilderDelegate(
+                (context, block) => _MosaicBlock(
+                  posts: _posts.skip(block * 5).take(5).toList(),
+                  bigLeft: block.isOdd,
+                  all: _posts,
                 ),
+                childCount: (_posts.length / 5).ceil(),
               ),
             ),
           SliverToBoxAdapter(child: SizedBox(height: bottomInset(context))),
@@ -306,10 +303,12 @@ class _MosaicBlock extends StatelessWidget {
   Widget _cell(BuildContext context, int i) {
     if (i >= posts.length) return const SizedBox.shrink();
     return Padding(
-      padding: const EdgeInsets.all(2),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(16),
-        child: PostThumb(post: posts[i], onTap: () => openPost(context, posts[i], list: all)),
+      padding: const EdgeInsets.all(0.75),
+      child: ClipRect(
+        child: Builder(builder: (context) {
+          final tag = 'x${identityHashCode(all)}-${posts[i].id}';
+          return PostThumb(post: posts[i], heroTag: tag, onTap: () => openPost(context, posts[i], list: all, heroTag: tag));
+        }),
       ),
     );
   }
