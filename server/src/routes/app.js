@@ -29,6 +29,8 @@ async function latest(force = false) {
   const data = apk
     ? {
       build,
+      // release nomidan ko'rinadigan versiya: "mrgram 8.8.6" -> "8.8.6" (eski "mrgram 7" -> "7")
+      version: (String(rel.name || '').match(/\d+(?:\.\d+)+/) || [])[0] || String(build),
       name: rel.name || rel.tag_name,
       notes: String(rel.body || '').slice(0, 2000),
       size: apk.size,

@@ -45,7 +45,8 @@ ThemeData _buildTheme(Brightness b) {
     splashColor: fg.withValues(alpha: 0.06),
     highlightColor: fg.withValues(alpha: 0.04),
     textTheme: Typography.material2021(platform: TargetPlatform.iOS).englishLike.apply(bodyColor: fg, displayColor: fg),
-    iconTheme: IconThemeData(color: fg),
+    // har bir ikonka ostida yumshoq soya — klassik 3D chuqurlik
+    iconTheme: IconThemeData(color: fg, shadows: [Shadow(color: Colors.black.withValues(alpha: dark ? 0.6 : 0.2), offset: const Offset(0, 1.3), blurRadius: dark ? 3 : 2)]),
     dividerColor: dark ? Colors.white12 : Colors.black12,
     textSelectionTheme: TextSelectionThemeData(cursorColor: fg, selectionColor: fg.withValues(alpha: 0.25), selectionHandleColor: fg),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: fg),
@@ -125,10 +126,12 @@ class Glass extends StatelessWidget {
         ? [tint!.withValues(alpha: 0.55), tint!.withValues(alpha: 0.35)]
         : dark
         ? floating
-              ? [const Color(0xFF2C2C2E).withValues(alpha: (0.50 * s).clamp(0.0, 1.0)), const Color(0xFF1C1C1E).withValues(alpha: (0.42 * s).clamp(0.0, 1.0))]
+              // qorong'ida — tiniq suyuq shisha: orqadagi kontent ko'rinib turadi, qirralari yorug'
+              ? [const Color(0xFF2C2C2E).withValues(alpha: (0.30 * s).clamp(0.0, 1.0)), const Color(0xFF1C1C1E).withValues(alpha: (0.24 * s).clamp(0.0, 1.0))]
               : [Colors.white.withValues(alpha: 0.105 * s), Colors.white.withValues(alpha: 0.045 * s)]
         : floating
-        ? [Colors.white.withValues(alpha: (0.58 * s).clamp(0.0, 1.0)), const Color(0xFFF7F7FA).withValues(alpha: (0.46 * s).clamp(0.0, 1.0))]
+        // yorug'da — oddiy oq klassik 3D: orqadagi rang shishani bo'yamaydi
+        ? [Colors.white.withValues(alpha: (0.90 * s).clamp(0.0, 1.0)), const Color(0xFFF1F1F4).withValues(alpha: (0.84 * s).clamp(0.0, 1.0))]
         : [const Color(0xFFFFFFFF).withValues(alpha: (0.80 * s).clamp(0.0, 1.0)), const Color(0xFFF2F2F5).withValues(alpha: (0.72 * s).clamp(0.0, 1.0))];
     final surface = DecoratedBox(
       decoration: BoxDecoration(
@@ -206,25 +209,55 @@ class _GlassRimPainter extends CustomPainter {
         ).createShader(Rect.fromLTWH(0, 0, size.width, glossH)),
     );
     if (liquid) {
-      // pastki qirradagi yorug' sinishi — "suyuq shisha" qalinligi
-      final lowH = math.min(size.height * 0.35, 22.0);
-      final low = Rect.fromLTWH(0, size.height - lowH, size.width, lowH);
-      canvas.drawRect(
-        low,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.bottomCenter,
-            end: Alignment.topCenter,
-            colors: [
-              Colors.white.withValues(alpha: dark ? 0.10 : 0.35),
-              Colors.white.withValues(alpha: 0),
-            ],
-          ).createShader(low),
-      );
+      if (dark) {
+        // shisha qalinligi: qirralar bo'ylab ichki yorug' halqa (bezel), markaz tiniq qoladi
+        canvas.drawRRect(
+          rrect,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 7
+            ..color = Colors.white.withValues(alpha: 0.10)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+        );
+      } else {
+        // klassik 3D: pastki qismi biroz soyali — tugma qavariq ko'rinadi
+        final lowH = math.min(size.height * 0.45, 26.0);
+        final low = Rect.fromLTWH(0, size.height - lowH, size.width, lowH);
+        canvas.drawRect(
+          low,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.bottomCenter,
+              end: Alignment.topCenter,
+              colors: [Colors.black.withValues(alpha: 0.06), Colors.black.withValues(alpha: 0)],
+            ).createShader(low),
+        );
+      }
     }
     canvas.restore();
 
     // qirra: yuqorisi yorqin, o'rtasi xira, pasti yana yorug'roq (yorug'lik shisha ichida aylanadi)
+    if (liquid && dark) {
+      // yorug'lik qirraga tushadi: chap-yuqori va o'ng-pastki burchaklarda yorqin aks (specular)
+      canvas.drawRRect(
+        rrect,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4
+          ..shader = SweepGradient(
+            colors: [
+              Colors.white.withValues(alpha: 0.55),
+              Colors.white.withValues(alpha: 0.06),
+              Colors.white.withValues(alpha: 0.70),
+              Colors.white.withValues(alpha: 0.06),
+              Colors.white.withValues(alpha: 0.55),
+            ],
+            stops: const [0.0, 0.25, 0.625, 0.875, 1.0],
+            transform: const GradientRotation(-math.pi / 4),
+          ).createShader(rect),
+      );
+      return;
+    }
     canvas.drawRRect(
       rrect,
       Paint()
@@ -240,7 +273,7 @@ class _GlassRimPainter extends CustomPainter {
                   Colors.white.withValues(alpha: liquid ? 0.22 : 0.12),
                 ]
               : liquid
-              ? [Colors.white, Colors.white.withValues(alpha: 0.35), Colors.white.withValues(alpha: 0.9)]
+              ? [Colors.white, Colors.black.withValues(alpha: 0.05), Colors.black.withValues(alpha: 0.12)]
               : [Colors.white, Colors.black.withValues(alpha: 0.06), Colors.black.withValues(alpha: 0.10)],
           stops: const [0, 0.55, 1],
         ).createShader(rect),
@@ -470,6 +503,34 @@ class GlassChip extends StatelessWidget {
   }
 }
 
+/// Klassik 3D ikonka: yuqoridan pastga gradient (hajm) va ostida yumshoq soya.
+/// Qorong'ida — oq, yorug'da — grafit rang.
+class Glyph3D extends StatelessWidget {
+  const Glyph3D(this.icon, {super.key, this.size = 26, this.color});
+  final IconData icon;
+  final double size;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) {
+    final dark = context.isDark;
+    final base = color ?? context.fg;
+    final white = base.computeLuminance() > 0.6;
+    final top = white ? Colors.white : Color.lerp(base, Colors.white, 0.38)!;
+    final bottom = white ? const Color(0xFFBDBDC2) : base;
+    return Stack(alignment: Alignment.center, children: [
+      // soya alohida chiziladi (gradient uni bo'yab yubormasligi uchun)
+      Icon(icon, size: size, color: Colors.transparent, shadows: [
+        Shadow(color: Colors.black.withValues(alpha: dark || white ? 0.6 : 0.22), offset: const Offset(0, 1.4), blurRadius: dark || white ? 3 : 2),
+      ]),
+      ShaderMask(
+        blendMode: BlendMode.srcIn,
+        shaderCallback: (r) => LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [top, bottom]).createShader(r),
+        child: Icon(icon, size: size, color: Colors.white, shadows: const []),
+      ),
+    ]);
+  }
+}
+
 /// Bosh sahifa yuqori qismi: umumiy fon yo'q — chapdagi tugma, o'rtadagi logotip va o'ngdagi tugma
 /// alohida-alohida suzuvchi liquid glass bo'laklari. Ular orasidan kontent ko'rinib turadi.
 class FloatingTopBar extends StatelessWidget {
@@ -526,7 +587,7 @@ class FloatingIconButton extends StatelessWidget {
         child: InkResponse(
           onTap: onTap,
           radius: 22,
-          child: Center(child: Icon(icon, size: size, color: context.fg)),
+          child: Center(child: Glyph3D(icon, size: size)),
         ),
       ),
       if (badge > 0)
@@ -649,7 +710,7 @@ class GlassIconButton extends StatelessWidget {
           alignment: Alignment.center,
           clipBehavior: Clip.none,
           children: [
-            Icon(icon, size: size, color: color ?? context.fg),
+            Glyph3D(icon, size: size, color: color),
             if (dot && badge == 0)
               Positioned(
                 right: 7,

@@ -34,6 +34,16 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+      - name: Versiya
+        id: ver
+        working-directory: app
+        run: |
+          v=$(grep -m1 '^version:' pubspec.yaml | sed 's/^version:[[:space:]]*//')
+          base=${v%%+*}; anchor=${v##*+}
+          patch=${base##*.}
+          p=$((patch + ${{ github.run_number }} - anchor)); [ "$p" -lt "$patch" ] && p=$patch
+          echo "name=${base%.*}.$p" >> "$GITHUB_OUTPUT"
+          echo "Versiya: ${base%.*}.$p (yig'ish ${{ github.run_number }})"
       - name: Imzo kaliti
         working-directory: app/android
         env:
@@ -52,7 +62,7 @@ jobs:
         working-directory: app
         run: |
           flutter pub get
-          flutter build apk --release --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=API_URL=${{ vars.API_URL }}
+          flutter build apk --release --build-name=${{ steps.ver.outputs.name }} --build-number=${{ github.run_number }} --dart-define=BUILD_NUMBER=${{ github.run_number }} --dart-define=APP_VERSION=${{ steps.ver.outputs.name }} --dart-define=API_URL=${{ vars.API_URL }}
           cp build/app/outputs/flutter-apk/app-release.apk ../mrgram.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -62,7 +72,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: mrgram ${{ github.run_number }}
+          name: mrgram ${{ steps.ver.outputs.name }}
           files: mrgram.apk
           make_latest: true
 
@@ -75,12 +85,22 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+      - name: Versiya
+        id: ver
+        working-directory: app
+        run: |
+          v=$(grep -m1 '^version:' pubspec.yaml | sed 's/^version:[[:space:]]*//')
+          base=${v%%+*}; anchor=${v##*+}
+          patch=${base##*.}
+          p=$((patch + ${{ github.run_number }} - anchor)); [ "$p" -lt "$patch" ] && p=$patch
+          echo "name=${base%.*}.$p" >> "$GITHUB_OUTPUT"
+          echo "Versiya: ${base%.*}.$p (yig'ish ${{ github.run_number }})"
       - name: Web versiyani yig'ish
         working-directory: app
         run: |
           flutter pub get
           rm -rf ../server/web
-          flutter build web --release --no-web-resources-cdn -o ../server/web
+          flutter build web --release --no-web-resources-cdn -o ../server/web --dart-define=APP_VERSION=${{ steps.ver.outputs.name }}
           find ../server/web \( -name "*.symbols" -o -name "*.map" \) -delete
       - name: server/web ni yangilash (Render avtomatik qayta joylaydi)
         run: |

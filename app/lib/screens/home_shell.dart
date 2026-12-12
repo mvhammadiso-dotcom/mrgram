@@ -266,7 +266,7 @@ class LiquidNavBar extends StatelessWidget {
         : AnimatedScale(
             scale: sel ? 1.08 : 1,
             duration: const Duration(milliseconds: 200),
-            child: Icon(sel ? e.active : e.icon, size: 26, color: context.fg),
+            child: Glyph3D(sel ? e.active! : e.icon!, size: 26),
           );
     if (e.badge == 0 && !e.dot) return icon;
     return Stack(

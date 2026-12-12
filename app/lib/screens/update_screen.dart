@@ -44,7 +44,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
           const Center(child: MrgramMark(size: 72)),
           const SizedBox(height: 14),
           Center(
-            child: Text(context.t('current_version', {'v': kBuildNumber == 0 ? 'dev' : '$kBuildNumber'}),
+            child: Text(context.t('current_version', {'v': appVersionLabel}),
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: context.fg)),
           ),
           const SizedBox(height: 22),
@@ -69,7 +69,7 @@ class _UpdateScreenState extends State<UpdateScreen> {
                     Container(width: 9, height: 9, decoration: const BoxDecoration(color: Brand.like, shape: BoxShape.circle)),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(context.t('new_version', {'v': '${info.build}'}),
+                      child: Text(context.t('new_version', {'v': info.version}),
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: context.fg)),
                     ),
                     if (info.size > 0) Text('${(info.size / 1048576).toStringAsFixed(1)} MB', style: TextStyle(color: context.fgMuted, fontSize: 13)),

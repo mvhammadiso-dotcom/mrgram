@@ -14,9 +14,16 @@ import 'notifier.dart';
 /// CI'da `--dart-define=BUILD_NUMBER=<run_number>` bilan beriladi (GitHub release: build-N)
 const int kBuildNumber = int.fromEnvironment('BUILD_NUMBER');
 
+/// Foydalanuvchiga ko'rsatiladigan versiya (masalan 8.8.6) — CI pubspec.yaml'dan hisoblab beradi
+const String kAppVersion = String.fromEnvironment('APP_VERSION');
+
+/// Ekranda ko'rsatiladigan joriy versiya
+String get appVersionLabel => kAppVersion.isNotEmpty ? kAppVersion : (kBuildNumber == 0 ? 'dev' : '$kBuildNumber');
+
 class UpdateInfo {
-  UpdateInfo({required this.build, required this.name, required this.notes, required this.size, required this.url});
+  UpdateInfo({required this.build, required this.version, required this.name, required this.notes, required this.size, required this.url});
   final int build;
+  final String version;
   final String name;
   final String notes;
   final int size;
@@ -61,6 +68,7 @@ class Updater {
       if (kBuildNumber == 0 || build <= kBuildNumber) return null;
       return UpdateInfo(
         build: build,
+        version: '${r['version'] ?? build}',
         name: '${r['name'] ?? 'mrgram $build'}',
         notes: '${r['notes'] ?? ''}',
         size: (r['size'] as num?)?.toInt() ?? 0,
@@ -80,7 +88,7 @@ class Updater {
     await Notifier.instance.show(
       id: 900000 + info.build % 1000,
       title: tr(lang, 'update_available'),
-      body: tr(lang, 'update_body', {'v': '${info.build}'}),
+      body: tr(lang, 'update_body', {'v': info.version}),
       payload: 'update',
       lang: lang,
     );

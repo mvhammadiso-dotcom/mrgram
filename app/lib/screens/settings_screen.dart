@@ -139,7 +139,7 @@ class SettingsScreen extends StatelessWidget {
                     const SizedBox(height: 10),
                     Text(ctx.t('mrgram_about'), textAlign: TextAlign.center, style: TextStyle(color: ctx.fgMuted)),
                     const SizedBox(height: 6),
-                    Text(Api.instance.baseUrl, style: TextStyle(fontSize: 12, color: ctx.fgMuted)),
+                    Text(ctx.t('current_version', {'v': appVersionLabel}), style: TextStyle(fontSize: 13, color: ctx.fgMuted)),
                   ]),
                 ))),
             _tile(context, Icons.switch_account_outlined, context.t('accounts'), () => showAccountSwitcher(context),
