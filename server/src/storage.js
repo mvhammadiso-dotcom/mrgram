@@ -127,6 +127,12 @@ class Storage {
     throw new Error(`S3 bucket "${this.cfg.bucket}" yaratib bo'lmadi: ${res.status} ${(await res.text()).slice(0, 200)}`);
   }
 
+  /** Faylni o'chirish (yo'q bo'lsa ham xato emas) */
+  async del(key) {
+    const res = await this._request('DELETE', key);
+    if (!res.ok && res.status !== 404) throw new Error(`S3 DELETE ${key}: ${res.status}`);
+  }
+
   /** @returns {Promise<Buffer|null>} yo'q bo'lsa null */
   async get(key) {
     const res = await this._request('GET', key);

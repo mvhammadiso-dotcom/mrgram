@@ -1364,13 +1364,22 @@ class Avatar extends StatelessWidget {
 }
 
 class VerifiedBadge extends StatelessWidget {
-  const VerifiedBadge({super.key, this.size = 14});
+  const VerifiedBadge({super.key, this.size = 14, this.onTap});
   final double size;
+  final VoidCallback? onTap;
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(left: 3),
-    child: Icon(Icons.verified_rounded, size: size, color: Brand.verified),
-  );
+  Widget build(BuildContext context) {
+    final icon = Padding(
+      padding: const EdgeInsets.only(left: 3),
+      child: Icon(Icons.verified_rounded, size: size, color: Brand.verified),
+    );
+    if (onTap == null) return icon;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 6), child: icon),
+    );
+  }
 }
 
 /// Ko'rilmagan story halqasi: aralash rangli — mrgram'ning o'z sovuq "aurora" ranglari

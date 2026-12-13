@@ -39,6 +39,7 @@ class User {
     this.dmPolicy = 'everyone',
     this.groupPolicy = 'everyone',
     this.mentionPolicy = 'everyone',
+    this.staff = false,
   });
 
   final int id;
@@ -87,6 +88,9 @@ class User {
   String groupPolicy;
   String mentionPolicy;
 
+  /// Xodim (@mrgram): arizalar va shikoyatlarni ko'radi
+  bool staff;
+
   String get displayName => name.isNotEmpty ? name : username;
 
   factory User.fromJson(Json j) => User(
@@ -121,6 +125,7 @@ class User {
     dmPolicy: j['dmPolicy'] == null ? 'everyone' : _s(j['dmPolicy']),
     groupPolicy: j['groupPolicy'] == null ? 'everyone' : _s(j['groupPolicy']),
     mentionPolicy: j['mentionPolicy'] == null ? 'everyone' : _s(j['mentionPolicy']),
+    staff: _b(j['staff']),
   );
 }
 

@@ -160,9 +160,19 @@ r.get('/search', (req, res) => {
 r.post('/report', (req, res) => {
   const type = ['post', 'comment', 'user', 'story', 'message', 'gif'].includes(req.body.type) ? req.body.type : null;
   if (!type) fail(400, 'bad_type');
-  q.run('INSERT INTO reports(user_id,target_type,target_id,reason,created_at) VALUES(?,?,?,?,?)',
+  const info = q.run('INSERT INTO reports(user_id,target_type,target_id,reason,created_at) VALUES(?,?,?,?,?)',
     req.uid, type, int(req.body.id), str(req.body.reason, 300), now());
   if (type === 'gif') require('./gifs').reported(int(req.body.id));
+  // xodimlarga (@mrgram) — yangi shikoyat
+  const pushes = require('../push');
+  const me = q.get('SELECT username FROM users WHERE id=?', req.uid);
+  for (const sid of require('../staff').staffUserIds()) {
+    if (sid === req.uid) continue;
+    pushes.sendToUser(sid, (lang) => ({ title: 'mrgram', body: `${me.username}: ${pushes.tr(lang, 'n_report_new')}` }), {
+      payload: 'staff:reports',
+      tag: `report${info.lastInsertRowid}`,
+    });
+  }
   res.json({ ok: true });
 });
 

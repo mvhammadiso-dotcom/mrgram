@@ -17,6 +17,7 @@ import 'qr_screen.dart';
 import 'scan_screen.dart';
 import 'settings_screen.dart';
 import 'story_viewer.dart';
+import 'verify_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key, required this.username, this.isTab = false});
@@ -209,7 +210,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: context.fg),
                 ),
               ),
-              if (u?.verified ?? false) const VerifiedBadge(size: 15),
+              if (u?.verified ?? false) VerifiedBadge(size: 15, onTap: () => showVerifiedInfo(context, u!)),
               if (_isMe) Icon(Icons.keyboard_arrow_down_rounded, size: 20, color: context.fg),
             ],
           ),

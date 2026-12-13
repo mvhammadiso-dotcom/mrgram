@@ -8,6 +8,7 @@ import '../core/models.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
 import '../ui/gif_picker.dart';
+import 'staff_screens.dart';
 
 /// Admin rejimi: statistika, foydalanuvchilar, shikoyatlar, jurnal.
 /// Oddiy kirish oynasida env'dagi ADMIN_LOGIN/ADMIN_PASSWORD kiritilsa ochiladi.
@@ -19,7 +20,7 @@ class AdminShell extends StatefulWidget {
 
 class _AdminShellState extends State<AdminShell> {
   int _tab = 0;
-  final _navKeys = List.generate(4, (_) => GlobalKey<NavigatorState>());
+  final _navKeys = List.generate(5, (_) => GlobalKey<NavigatorState>());
 
   Widget _nav(int i, Widget root) => Navigator(key: _navKeys[i], onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => root));
 
@@ -29,6 +30,7 @@ class _AdminShellState extends State<AdminShell> {
       (Icons.space_dashboard_rounded, context.t('dashboard')),
       (Icons.people_alt_rounded, context.t('users')),
       (Icons.flag_rounded, context.t('reports')),
+      (Icons.verified_rounded, context.t('staff_verify_short')),
       (Icons.receipt_long_rounded, context.t('audit')),
     ];
     return PopScope(
@@ -44,7 +46,8 @@ class _AdminShellState extends State<AdminShell> {
           _nav(0, _Dashboard(onOpenUsers: () => setState(() => _tab = 1), onOpenReports: () => setState(() => _tab = 2))),
           _nav(1, const _UsersScreen()),
           _nav(2, const _ReportsScreen()),
-          _nav(3, const _AuditScreen()),
+          _nav(3, const StaffVerifyScreen()),
+          _nav(4, const _AuditScreen()),
         ]),
         bottomNavigationBar: SafeArea(
           child: Center(
@@ -1167,6 +1170,18 @@ class _ReportsScreenState extends State<_ReportsScreen> {
                                   _load();
                                 },
                               ),
+                            const SizedBox(width: 6),
+                            // shikoyatchiga javob: unga Xabarlar'dagi "Support" orqali boradi
+                            GlassButton(
+                              label: context.t('staff_reply'),
+                              icon: Icons.reply_rounded,
+                              primary: false,
+                              expand: false,
+                              height: 34,
+                              onTap: () async {
+                                if (await showSupportReply(context, (r['id'] as num).toInt())) _load();
+                              },
+                            ),
                             const Spacer(),
                             if (r['resolved'] != true)
                               GlassButton(

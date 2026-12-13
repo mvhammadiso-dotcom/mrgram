@@ -25,6 +25,8 @@ import 'permissions_screen.dart';
 import 'post_screen.dart';
 import 'profile_screen.dart';
 import 'reels_screen.dart';
+import 'staff_screens.dart';
+import 'verify_screen.dart';
 
 /// Asosiy oyna: 5 ta bo'lim va pastda suzuvchi liquid glass menyu
 class HomeShell extends StatefulWidget {
@@ -114,6 +116,15 @@ class HomeShellState extends State<HomeShell> {
     } else if (payload == 'notifications') {
       _select(_feed);
       _navKeys[_feed].currentState?.push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+    } else if (payload == 'support' || payload == 'verify' || payload == 'staff:verify' || payload == 'staff:reports') {
+      final page = switch (payload) {
+        'support' => const SupportScreen(),
+        'verify' => const VerifyScreen(),
+        'staff:verify' => const StaffVerifyScreen(),
+        _ => const StaffReportsScreen(),
+      };
+      if (payload == 'support') _select(_inbox);
+      _navKeys[_tab].currentState?.push(MaterialPageRoute(builder: (_) => page));
     } else if (payload.startsWith('link:')) {
       final l = linkPayload(Uri.tryParse(payload.substring(5)) ?? Uri());
       if (l != null) _onNotificationTap(l);

@@ -279,6 +279,8 @@ const meJson = (u) => ({
   lang: u.lang,
   showActivity: !!u.show_activity,
   birthday: u.birthday || '',
+  // xodim (admin yoki rasmiy @mrgram): sozlamalar tepasida arizalar va shikoyatlar
+  staff: require('../staff').isStaffUser(u.id),
   country: u.country || '',
   hiddenWords: parseWords(u.hidden_words),
   // chat maxfiyligi: kim yoza oladi, guruhga qo'sha oladi, story'da belgilay oladi

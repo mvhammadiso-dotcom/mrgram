@@ -278,6 +278,45 @@ addColumn('messages', 'forwarded', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('messages', 'meta', "TEXT NOT NULL DEFAULT ''");
 // yangi ilova push'ni o'zi ko'rsatadi (faqat data xabari)
 addColumn('push_tokens', 'native', 'INTEGER NOT NULL DEFAULT 0');
+// tasdiqlash nishoni arizalari va Support (shikoyatlarga javob)
+db.exec(`
+CREATE TABLE IF NOT EXISTS private_files (
+  name TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS verify_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  doc_type TEXT NOT NULL,
+  first_name TEXT NOT NULL,
+  last_name TEXT NOT NULL,
+  patronymic TEXT NOT NULL DEFAULT '',
+  birth_date TEXT NOT NULL,
+  front TEXT NOT NULL,
+  back TEXT NOT NULL DEFAULT '',
+  video TEXT NOT NULL,
+  doc_check TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  note TEXT NOT NULL DEFAULT '',
+  reviewer TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  reviewed_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_verify_status ON verify_requests(status, id);
+CREATE TABLE IF NOT EXISTS support_replies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  report_id INTEGER NOT NULL REFERENCES reports(id) ON DELETE CASCADE,
+  staff_id INTEGER NOT NULL DEFAULT 0,
+  text TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_support_replies ON support_replies(report_id, id);
+`);
+addColumn('reports', 'last_reply_at', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('reports', 'user_read_at', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('users', 'is_staff', 'INTEGER NOT NULL DEFAULT 0');
 // ro'yxatdan o'tish: tug'ilgan kun (YYYY-MM-DD), davlat (ISO kod) va Google akkaunti bilan bog'lash
 addColumn('users', 'birthday', "TEXT NOT NULL DEFAULT ''");
 addColumn('users', 'country', "TEXT NOT NULL DEFAULT ''");

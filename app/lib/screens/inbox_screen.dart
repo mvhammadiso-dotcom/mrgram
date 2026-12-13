@@ -11,6 +11,7 @@ import '../ui/common.dart';
 import '../ui/glass.dart';
 import 'chat_screen.dart';
 import 'search_people_screen.dart';
+import 'staff_screens.dart';
 
 /// Xabarlar ro'yxati
 class InboxScreen extends StatefulWidget {
@@ -24,6 +25,10 @@ enum _Tab { all, general, groups, unread, requests }
 
 class _InboxScreenState extends State<InboxScreen> {
   List<Conversation>? _convs;
+
+  /// Support: shikoyatlar va ularga javoblar (bo'lsa — ro'yxat tepasida)
+  List<Json> _support = const [];
+  int _supportUnread = 0;
   final _q = TextEditingController();
   final _qFocus = FocusNode();
   bool _searching = false;
@@ -38,6 +43,7 @@ class _InboxScreenState extends State<InboxScreen> {
     _load();
     _sub = Realtime.instance.stream.listen((e) {
       if (e.event == 'message' || e.event == 'read') _load();
+      if (e.event == 'support') _loadSupport();
       if (e.event == 'typing') {
         setState(() => _typing[(e.data['conversationId'] as num).toInt()] = DateTime.now());
       }
@@ -123,7 +129,21 @@ class _InboxScreenState extends State<InboxScreen> {
     ], title: c.displayTitle);
   }
 
+  Future<void> _loadSupport() async {
+    try {
+      final r = await Api.instance.get('/support');
+      if (!mounted) return;
+      setState(() {
+        _support = (r['tickets'] as List).cast<Json>();
+        _supportUnread = (r['unread'] as num?)?.toInt() ?? 0;
+      });
+    } catch (_) {}
+  }
+
+  void _openSupport() => push(context, SupportScreen(tickets: _support)).then((_) => _loadSupport());
+
   Future<void> _load() async {
+    _loadSupport();
     try {
       final r = await Api.instance.get('/dm');
       if (mounted) setState(() => _convs = (r['conversations'] as List).cast<Json>().map(Conversation.fromJson).toList());
@@ -267,7 +287,16 @@ class _InboxScreenState extends State<InboxScreen> {
                         child: Text(context.t('requests_hint'), style: TextStyle(fontSize: 12.5, color: context.fgMuted)),
                       );
                     }
-                    return online.isEmpty ? const SizedBox(height: 4) : _OnlineRow(convs: online, onOpen: _open);
+                    final support = _tab == _Tab.all && q.isEmpty && _support.isNotEmpty;
+                    final row = online.isEmpty ? const SizedBox(height: 4) : _OnlineRow(convs: online, onOpen: _open);
+                    if (!support) return row;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        row,
+                        _SupportTile(tickets: _support, unread: _supportUnread, onTap: _openSupport),
+                      ],
+                    );
                   }
                   if (list.isEmpty) {
                     return Padding(
@@ -528,6 +557,52 @@ class _ConvAvatar extends StatelessWidget {
         Avatar(user: u, size: 56, ring: 'none'),
         if (u?.online ?? false) const Positioned(right: 0, bottom: 0, child: _OnlineDot()),
       ],
+    );
+  }
+}
+
+/// Xabarlar tepasida: "Support" — shikoyatingiz va unga javob
+class _SupportTile extends StatelessWidget {
+  const _SupportTile({required this.tickets, required this.unread, required this.onTap});
+  final List<Json> tickets;
+  final int unread;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final last = tickets.first;
+    final replies = ((last['replies'] as List?) ?? const []).cast<Json>();
+    final preview = replies.isNotEmpty ? '${replies.last['text']}' : context.t('support_waiting');
+    return ListTile(
+      onTap: onTap,
+      leading: Container(
+        width: 52,
+        height: 52,
+        decoration: BoxDecoration(color: Brand.verified.withValues(alpha: 0.15), shape: BoxShape.circle),
+        child: const Icon(Icons.support_agent_rounded, color: Brand.verified, size: 28),
+      ),
+      title: Row(
+        children: [
+          Text(
+            'Support',
+            style: TextStyle(color: context.fg, fontWeight: unread > 0 ? FontWeight.w800 : FontWeight.w600, fontSize: 15),
+          ),
+          const VerifiedBadge(size: 14),
+        ],
+      ),
+      subtitle: Text(
+        preview,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(color: unread > 0 ? context.fg : context.fgMuted, fontWeight: unread > 0 ? FontWeight.w600 : FontWeight.w400, fontSize: 13.5),
+      ),
+      trailing: unread > 0
+          ? Container(
+              width: 10,
+              height: 10,
+              decoration: const BoxDecoration(color: Brand.verified, shape: BoxShape.circle),
+            )
+          : null,
     );
   }
 }

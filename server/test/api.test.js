@@ -942,3 +942,72 @@ test("ro'yxatdan o'tish bosqichlari: nom tavsiyalari, tug'ilgan kun, davlat, Goo
     delete process.env.GOOGLE_CLIENT_ID;
   }
 });
+
+test('tasdiqlash arizasi va Support: xodim ko\'rib chiqadi, javob foydalanuvchida ko\'rinadi', async () => {
+  const mk = async (u) => (await api('POST', '/api/auth/register', null, { username: u, email: `${u}@v.uz`, password: 'secret12' }));
+  const user = await mk('verifyme1');
+  const off = await mk('mrgram');
+  assert.equal(off.user.staff, true, "rasmiy akkaunt — xodim");
+  assert.equal(user.user.staff, false);
+  // xodim bo'lmagan odam arizalarni ko'ra olmaydi
+  assert.equal((await api('GET', '/api/verify/requests', user.token)).status, 403);
+
+  const png = Buffer.from('89504e470d0a1a0a', 'hex');
+  const up = async (buf, ct) => api('POST', '/api/verify/upload', user.token, buf, { 'Content-Type': ct });
+  const front = (await up(png, 'image/png')).file;
+  const back = (await up(png, 'image/png')).file;
+  const video = (await up(Buffer.from('fakevideo'), 'video/mp4')).file;
+  assert.ok(front && back && video);
+  // hujjat ommaga ochiq emas
+  const pub = await fetch(`${base}/media/${front}`);
+  assert.notEqual(pub.status, 200);
+  const other = await mk('boshqaodam');
+  assert.equal((await fetch(`${base}/api/verify/file/${front}`, { headers: { Authorization: `Bearer ${other.token}` } })).status, 404);
+  assert.equal((await fetch(`${base}/api/verify/file/${front}`, { headers: { Authorization: `Bearer ${off.token}` } })).status, 200);
+
+  const body = { docType: 'id_card', firstName: 'Ali', lastName: 'Valiyev', birthDate: '2000-01-02', front, back, video, check: { name: true, surname: true, birthDate: true, face: true, turns: 2 } };
+  assert.equal((await api('POST', '/api/verify', user.token, { ...body, back: '' })).error, 'doc_photos_required');
+  assert.equal((await api('POST', '/api/verify', user.token, { ...body, video: front })).error, 'face_video_required');
+  assert.equal((await api('POST', '/api/verify', other.token, body)).error, 'doc_photos_required', "boshqa odamning fayli ishlatilmaydi");
+  const sent = await api('POST', '/api/verify', user.token, body);
+  assert.equal(sent.request.status, 'pending');
+  assert.equal((await api('POST', '/api/verify', user.token, body)).error, 'verify_pending');
+  const notes = await api('GET', '/api/notifications', user.token);
+  assert.ok(notes.notifications.some((n) => n.type === 'verify_sent'));
+
+  const list = await api('GET', '/api/verify/requests', off.token);
+  assert.equal(list.requests.length, 1);
+  assert.equal(list.requests[0].user.username, 'verifyme1');
+  assert.deepEqual(list.requests[0].check, { name: true, surname: true, birthDate: true, face: true, turns: 2 });
+  const ok = await api('POST', `/api/verify/requests/${list.requests[0].id}/approve`, off.token);
+  assert.equal(ok.request.status, 'approved');
+  assert.equal((await api('GET', '/api/auth/me', user.token)).user.verified, true);
+  assert.equal((await api('GET', '/api/verify', user.token)).verified, true);
+  // hujjatlar o'chirildi
+  assert.equal((await fetch(`${base}/api/verify/file/${front}`, { headers: { Authorization: `Bearer ${off.token}` } })).status, 404);
+  assert.ok((await api('GET', '/api/notifications', user.token)).notifications.some((n) => n.type === 'verify_ok'));
+
+  // Support: shikoyat -> xodim javob beradi -> foydalanuvchida ko'rinadi, o'qigach (hal qilingan) yo'qoladi
+  await api('POST', '/api/report', user.token, { type: 'user', id: other.user.id, reason: 'spam' });
+  let sup = await api('GET', '/api/support', user.token);
+  assert.equal(sup.tickets.length, 1, "yangi shikoyat 1 soat ko'rinadi");
+  assert.equal(sup.tickets[0].target.user.username, 'boshqaodam');
+  const st = await api('GET', '/api/support/staff', off.token);
+  const tid = st.tickets.find((t) => t.reporter.username === 'verifyme1').id;
+  assert.equal((await api('GET', '/api/support/staff/summary', off.token)).verify, 0);
+  await api('POST', `/api/support/staff/${tid}/reply`, off.token, { text: "Ko'rib chiqdik, bloklandi", resolve: true });
+  sup = await api('GET', '/api/support', user.token);
+  assert.equal(sup.unread, 1);
+  assert.equal(sup.tickets[0].replies[0].text, "Ko'rib chiqdik, bloklandi");
+  await api('POST', '/api/support/read', user.token);
+  assert.equal((await api('GET', '/api/support', user.token)).tickets.length, 0, "hal qilingan va o'qilgan — foydalanuvchida yo'qoladi");
+  assert.ok((await api('GET', '/api/support/staff?status=resolved', off.token)).tickets.some((t) => t.id === tid), 'xodimda qoladi');
+
+  // bitta story (chatdagi story javobi uchun)
+  const sm = await api('POST', '/api/media', other.token, png, { 'Content-Type': 'image/png' });
+  const story = (await api('POST', '/api/stories', other.token, { url: sm.url, kind: 'image' })).story;
+  const one = await api('GET', `/api/stories/${story.id}`, user.token);
+  assert.equal(one.story.id, story.id);
+  assert.equal(one.user.username, 'boshqaodam');
+  assert.equal((await api('GET', '/api/stories/99999', user.token)).status, 404);
+});

@@ -17,7 +17,9 @@ import 'follow_list_screen.dart';
 import 'permissions_screen.dart';
 import 'post_screen.dart';
 import 'search_people_screen.dart';
+import 'staff_screens.dart';
 import 'update_screen.dart';
+import 'verify_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -76,6 +78,17 @@ class SettingsScreen extends StatelessWidget {
       body: ListView(
         padding: EdgeInsets.only(top: topInset(context), bottom: bottomInset(context)),
         children: [
+          // xodim (@mrgram, admin): arizalar va shikoyatlar
+          if (me.staff) _section(context, context.t('staff_section'), const [StaffTiles()]),
+          _section(context, context.t('verify_section'), [
+            _tile(
+              context,
+              Icons.verified_outlined,
+              context.t('get_verified'),
+              () => push(context, const VerifyScreen()),
+              subtitle: me.verified ? context.t('verify_done') : null,
+            ),
+          ]),
           _section(context, context.t('your_activity'), [
             _tile(context, Icons.bookmark_border_rounded, context.t('saved'), () => push(context, const SavedScreen())),
             _tile(context, Icons.archive_outlined, context.t('archive'), () => push(context, const ArchiveScreen())),

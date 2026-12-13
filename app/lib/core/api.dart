@@ -172,11 +172,27 @@ class Api {
   Future<Map<String, dynamic>> patch(String path, [Object? body]) => _send(() => _client.patch(_uri(path), headers: _headers, body: jsonEncode(body ?? {})));
   Future<Map<String, dynamic>> delete(String path, [Object? body]) => _send(() => _client.delete(_uri(path), headers: _headers, body: jsonEncode(body ?? {})));
 
+  /// Himoyalangan faylni (masalan, tasdiqlash hujjati) token bilan yuklab olish
+  Future<Uint8List> getBytes(String path) async {
+    try {
+      final r = await _client.get(_uri(path), headers: _headers).timeout(const Duration(minutes: 3));
+      if (r.statusCode != 200) throw ApiException(r.statusCode, r.statusCode == 404 ? 'not_found' : 'error');
+      return r.bodyBytes;
+    } on ApiException {
+      rethrow;
+    } catch (e) {
+      throw _netError(e);
+    }
+  }
+
+  /// Token sarlavhasi (video pleyer kabi o'zi yuklaydigan vidjetlar uchun)
+  Map<String, String> get authHeaders => {if (token != null) 'Authorization': 'Bearer $token'};
+
   /// Faylni serverga yuklaydi: {url, kind}
-  Future<Map<String, dynamic>> upload(Uint8List bytes, String mime) async {
+  Future<Map<String, dynamic>> upload(Uint8List bytes, String mime, {String path = '/media'}) async {
     try {
       final r = await _client
-          .post(_uri('/media'), headers: {'Content-Type': mime, if (token != null) 'Authorization': 'Bearer $token'}, body: bytes)
+          .post(_uri(path), headers: {'Content-Type': mime, if (token != null) 'Authorization': 'Bearer $token'}, body: bytes)
           .timeout(const Duration(minutes: 5));
       return await _handle(r);
     } on ApiException {

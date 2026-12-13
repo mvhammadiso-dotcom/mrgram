@@ -77,6 +77,17 @@ const T = {
   n_story_like: ["story'ingizni yoqtirdi", 'нравится ваша история', 'liked your story'],
   n_story_mention: ["sizni story'da eslatib o'tdi", 'упомянул(а) вас в истории', 'mentioned you in their story'],
   n_story_answer: ["story'dagi savolingizga javob berdi:", 'ответил(а) на ваш вопрос:', 'answered your question:'],
+  // tizim xabarlari (ism qo'shilmaydi)
+  n_verify_sent: [
+    "Tasdiqlash arizangiz yuborildi. 48–72 soat ichida ko'rib chiqiladi, undan oldin ham tasdiqlanishi mumkin.",
+    'Заявка на подтверждение отправлена. Рассмотрим за 48–72 часа, возможно и раньше.',
+    'Your verification request was sent. It will be reviewed within 48–72 hours, possibly sooner.',
+  ],
+  n_verify_ok: ['Tabriklaymiz! Akkauntingiz tasdiqlandi ✓', 'Поздравляем! Ваш аккаунт подтверждён ✓', 'Congratulations! Your account is verified ✓'],
+  n_verify_no: ['Tasdiqlash arizangiz rad etildi.', 'Заявка на подтверждение отклонена.', 'Your verification request was declined.'],
+  n_verify_new: ['tasdiqlash arizasi yubordi', 'отправил(а) заявку на подтверждение', 'sent a verification request'],
+  n_support_reply: ["Support shikoyatingizga javob berdi:", 'Поддержка ответила на вашу жалобу:', 'Support replied to your report:'],
+  n_report_new: ['shikoyat yubordi', 'отправил(а) жалобу', 'sent a report'],
   sent_photo: ['Rasm yubordi', 'Отправил(а) фото', 'Sent a photo'],
   sent_video: ['Video yubordi', 'Отправил(а) видео', 'Sent a video'],
   sent_voice: ['Ovozli xabar', 'Голосовое сообщение', 'Voice message'],
@@ -89,9 +100,11 @@ const T = {
 const LANGS = ['uz', 'ru', 'en'];
 const tr = (lang, key) => (T[key] || [key])[Math.max(0, LANGS.indexOf(lang))] || key;
 
-const WITH_TEXT = new Set(['comment', 'reply', 'mention', 'comment_like', 'story_answer']);
+const WITH_TEXT = new Set(['comment', 'reply', 'mention', 'comment_like', 'story_answer', 'verify_no', 'support_reply']);
+/** Tizim bildirishnomalari: oldiga kimdir ismi qo'yilmaydi */
+const SYSTEM = new Set(['verify_sent', 'verify_ok', 'verify_no', 'support_reply']);
 function notificationBody(lang, actor, type, text) {
-  let s = `${actor} ${tr(lang, `n_${type}`)}`;
+  let s = SYSTEM.has(type) ? tr(lang, `n_${type}`) : `${actor} ${tr(lang, `n_${type}`)}`;
   if (text && WITH_TEXT.has(type)) s += ` ${text}`;
   return s;
 }
@@ -214,7 +227,8 @@ function pushClear(uid, convId) {
 function pushNotification(userId, n, actor) {
   const name = actor ? actor.username : '';
   sendToUser(userId, (lang) => ({ title: 'mrgram', body: notificationBody(lang, name, n.type, n.text) }), {
-    payload: 'notifications',
+    // Support javobi — Xabarlar'dagi Support oynasi; tasdiqlash — tasdiqlash sahifasi
+    payload: n.type === 'support_reply' ? 'support' : n.type.startsWith('verify_') ? 'verify' : 'notifications',
     tag: `n${n.id}`,
     extra: { avatar: absUrl(actor && actor.avatar), sender: name, nid: n.id },
   });
@@ -277,4 +291,5 @@ const _test = {
 module.exports = {
   _test,
   absUrl, enabled, pushNotification, pushMessage, pushClear, chatTag, registerToken, removeToken, notificationBody, messageBody, loadAccount,
+  sendToUser, tr, SYSTEM,
 };
