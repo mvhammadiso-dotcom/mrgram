@@ -289,6 +289,22 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  /// Yozish panelidagi bir qatorli balandlik — barcha tugmalar shu bo'yicha tekislanadi
+  static const double _barH = 46;
+
+  Widget _barIcon(IconData icon, VoidCallback onTap) => GestureDetector(
+    onTap: onTap,
+    behavior: HitTestBehavior.opaque,
+    child: LiquidPress(
+      grow: 0.16,
+      child: SizedBox(
+        width: 38,
+        height: _barH,
+        child: Center(child: Glyph3D(icon, size: 24)),
+      ),
+    ),
+  );
+
   Widget _micButton() {
     final active = _recording && !_recLocked;
     return KeyedSubtree(
@@ -321,8 +337,8 @@ class _ChatScreenState extends State<ChatScreen> {
           scale: active ? 1.35 : 1,
           duration: const Duration(milliseconds: 160),
           child: Container(
-            width: 42,
-            height: 42,
+            width: 40,
+            height: _barH,
             decoration: active
                 ? const BoxDecoration(
                     shape: BoxShape.circle,
@@ -910,11 +926,16 @@ class _ChatScreenState extends State<ChatScreen> {
                   else ...[
                     GestureDetector(
                       onTap: () => _sendMedia(ImageSource.camera),
-                      child: Container(
-                        margin: const EdgeInsets.all(4),
-                        width: 38,
-                        height: 38,
-                        child: GlassPill(circle: true, shadow: false, child: Icon(Icons.photo_camera_rounded, color: context.onPill, size: 20)),
+                      child: SizedBox(
+                        width: 46,
+                        height: _barH,
+                        child: Center(
+                          child: SizedBox(
+                            width: 38,
+                            height: 38,
+                            child: GlassPill(circle: true, shadow: false, child: Icon(Icons.photo_camera_rounded, color: context.onPill, size: 20)),
+                          ),
+                        ),
                       ),
                     ),
                     Expanded(
@@ -924,12 +945,15 @@ class _ChatScreenState extends State<ChatScreen> {
                         maxLines: 5,
                         style: TextStyle(color: context.fg),
                         textCapitalization: TextCapitalization.sentences,
+                        textAlignVertical: TextAlignVertical.center,
                         decoration: InputDecoration(
                           hintText: context.t('type_message'),
-                          hintStyle: TextStyle(color: context.fgMuted),
+                          hintMaxLines: 1,
+                          hintStyle: TextStyle(color: context.fgMuted, overflow: TextOverflow.ellipsis),
                           border: InputBorder.none,
                           filled: false,
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+                          constraints: const BoxConstraints(minHeight: _barH),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
                           isDense: true,
                         ),
                       ),
@@ -943,10 +967,10 @@ class _ChatScreenState extends State<ChatScreen> {
                       child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
                     )
                   else if (empty && _editing == null) ...[
+                    // GIF — faqat "+" ichida
+                    _barIcon(Icons.add_circle_outline_rounded, _attach),
+                    _barIcon(Icons.photo_outlined, () => _sendMedia(ImageSource.gallery)),
                     _micButton(),
-                    GlassIconButton(icon: Icons.photo_outlined, onTap: () => _sendMedia(ImageSource.gallery)),
-                    GlassIconButton(icon: Icons.gif_box_outlined, onTap: _sendGif),
-                    GlassIconButton(icon: Icons.add_circle_outline_rounded, onTap: _attach),
                   ] else if (_editing != null)
                     IconButton(
                       onPressed: _saveEdit,

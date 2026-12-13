@@ -119,37 +119,86 @@ class _ChatCameraScreenState extends State<ChatCameraScreen> with WidgetsBinding
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // "inactive" ruxsat oynasi chiqqanda ham bo'ladi — kamera faqat ilova fonga ketganda yopiladi
     if (state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      _bg = true;
       final c = _cam;
       _cam = null;
       c?.dispose();
       if (mounted) setState(() {});
-    } else if (state == AppLifecycleState.resumed && _cam == null) {
-      _open();
+    } else if (state == AppLifecycleState.resumed) {
+      _bg = false;
+      if (_cam == null && !_denied) _open();
     }
   }
 
-  Future<void> _open() async {
-    if (!await Permissions.camera()) {
-      if (mounted) setState(() => _failed = true);
+  /// Kamera bir vaqtda faqat bir marta ochiladi (ruxsat oynalaridan qaytganda ham)
+  Future<void>? _opening;
+  bool _bg = false;
+  bool _denied = false;
+
+  Future<void> _open() {
+    if (_cam != null) return Future.value();
+    return _opening ??= _openCamera().whenComplete(() => _opening = null);
+  }
+
+  Future<void> _openCamera() async {
+    if (!await Permissions.request(AppPermission.camera, openSettingsIfDenied: true)) {
+      if (mounted) {
+        setState(() {
+          _denied = true;
+          _failed = true;
+        });
+      }
       return;
     }
-    try {
-      if (_cams.isEmpty) _cams = await availableCameras();
-      if (_cams.isEmpty) throw Exception('no camera');
-      final c = CameraController(_cams[_camIndex % _cams.length], ResolutionPreset.high, enableAudio: true);
-      await c.initialize();
-      if (!mounted) {
-        await c.dispose();
+    // mikrofon ruxsati kamera ochilishidan oldin so'raladi: aks holda oyna chiqib, ochilish buziladi
+    final audio = await Permissions.request(AppPermission.microphone);
+    if (!mounted) return;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      CameraController? c;
+      try {
+        if (_cams.isEmpty) _cams = await availableCameras();
+        if (_cams.isEmpty) break;
+        c = CameraController(_cams[_camIndex % _cams.length], ResolutionPreset.high, enableAudio: audio);
+        await c.initialize();
+        if (!mounted || _bg) {
+          await c.dispose();
+          return;
+        }
+        setState(() {
+          _cam = c;
+          _failed = false;
+          _denied = false;
+        });
         return;
+      } on CameraException catch (e) {
+        await c?.dispose();
+        if (e.code == 'CameraAccessDenied' || e.code == 'CameraAccessDeniedWithoutPrompt') {
+          if (mounted) {
+            setState(() {
+              _denied = true;
+              _failed = true;
+            });
+          }
+          return;
+        }
+      } catch (_) {
+        await c?.dispose();
       }
-      setState(() {
-        _cam = c;
-        _failed = false;
-      });
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
+      // kamera hali bo'shamagan bo'lishi mumkin — biroz kutib qayta urinish
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      if (!mounted) return;
     }
+    if (mounted) setState(() => _failed = true);
+  }
+
+  Future<void> _retry() async {
+    setState(() {
+      _failed = false;
+      _denied = false;
+    });
+    await _open();
   }
 
   Future<void> _flip() async {
@@ -257,53 +306,85 @@ class _ChatCameraScreenState extends State<ChatCameraScreen> with WidgetsBinding
         fit: StackFit.expand,
         children: [
           if (c != null && c.value.isInitialized)
-            ClipRect(
-              child: FittedBox(
-                fit: BoxFit.cover,
-                child: SizedBox(width: c.value.previewSize?.height ?? 1080, height: c.value.previewSize?.width ?? 1920, child: CameraPreview(c)),
-              ),
+            LayoutBuilder(
+              builder: (context, box) {
+                // ekranni to'liq qoplaydi (cover), cho'zilmaydi
+                final portrait = 1 / c.value.aspectRatio;
+                final screen = box.maxWidth / box.maxHeight;
+                final scale = screen > portrait ? screen / portrait : portrait / screen;
+                return ClipRect(
+                  child: Transform.scale(
+                    scale: scale,
+                    child: Center(child: CameraPreview(c)),
+                  ),
+                );
+              },
             )
           else if (_failed)
             Center(
               child: Padding(
                 padding: const EdgeInsets.all(32),
-                child: Text(
-                  context.t('camera_unavailable'),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white70),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      context.t('camera_unavailable'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white70),
+                    ),
+                    const SizedBox(height: 16),
+                    GestureDetector(
+                      onTap: _retry,
+                      child: Glass(
+                        radius: 20,
+                        blur: 12,
+                        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                        child: Text(
+                          context.t('retry'),
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             )
           else
             const Center(child: CircularProgressIndicator(color: Colors.white54, strokeWidth: 2)),
           // yuqori: yopish, chiroq
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Row(
-                children: [
-                  _round(Icons.close_rounded, () => Navigator.pop(context)),
-                  const Spacer(),
-                  if (_recording)
-                    Glass(
-                      radius: 16,
-                      blur: 12,
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.circle, color: Color(0xFFFF3B30), size: 10),
-                          const SizedBox(width: 6),
-                          Text(
-                            _fmtSec((_progress * _maxSec).floor()),
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]),
-                          ),
-                        ],
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                child: Row(
+                  children: [
+                    _round(Icons.close_rounded, () => Navigator.pop(context)),
+                    const Spacer(),
+                    if (_recording)
+                      Glass(
+                        radius: 16,
+                        blur: 12,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.circle, color: Color(0xFFFF3B30), size: 10),
+                            const SizedBox(width: 6),
+                            Text(
+                              _fmtSec((_progress * _maxSec).floor()),
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  const Spacer(),
-                  _round(_flash ? Icons.flash_on_rounded : Icons.flash_off_rounded, () => setState(() => _flash = !_flash)),
-                ],
+                    const Spacer(),
+                    _round(_flash ? Icons.flash_on_rounded : Icons.flash_off_rounded, () => setState(() => _flash = !_flash)),
+                  ],
+                ),
               ),
             ),
           ),
