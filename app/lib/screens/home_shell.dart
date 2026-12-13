@@ -3,14 +3,12 @@ import 'dart:math' as math;
 import 'package:flutter/physics.dart' show SpringDescription, SpringSimulation;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
 import '../core/notifier.dart';
-import '../core/permissions.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
 import '../ui/liquid_glass.dart';
@@ -21,6 +19,7 @@ import 'update_screen.dart';
 import 'explore_screen.dart';
 import 'feed_screen.dart';
 import 'inbox_screen.dart';
+import 'permissions_screen.dart';
 import 'profile_screen.dart';
 import 'reels_screen.dart';
 
@@ -65,13 +64,8 @@ class HomeShellState extends State<HomeShell> {
     super.dispose();
   }
 
-  /// Birinchi kirishda bildirishnomalarga ruxsat so'raladi (Android 13+)
-  Future<void> _askOnce() async {
-    final p = await SharedPreferences.getInstance();
-    if (p.getBool('asked_notifications') ?? false) return;
-    await p.setBool('asked_notifications', true);
-    await Permissions.request(AppPermission.notifications);
-  }
+  /// Ro'yxatdan o'tgan / shu telefonda birinchi kirgan zahoti — ilova ruxsatlari so'raladi
+  Future<void> _askOnce() => PermissionsIntroScreen.maybeShow(context);
 
   Future<void> _onNotificationTap(String payload) async {
     if (!mounted) return;

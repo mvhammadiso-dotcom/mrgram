@@ -127,6 +127,7 @@ class Post {
     required this.media,
     required this.likeCount,
     required this.commentCount,
+    this.viewCount = 0,
     required this.liked,
     required this.saved,
     required this.likedBy,
@@ -146,6 +147,9 @@ class Post {
   final List<MediaItem> media;
   int? likeCount;
   int commentCount;
+
+  /// ko'rishlar soni (videolar to'rida ▶ 1.1k)
+  int viewCount;
   bool liked;
   bool saved;
   final User? likedBy;
@@ -169,6 +173,7 @@ class Post {
     media: _l(j['media']).map(MediaItem.fromJson).toList(),
     likeCount: j['likeCount'] == null ? null : _i(j['likeCount']),
     commentCount: _i(j['commentCount']),
+    viewCount: _i(j['viewCount']),
     liked: _b(j['liked']),
     saved: _b(j['saved']),
     likedBy: j['likedBy'] == null ? null : User.fromJson(j['likedBy'] as Json),
@@ -183,6 +188,7 @@ class Post {
   void apply(Post o) {
     likeCount = o.likeCount;
     commentCount = o.commentCount;
+    viewCount = o.viewCount;
     liked = o.liked;
     saved = o.saved;
     caption = o.caption;

@@ -15,6 +15,8 @@
     <uses-permission android:name="android.permission.VIBRATE"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <!-- bildirishnomalar kechikmasligi uchun: "batareyani tejash — cheklovsiz" so'rovi -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <!-- kontaktlardan do'stlarni topish -->
     <uses-permission android:name="android.permission.READ_CONTACTS"/>
     <!-- ilova ichidan yangi versiyani o'rnatish -->
@@ -48,6 +50,17 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- push: xabarni ilovaning o'zi darhol, suhbat ko'rinishida ko'rsatadi (plagin xizmati o'rniga) -->
+        <service
+            android:name="io.flutter.plugins.firebase.messaging.FlutterFirebaseMessagingService"
+            tools:node="remove" />
+        <service
+            android:name=".PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT"/>
+            </intent-filter>
+        </service>
         <!-- push (Firebase) bildirishnomalari: ikonka va kanal (ilova yopiq bo'lsa ham shu ko'rinishda) -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"

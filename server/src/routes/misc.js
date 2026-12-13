@@ -55,7 +55,7 @@ r.use(auth);
 r.post('/push/token', (req, res) => {
   const token = str(req.body.token, 4096).trim();
   if (!token) fail(400, 'empty');
-  pushes.registerToken(req.uid, req.token, token, str(req.body.lang, 5));
+  pushes.registerToken(req.uid, req.token, token, str(req.body.lang, 5), req.body.native === true);
   res.json({ ok: true, enabled: pushes.enabled() });
 });
 r.post('/push/unregister', (req, res) => {

@@ -50,6 +50,33 @@ const Map<String, List<String>> _t = {
   'perm_contacts': ['Kontaktlar', 'Контакты', 'Contacts'],
   'perm_contacts_hint': ["Tanishlaringizni mrgram'da topish uchun", 'Чтобы найти знакомых в mrgram', 'To find people you know on mrgram'],
   'granted': ['Ruxsat berilgan', 'Разрешено', 'Allowed'],
+  'perm_intro_title': ['mrgram uchun ruxsatlar', 'Разрешения для mrgram', 'Permissions for mrgram'],
+  'perm_intro_hint': [
+    "Xabarlar darhol kelishi, rasm-video yuborish va do'stlarni topish uchun quyidagilarga ruxsat bering.",
+    'Разрешите доступ, чтобы сообщения приходили сразу, можно было отправлять фото и видео и находить друзей.',
+    'Allow these so messages arrive instantly, you can share photos and videos, and find friends.',
+  ],
+  'allow_all': ['Hammasiga ruxsat berish', 'Разрешить всё', 'Allow all'],
+  'continue': ['Davom etish', 'Продолжить', 'Continue'],
+  'set_up': ['Sozlash', 'Настроить', 'Set up'],
+  'perm_battery': ['Fonda ishlash', 'Работа в фоне', 'Background activity'],
+  'perm_battery_hint': [
+    "Batareyani tejash cheklovini olib tashlang — bildirishnomalar kechikmaydi",
+    'Снимите ограничение экономии батареи — уведомления не будут опаздывать',
+    'Remove battery saving limits so notifications are never delayed',
+  ],
+  'perm_autostart': ['Avtomatik ishga tushish', 'Автозапуск', 'Autostart'],
+  'perm_autostart_hint': [
+    "mrgram'ni yoqing — ilova yopiq bo'lsa ham xabarlar keladi",
+    'Включите mrgram — сообщения будут приходить, даже когда приложение закрыто',
+    'Turn on mrgram so messages arrive even when the app is closed',
+  ],
+  'perm_floating': ['Suzuvchi bildirishnomalar', 'Всплывающие уведомления', 'Floating notifications'],
+  'perm_floating_hint': [
+    "Xabarlar ekran tepasida (va \"orol\"da) chiqishi uchun yoqing",
+    'Включите, чтобы сообщения появлялись вверху экрана (и в «острове»)',
+    'Turn on so messages pop up at the top of the screen (and in the island)',
+  ],
   'not_granted': ["Ruxsat berilmagan", 'Не разрешено', 'Not allowed'],
   'perm_gallery_needed': [
     "Rasmlaringizni shu yerda ko'rsatish uchun galereyaga ruxsat bering",
@@ -474,9 +501,18 @@ String timeAgo(BuildContext context, int ms) {
   return '${d.inDays ~/ 7} ${context.t('week_short')}';
 }
 
-/// 1234 -> 1,2K
+/// Qisqa son: 999 → 999, 1000 → 1k, 1100 → 1.1k, 150 000 → 150k, 3 000 000 → 3M, 3 100 000 → 3.1M
+/// (yaxlitlanmaydi, kesiladi: 1 190 → 1.1k)
 String compactNum(int n) {
-  if (n < 10000) return '$n';
-  if (n < 1000000) return '${(n / 1000).toStringAsFixed(n < 100000 ? 1 : 0)}K'.replaceAll('.0K', 'K');
-  return '${(n / 1000000).toStringAsFixed(1)}M'.replaceAll('.0M', 'M');
+  if (n < 0) return '-${compactNum(-n)}';
+  String f(int v, int unit, String s) {
+    final tenths = v * 10 ~/ unit; // butun va bitta kasr, kesib
+    final whole = tenths ~/ 10, frac = tenths % 10;
+    return (frac == 0 || whole >= 100) ? '$whole$s' : '$whole.$frac$s';
+  }
+
+  if (n < 1000) return '$n';
+  if (n < 1000000) return f(n, 1000, 'k');
+  if (n < 1000000000) return f(n, 1000000, 'M');
+  return f(n, 1000000000, 'B');
 }

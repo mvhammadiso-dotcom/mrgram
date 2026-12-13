@@ -113,42 +113,101 @@ function messageBody(lang, m) {
  * Foydalanuvchining barcha qurilmalariga yuborish. `build(lang)` — shu tildagi {title, body}.
  * Faqat hali amal qilayotgan sessiya bilan ro'yxatdan o'tgan tokenlarga yuboriladi.
  */
-function sendToUser(uid, build, { payload = 'notifications', tag, channel = 'activity' } = {}) {
+// Rasmlar uchun to'liq manzil (telefon avatarni yuklab, bildirishnomada ko'rsatadi)
+const PUBLIC_URL = String(process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || 'https://mrgram.onrender.com').replace(/\/+$/, '');
+const absUrl = (u) => (!u ? '' : /^https?:\/\//.test(u) ? u : `${PUBLIC_URL}${u.startsWith('/') ? '' : '/'}${u}`);
+
+/**
+ * Yangi ilova (native=1) uchun — faqat ma'lumot (data) xabari: telefon uni o'zi darhol, suhbat
+ * ko'rinishida (avatar, yuboruvchi, bir chatning xabarlari bitta joyda) ko'rsatadi. Eski ilovalar
+ * uchun — oddiy bildirishnoma xabari (FCM o'zi ko'rsatadi).
+ */
+function sendToUser(uid, build, { payload = 'notifications', tag, channel = 'activity', extra = {} } = {}) {
   if (!account) return;
-  const rows = q.all('SELECT p.token, p.lang FROM push_tokens p JOIN sessions s ON s.token = p.session WHERE p.user_id=?', uid);
+  const rows = q.all('SELECT p.token, p.lang, p.native FROM push_tokens p JOIN sessions s ON s.token = p.session WHERE p.user_id=?', uid);
   for (const row of rows) {
-    const { title, body } = build(row.lang);
-    sendOne(row.token, {
-      notification: { title: String(title).slice(0, 100), body: String(body).slice(0, 300) },
-      data: { payload },
-      android: {
-        priority: 'high',
-        notification: { channel_id: channel, icon: 'ic_stat_mrgram', color: '#7A7A80', sound: 'default', ...(tag ? { tag } : {}) },
-      },
-    }).catch((e) => console.error('FCM:', e.message));
+    const { title, body, plain } = build(row.lang);
+    const t = String(title).slice(0, 100);
+    const b = String(body).slice(0, 300);
+    // suhbat ko'rinishida yuboruvchi alohida ko'rsatiladi — matn ismsiz
+    const nb = String(plain ?? body).slice(0, 300);
+    const message = row.native
+      ? {
+          data: {
+            mg: '1',
+            type: channel === 'messages' ? 'msg' : 'activity',
+            title: t,
+            body: nb,
+            payload,
+            tag: tag || payload,
+            ts: String(Date.now()),
+            ...Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, String(v ?? '')])),
+          },
+          // yuqori ustuvorlik: telefon uxlab yotgan bo'lsa ham darhol uyg'otadi
+          android: { priority: 'high', ttl: '86400s' },
+        }
+      : {
+          notification: { title: t, body: b },
+          data: { payload },
+          android: {
+            priority: 'high',
+            ttl: '86400s',
+            notification: {
+              channel_id: channel,
+              icon: 'ic_stat_mrgram',
+              color: '#7A7A80',
+              sound: 'default',
+              notification_priority: 'PRIORITY_MAX',
+              default_vibrate_timings: true,
+              visibility: 'PRIVATE',
+              ...(tag ? { tag } : {}),
+            },
+          },
+        };
+    sendOne(row.token, message).catch((e) => console.error('FCM:', e.message));
   }
 }
 
-function pushNotification(userId, n, actorName) {
-  sendToUser(userId, (lang) => ({ title: 'mrgram', body: notificationBody(lang, actorName, n.type, n.text) }), { payload: 'notifications', tag: `n${n.id}` });
+function pushNotification(userId, n, actor) {
+  const name = actor ? actor.username : '';
+  sendToUser(userId, (lang) => ({ title: 'mrgram', body: notificationBody(lang, name, n.type, n.text) }), {
+    payload: 'notifications',
+    tag: `n${n.id}`,
+    extra: { avatar: absUrl(actor && actor.avatar), sender: name },
+  });
 }
 
-function pushMessage(userId, conv, msg, senderName) {
-  const title = conv.title || senderName || 'mrgram';
-  const prefix = conv.is_group && senderName ? `${senderName}: ` : '';
-  sendToUser(userId, (lang) => ({ title, body: prefix + messageBody(lang, msg) }), { payload: `chat:${conv.id}`, tag: `chat${conv.id}`, channel: 'messages' });
+function pushMessage(userId, conv, msg, sender) {
+  const name = sender ? sender.username : '';
+  const title = conv.title || name || 'mrgram';
+  const prefix = conv.is_group && name ? `${name}: ` : '';
+  sendToUser(userId, (lang) => ({ title, body: prefix + messageBody(lang, msg), plain: messageBody(lang, msg) }), {
+    payload: `chat:${conv.id}`,
+    tag: `chat${conv.id}`,
+    channel: 'messages',
+    // telefon o'zi yuboruvchi nomi va avatarini ko'rsatadi — matnga ism qo'shilmaydi
+    extra: {
+      conv: conv.id,
+      group: conv.is_group ? 1 : 0,
+      convTitle: conv.title || '',
+      sender: name,
+      senderId: sender ? sender.id : '',
+      avatar: absUrl(sender && sender.avatar),
+    },
+  });
 }
 
 /** Qurilma tokenini saqlash (bir qurilma — bitta faol akkaunt) */
-function registerToken(uid, session, token, lang) {
+function registerToken(uid, session, token, lang, native = false) {
   q.run(
-    `INSERT INTO push_tokens(token,user_id,session,lang,updated_at) VALUES(?,?,?,?,?)
-     ON CONFLICT(token) DO UPDATE SET user_id=excluded.user_id, session=excluded.session, lang=excluded.lang, updated_at=excluded.updated_at`,
-    token, uid, session, LANGS.includes(lang) ? lang : 'uz', Date.now(),
+    `INSERT INTO push_tokens(token,user_id,session,lang,updated_at,native) VALUES(?,?,?,?,?,?)
+     ON CONFLICT(token) DO UPDATE SET user_id=excluded.user_id, session=excluded.session, lang=excluded.lang,
+       updated_at=excluded.updated_at, native=excluded.native`,
+    token, uid, session, LANGS.includes(lang) ? lang : 'uz', Date.now(), native ? 1 : 0,
   );
 }
 function removeToken(token) {
   q.run('DELETE FROM push_tokens WHERE token=?', token);
 }
 
-module.exports = { enabled, pushNotification, pushMessage, registerToken, removeToken, notificationBody, messageBody, loadAccount };
+module.exports = { absUrl, enabled, pushNotification, pushMessage, registerToken, removeToken, notificationBody, messageBody, loadAccount };

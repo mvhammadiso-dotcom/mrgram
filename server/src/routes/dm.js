@@ -107,11 +107,11 @@ function sendMessageInternal(uid, convId, m) {
   q.run('UPDATE conversations SET updated_at=? WHERE id=?', t, convId);
   q.run('UPDATE conv_members SET last_read=? WHERE conv_id=? AND user_id=?', Number(info.lastInsertRowid), convId, uid);
   const row = q.get('SELECT * FROM messages WHERE id=?', info.lastInsertRowid);
-  const sender = q.get('SELECT username FROM users WHERE id=?', uid);
+  const sender = q.get('SELECT id, username, avatar FROM users WHERE id=?', uid);
   for (const mem of members(convId)) {
     push(mem.user_id, 'message', { message: serializeMessage(mem.user_id, row), conversation: serializeConversation(mem.user_id, c) });
     // ilova yopiq bo'lsa ham telefonga (o'chirib qo'yilgan suhbatlardan emas)
-    if (mem.user_id !== uid && !mem.muted && row.kind !== 'system') pushMessage(mem.user_id, c, row, sender ? sender.username : '');
+    if (mem.user_id !== uid && !mem.muted && row.kind !== 'system') pushMessage(mem.user_id, c, row, sender);
   }
   return serializeMessage(uid, row);
 }

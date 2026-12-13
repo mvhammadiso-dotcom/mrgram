@@ -13,7 +13,7 @@ void main() {
 
   test('sonlarni qisqartirish', () {
     expect(compactNum(950), '950');
-    expect(compactNum(12500), '12.5K');
+    expect(compactNum(12500), '12.5k');
     expect(compactNum(2000000), '2M');
   });
 

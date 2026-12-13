@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
@@ -23,6 +24,22 @@ class Push {
   static String _lang = 'uz';
   static StreamSubscription<String>? _refresh;
 
+  /// Ilovaning o'zi ko'rsatgan bildirishnoma bosilganda (Android, PushService)
+  static const _taps = MethodChannel('mrgram/push');
+  static bool _tapsReady = false;
+
+  static Future<void> _listenTaps() async {
+    if (_tapsReady) return;
+    _tapsReady = true;
+    try {
+      _taps.setMethodCallHandler((c) async {
+        if (c.method == 'open') Notifier.deliverTap('${c.arguments}');
+      });
+      final p = await _taps.invokeMethod<String>('initial');
+      if (p != null && p.isNotEmpty) Notifier.deliverTap(p);
+    } catch (_) {}
+  }
+
   static Future<bool> _firebase() async {
     if (!Notifier.supported) return false;
     if (Firebase.apps.isNotEmpty) return true;
@@ -37,6 +54,7 @@ class Push {
   /// Kirgandan keyin (va til yoki akkaunt almashganda) chaqiriladi
   static Future<void> register(String lang) async {
     _lang = lang;
+    if (Notifier.supported) _listenTaps().ignore();
     if (!await _firebase()) return _setActive(false);
     try {
       final fm = FirebaseMessaging.instance;
@@ -67,7 +85,8 @@ class Push {
   }
 
   static Future<void> _send(String t) async {
-    final r = await Api.instance.post('/push/token', {'token': t, 'lang': _lang});
+    // native: telefon push'ni o'zi suhbat ko'rinishida ko'rsatadi (PushService)
+    final r = await Api.instance.post('/push/token', {'token': t, 'lang': _lang, 'native': true});
     await _setActive(r['enabled'] == true);
   }
 

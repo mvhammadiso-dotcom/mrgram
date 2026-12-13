@@ -169,8 +169,9 @@ function serializePost(viewer, p) {
     `SELECT (SELECT COUNT(*) FROM likes WHERE post_id=?) AS likes,
             (SELECT COUNT(*) FROM comments WHERE post_id=?) AS comments,
             EXISTS(SELECT 1 FROM likes WHERE post_id=? AND user_id=?) AS liked,
-            EXISTS(SELECT 1 FROM saves WHERE post_id=? AND user_id=?) AS saved`,
-    p.id, p.id, p.id, viewer, p.id, viewer,
+            EXISTS(SELECT 1 FROM saves WHERE post_id=? AND user_id=?) AS saved,
+            (SELECT COALESCE(SUM(count),0) FROM post_views WHERE post_id=? AND user_id<>?) AS views`,
+    p.id, p.id, p.id, viewer, p.id, viewer, p.id, p.user_id,
   );
   // like bosgan do'stlardan biri ("... va boshqalar yoqtirdi")
   const likedBy = q.get(
@@ -196,6 +197,8 @@ function serializePost(viewer, p) {
     media,
     likeCount: p.likes_hidden && p.user_id !== viewer ? null : c.likes,
     commentCount: c.comments,
+    // ko'rishlar soni (muallifning o'zi ko'rgani hisoblanmaydi)
+    viewCount: c.views,
     liked: !!c.liked,
     saved: !!c.saved,
     likedBy: userMini(likedBy),
@@ -296,8 +299,8 @@ function notify(userId, actorId, type, extra = {}) {
   const n = q.get('SELECT * FROM notifications WHERE id=?', r.lastInsertRowid);
   push(userId, 'notification', serializeNotification(userId, n));
   // ilova yopiq bo'lsa ham telefonga
-  const actor = q.get('SELECT username FROM users WHERE id=?', actorId);
-  pushes.pushNotification(userId, n, actor ? actor.username : '');
+  const actor = q.get('SELECT id, username, avatar FROM users WHERE id=?', actorId);
+  pushes.pushNotification(userId, n, actor);
 }
 function unnotify(userId, actorId, type, extra = {}) {
   q.run(

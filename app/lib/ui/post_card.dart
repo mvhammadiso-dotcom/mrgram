@@ -287,7 +287,7 @@ class _PostCardState extends State<PostCard> {
                         onPageChanged: (i) => setState(() => _page = i),
                         itemBuilder: (_, i) {
                           final m = p.media[i];
-                          return m.isVideo ? _FeedVideo(url: m.url, thumb: m.thumb, play: widget.active && i == _page) : NetImage(m.url);
+                          return m.isVideo ? _FeedVideo(postId: p.id, url: m.url, thumb: m.thumb, play: widget.active && i == _page) : NetImage(m.url);
                         },
                       ),
                       HeartBurst(trigger: _burst),
@@ -443,16 +443,27 @@ class _LikeIconState extends State<_LikeIcon> with SingleTickerProviderStateMixi
 }
 
 class _FeedVideo extends StatelessWidget {
-  const _FeedVideo({required this.url, required this.play, this.thumb = ''});
+  const _FeedVideo({required this.postId, required this.url, required this.play, this.thumb = ''});
+  final int postId;
   final String url;
   final String thumb;
   final bool play;
+
+  /// lentada ijro etilgan video bir marta "ko'rildi" deb hisoblanadi (ilova ochiq turgan vaqt ichida)
+  static final _counted = <int>{};
   @override
   Widget build(BuildContext context) {
     return Stack(
       fit: StackFit.expand,
       children: [
-        AutoVideo(url: url, play: play, thumb: thumb),
+        AutoVideo(
+          url: url,
+          play: play,
+          thumb: thumb,
+          onReady: (_) {
+            if (play && _counted.add(postId)) Api.instance.post('/posts/$postId/view', {'ms': 0}).ignore();
+          },
+        ),
         Positioned(
           right: 10,
           bottom: 10,

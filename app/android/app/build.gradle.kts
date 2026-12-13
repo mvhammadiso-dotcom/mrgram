@@ -70,4 +70,8 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
+    // PushService: FCM xabarini o'zimiz ko'rsatamiz (firebase_core plaginidagi BOM versiyasi bilan bir xil)
+    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
+    implementation("com.google.firebase:firebase-messaging")
+    implementation("androidx.core:core-ktx:1.16.0")
 }

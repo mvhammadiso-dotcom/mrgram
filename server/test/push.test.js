@@ -87,3 +87,34 @@ test('obuna, like va xabar telefonga push bo\'lib boradi; chiqishda to\'xtaydi',
   await wait(50);
   assert.equal(sent.length, 2);
 });
+
+test("yangi ilova (native) — faqat data xabari: yuboruvchi, avatar, suhbat ma'lumoti bilan", async () => {
+  const a = await api('POST', '/api/auth/register', null, { username: 'nativeali', email: 'na@test.uz', phone: '+998990000111', password: 'secret12' });
+  const b = await api('POST', '/api/auth/register', null, { username: 'nativevali', email: 'nv@test.uz', phone: '+998990000112', password: 'secret12' });
+  await api('PATCH', '/api/auth/me', b.token, { avatar: '/media/av.jpg' });
+  await api('POST', '/api/push/token', a.token, { token: 'device-N', lang: 'uz', native: true });
+  const before = sent.length;
+  const c = await api('POST', `/api/dm/direct/${a.user.id}`, b.token);
+  await api('POST', `/api/dm/${c.conversation.id}/messages`, b.token, { text: 'Salom!' });
+  await wait(50);
+  assert.equal(sent.length, before + 1);
+  const m = sent.at(-1);
+  assert.equal(m.token, 'device-N');
+  assert.equal(m.notification, undefined);
+  assert.equal(m.android.priority, 'high');
+  assert.equal(m.data.mg, '1');
+  assert.equal(m.data.type, 'msg');
+  assert.equal(m.data.body, 'Salom!');
+  assert.equal(m.data.sender, 'nativevali');
+  assert.equal(m.data.conv, String(c.conversation.id));
+  assert.equal(m.data.group, '0');
+  assert.ok(/^https?:\/\/.+\/media\/av\.jpg$/.test(m.data.avatar));
+  assert.ok(Object.values(m.data).every((v) => typeof v === 'string'));
+
+  await api('POST', '/api/users/nativeali/follow', b.token);
+  await wait(50);
+  const f = sent.at(-1);
+  assert.equal(f.data.type, 'activity');
+  assert.equal(f.data.payload, 'notifications');
+  assert.ok(f.data.body.includes('nativevali'));
+});

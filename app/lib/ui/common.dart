@@ -335,16 +335,17 @@ class PostThumb extends StatelessWidget {
               ],
             ),
           ),
-          if ((post.isReel || (m?.isVideo ?? false)) && post.likeCount != null)
+          // videolarda — ko'rishlar soni (▶ 1.1k)
+          if (post.isReel || (m?.isVideo ?? false))
             Positioned(
               left: 6,
               bottom: 6,
               child: Row(
                 children: [
-                  const Icon(Icons.favorite_rounded, color: Colors.white, size: 14, shadows: [Shadow(blurRadius: 6)]),
-                  const SizedBox(width: 3),
+                  const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 17, shadows: [Shadow(blurRadius: 6)]),
+                  const SizedBox(width: 1),
                   Text(
-                    compactNum(post.likeCount!),
+                    compactNum(post.viewCount),
                     style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 6)]),
                   ),
                 ],
