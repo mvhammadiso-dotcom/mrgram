@@ -52,8 +52,9 @@ class AppState extends ChangeNotifier {
   /// Ilova oldingi planda turibdimi (aks holda real vaqt hodisalari tizim bildirishnomasi bo'lib chiqadi)
   bool foreground = true;
 
-  /// Hozir ochiq turgan chat (uning xabarlari uchun bildirishnoma chiqmaydi)
-  static int? openChatId;
+  /// Hozir ochiq turgan chat (uning xabarlari uchun bildirishnoma chiqmaydi, borlari olib tashlanadi)
+  static int? get openChatId => Push.openChat;
+  static set openChatId(int? id) => Push.setOpenChat(id);
 
   Future<void> init() async {
     Updater.instance.available.addListener(notifyListeners);
@@ -117,7 +118,7 @@ class AppState extends ChangeNotifier {
     await p.setString('lang', l);
     if (me != null) {
       Api.instance.patch('/auth/me', {'lang': l}).ignore();
-      Push.register(l).ignore(); // push matnlari ham yangi tilda
+      Push.register(l, others: _otherTokens).ignore(); // push matnlari ham yangi tilda
     }
     notifyListeners();
   }
@@ -187,7 +188,15 @@ class AppState extends ChangeNotifier {
   Future<void> _saveAccounts() async {
     final p = await SharedPreferences.getInstance();
     await p.setString('accounts', jsonEncode([for (final a in accounts) a.toJson()]));
+    // telefon bildirishnomalari ham bilsin: qaysi akkauntga kelgani, javob kimning nomidan
+    Push.syncAccounts([for (final a in accounts) a.toJson()], me?.id).ignore();
   }
+
+  /// Telefondagi boshqa akkauntlar — hozir ochiq bo'lmasa ham ularga push keladi
+  List<String> get _otherTokens => [
+    for (final a in accounts)
+      if (a.id != me?.id && a.token.isNotEmpty) a.token,
+  ];
 
   /// Boshqa saqlangan akkauntga o'tish. Sessiya eskirgan bo'lsa false qaytadi (akkaunt ro'yxatdan olinadi).
   Future<bool> switchAccount(SavedAccount a) async {
@@ -226,8 +235,9 @@ class AppState extends ChangeNotifier {
 
   void _afterLogin() {
     Realtime.instance.connect();
-    // haqiqiy push (Firebase): ilova yopiq bo'lsa ham bildirishnoma keladi
-    Push.register(lang).ignore();
+    // haqiqiy push (Firebase): ilova yopiq bo'lsa ham bildirishnoma keladi — telefondagi barcha akkauntlarga
+    Push.register(lang, others: _otherTokens).ignore();
+    Push.syncAccounts([for (final a in accounts) a.toJson()], me?.id).ignore();
     _sub?.cancel();
     _sub = Realtime.instance.stream.listen((e) {
       if (e.event == 'logout') {
@@ -235,48 +245,94 @@ class AppState extends ChangeNotifier {
       } else if (e.event == 'notification') {
         unreadNotifications++;
         notifyListeners();
-        _systemNotify('notif_last_id', e.data, () async {
-          final id = (e.data['id'] as num?)?.toInt() ?? 0;
-          await Notifier.instance.show(id: id, title: 'mrgram', body: Notifier.notificationText(lang, e.data), payload: 'notifications', lang: lang);
-        });
+        _systemNotify('notif_last_id', e.data, () => _showActivity(e.data));
       } else if (e.event == 'message' || e.event == 'read') {
         refreshCounters();
         final m = e.data['message'] as Json?;
         final c = e.data['conversation'] as Json?;
         if (e.event == 'message' && m != null && c != null && (m['userId'] as num?)?.toInt() != me?.id && c['muted'] != true) {
           final chatId = (c['id'] as num?)?.toInt() ?? 0;
-          _systemNotify('msg_last_id', m, chatId: chatId, () async {
-            final from = ((c['members'] as List?) ?? const []).cast<Json>().firstWhere(
-              (u) => (u['id'] as num).toInt() == (m['userId'] as num?)?.toInt(),
-              orElse: () => <String, dynamic>{},
-            );
-            final sender = '${from['username'] ?? ''}';
-            final title = '${c['title'] ?? ''}'.isNotEmpty ? '${c['title']}' : (sender.isEmpty ? 'mrgram' : sender);
-            await Notifier.instance.showMessage(
-              id: 500000 + chatId % 100000,
-              chatTitle: title,
-              sender: sender,
-              text: Notifier.messageText(lang, m),
-              group: c['isGroup'] == true,
-              payload: 'chat:$chatId',
-              lang: lang,
-            );
-          });
+          _systemNotify('msg_last_id', m, chatId: chatId, () => _showMessage(m, c, chatId));
         }
       }
     });
     refreshCounters();
   }
 
+  /// Push bilan bir xil ma'lumot: telefon ikkalasini bitta deb biladi
+  Map<String, String> _common() => {
+    'mg': '1',
+    'ts': '${DateTime.now().millisecondsSinceEpoch}',
+    'uid': '${me?.id ?? ''}',
+    'account': me?.username ?? '',
+    'multi': accounts.length > 1 ? '1' : '0',
+    'lang': lang,
+  };
+
+  Future<void> _showActivity(Json n) async {
+    final id = (n['id'] as num?)?.toInt() ?? 0;
+    final actor = (n['actor'] as Map?) ?? const {};
+    final body = Notifier.notificationText(lang, n);
+    final shown = await Push.showNative({
+      ..._common(),
+      'type': 'activity',
+      'title': 'mrgram',
+      'body': body,
+      'payload': 'notifications',
+      'tag': 'n$id',
+      'nid': '$id',
+      'sender': '${actor['username'] ?? ''}',
+      'avatar': Api.instance.media('${actor['avatar'] ?? ''}'),
+    });
+    if (!shown) await Notifier.instance.show(id: id, title: 'mrgram', body: body, payload: 'notifications', lang: lang);
+  }
+
+  Future<void> _showMessage(Json m, Json c, int chatId) async {
+    final from = ((c['members'] as List?) ?? const []).cast<Json>().firstWhere(
+      (u) => (u['id'] as num).toInt() == (m['userId'] as num?)?.toInt(),
+      orElse: () => <String, dynamic>{},
+    );
+    final sender = '${from['username'] ?? ''}';
+    final group = c['isGroup'] == true;
+    final title = '${c['title'] ?? ''}'.isNotEmpty ? '${c['title']}' : (sender.isEmpty ? 'mrgram' : sender);
+    final text = Notifier.messageText(lang, m);
+    final shown = await Push.showNative({
+      ..._common(),
+      'type': 'msg',
+      'title': title,
+      'body': text,
+      'payload': 'chat:$chatId',
+      'tag': 'chat${chatId}_${me?.id ?? ''}',
+      'conv': '$chatId',
+      'group': group ? '1' : '0',
+      'convTitle': '${c['title'] ?? ''}',
+      'sender': sender,
+      'senderId': '${m['userId'] ?? ''}',
+      'avatar': Api.instance.media('${from['avatar'] ?? ''}'),
+      'msgId': '${m['id'] ?? ''}',
+      'reply': '1',
+    });
+    if (!shown) {
+      await Notifier.instance.showMessage(
+        id: 500000 + chatId % 100000,
+        chatTitle: title,
+        sender: sender,
+        text: text,
+        group: group,
+        payload: 'chat:$chatId',
+        lang: lang,
+      );
+    }
+  }
+
   /// Tizim bildirishnomasi — ilova ochiq bo'lsa ham ko'rsatiladi (id takrorlanmaydi).
-  /// Ilova fonda va push (Firebase) ishlayotgan bo'lsa — uni push o'zi ko'rsatadi, ikki marta chiqmaydi.
+  /// Push ham kelsa — telefon uni ikkinchi marta ko'rsatmaydi (qaysi biri tez yetsa, o'sha chiqadi).
   /// Ochiq turgan chatning xabarlari uchun chiqmaydi.
   void _systemNotify(String key, Json data, Future<void> Function() show, {int? chatId}) {
     final id = (data['id'] as num?)?.toInt() ?? 0;
     if (id == 0) return;
     Notifier.claim(key, id).then((fresh) {
       if (!fresh) return;
-      if (!foreground && Push.active) return;
       if (foreground && chatId != null && chatId == openChatId) return;
       show();
     });

@@ -714,3 +714,97 @@ test('GIF kutubxonasi: qo\'shish, yuborish, qidiruv, mashhur, shikoyat', async (
   const { messageBody } = require('../src/push');
   assert.equal(messageBody('en', { kind: 'gif' }), '🎞️ GIF');
 });
+
+test("push: bitta telefondagi barcha akkauntlarga, o'qilganda olib tashlanadi", async () => {
+  const pushes = require('../src/push');
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).startsWith('https://fcm.googleapis.com/')) {
+      sent.push(JSON.parse(opts.body).message);
+      return { ok: true, json: async () => ({}) };
+    }
+    return realFetch(url, opts);
+  };
+  pushes._test.setAccount({ project_id: 'test', client_email: 'x@test', private_key: 'unused' });
+  try {
+    const reg = async (u) => (await api('POST', '/api/auth/register', null, { username: u, password: 'secret12', email: `${u}@pm.uz`, phone: ph() }));
+    const a = await reg('pushmulti1');
+    const b = await reg('pushmulti2');
+    const c = await reg('pushsender');
+    // bitta telefon (bitta FCM token) — ikki akkaunt
+    for (const u of [a, b]) assert.equal((await api('POST', '/api/push/token', u.token, { token: 'phone-1', lang: 'uz', native: 2 })).enabled, true);
+    const ca = (await api('POST', `/api/dm/direct/${a.user.id}`, c.token)).conversation;
+    const cb = (await api('POST', `/api/dm/direct/${b.user.id}`, c.token)).conversation;
+    const wait = () => new Promise((r) => setTimeout(r, 30));
+    const m1 = (await api('POST', `/api/dm/${ca.id}/messages`, c.token, { text: 'Assalomu alaykum' })).message;
+    await api('POST', `/api/dm/${cb.id}/messages`, c.token, { text: 'Salom' });
+    await wait();
+    assert.equal(sent.length, 2);
+    const [toA, toB] = sent.map((m) => m.data);
+    assert.deepEqual(
+      [toA.uid, toA.account, toA.multi, toA.type, toA.body, toA.sender, toA.msgId, toA.tag, toA.reply],
+      [String(a.user.id), 'pushmulti1', '1', 'msg', 'Assalomu alaykum', 'pushsender', String(m1.id), `chat${ca.id}_${a.user.id}`, '1'],
+    );
+    assert.deepEqual([toB.uid, toB.account, toB.multi], [String(b.user.id), 'pushmulti2', '1']);
+    assert.ok(sent.every((m) => m.token === 'phone-1' && m.android.priority === 'high'));
+    // o'qildi: shu akkauntning bildirishnomasi telefondan olib tashlanadi
+    sent.length = 0;
+    await api('POST', `/api/dm/${ca.id}/read`, a.token);
+    await wait();
+    assert.deepEqual(sent.map((m) => [m.data.type, m.data.tag, m.data.uid]), [['clear', `chat${ca.id}_${a.user.id}`, String(a.user.id)]]);
+    // qayta o'qish — yangi xabar yo'q, push ham yo'q
+    sent.length = 0;
+    await api('POST', `/api/dm/${ca.id}/read`, a.token);
+    await wait();
+    assert.equal(sent.length, 0);
+    // bitta akkauntdan chiqildi — ikkinchisiga kelaveradi
+    await api('POST', '/api/push/unregister', a.token, { token: 'phone-1' });
+    await api('POST', `/api/dm/${ca.id}/messages`, c.token, { text: 'yana' });
+    await api('POST', `/api/dm/${cb.id}/messages`, c.token, { text: 'yana' });
+    await wait();
+    assert.deepEqual(sent.map((m) => [m.data.uid, m.data.multi]), [[String(b.user.id), '0']]);
+    // eski ilova (native: true) — tokenda bitta akkaunt, avvalgidek
+    sent.length = 0;
+    await api('POST', '/api/push/token', a.token, { token: 'old-phone', native: true });
+    await api('POST', '/api/push/token', b.token, { token: 'old-phone', native: true });
+    await api('POST', `/api/dm/${ca.id}/messages`, c.token, { text: 'eski' });
+    await wait();
+    assert.equal(sent.length, 0, "eski ilovada faqat oxirgi akkaunt");
+    await api('POST', `/api/dm/${ca.id}/read`, a.token);
+    await api('POST', `/api/dm/${cb.id}/read`, b.token);
+    await wait();
+    assert.ok(sent.every((m) => m.token !== 'old-phone'), "eski ilovaga 'clear' yuborilmaydi");
+  } finally {
+    pushes._test.setAccount(null);
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("push jadvali: eski bazadagi bitta-akkaunt jadvali yangisiga o'tkaziladi", () => {
+  const { spawnSync } = require('node:child_process');
+  const { DatabaseSync } = require('node:sqlite');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mrgram-mig-'));
+  try {
+    const open = () => spawnSync(process.execPath, ['-e', "require('./src/db')"], { cwd: path.join(__dirname, '..'), env: { ...process.env, DATA_DIR: tmp }, timeout: 20000 });
+    assert.equal(open().status, 0);
+    const file = fs.readdirSync(tmp).find((f) => /\.(sqlite|db)$/.test(f));
+    let db = new DatabaseSync(path.join(tmp, file));
+    db.exec(`DROP TABLE push_tokens;
+      CREATE TABLE push_tokens (token TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        session TEXT NOT NULL, lang TEXT NOT NULL DEFAULT 'uz', updated_at INTEGER NOT NULL, native INTEGER NOT NULL DEFAULT 0);
+      INSERT INTO users(id, username, pass_hash, created_at) VALUES (1, 'eskiuser', 'x', 1);
+      INSERT INTO sessions(token, user_id, created_at) VALUES ('s1', 1, 1);
+      INSERT INTO push_tokens(token, user_id, session, lang, updated_at, native) VALUES ('fcm-1', 1, 's1', 'ru', 5, 1);`);
+    db.close();
+    assert.equal(open().status, 0);
+    db = new DatabaseSync(path.join(tmp, file));
+    const pk = db.prepare('PRAGMA table_info(push_tokens)').all().filter((c) => c.pk > 0).map((c) => c.name);
+    const rows = db.prepare('SELECT token, user_id, session, lang, native FROM push_tokens').all().map((r) => ({ ...r }));
+    db.close();
+    assert.deepEqual(pk, ['token', 'user_id']);
+    assert.deepEqual(rows, [{ token: 'fcm-1', user_id: 1, session: 's1', lang: 'ru', native: 1 }]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

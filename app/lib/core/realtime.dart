@@ -27,6 +27,10 @@ class Realtime {
   bool _wanted = false;
   int _attempt = 0;
 
+  /// Serverdan oxirgi marta nimadir kelgan vaqt. Ulanish jimgina uzilib qolsa (mobil tarmoq almashganda
+  /// shunday bo'ladi) — ping'ga javob kelmaydi va ulanish darhol yangilanadi, xabarlar kechikmaydi.
+  DateTime _lastRx = DateTime.now();
+
   void connect() {
     _wanted = true;
     _open();
@@ -38,9 +42,11 @@ class Realtime {
     try {
       final ch = WebSocketChannel.connect(Api.instance.wsUri());
       _ch = ch;
+      _lastRx = DateTime.now();
       _sub = ch.stream.listen(
         (raw) {
           _attempt = 0;
+          _lastRx = DateTime.now();
           try {
             final m = jsonDecode(raw as String) as Map<String, dynamic>;
             _ctrl.add(RtEvent('${m['event']}', (m['data'] as Map?)?.cast<String, dynamic>() ?? {}));
@@ -50,7 +56,14 @@ class Realtime {
         onError: (_) => _scheduleRetry(),
         cancelOnError: true,
       );
-      _ping = Timer.periodic(const Duration(seconds: 25), (_) => send('ping', {}));
+      _ping = Timer.periodic(const Duration(seconds: 20), (_) {
+        // server har ping'ga javob beradi; 45 soniya jim bo'lsa — ulanish o'lik
+        if (DateTime.now().difference(_lastRx) > const Duration(seconds: 45)) {
+          _open();
+          return;
+        }
+        send('ping', {});
+      });
     } catch (_) {
       _scheduleRetry();
     }
@@ -59,8 +72,20 @@ class Realtime {
   void _scheduleRetry() {
     _close();
     if (!_wanted) return;
-    _attempt = (_attempt + 1).clamp(1, 6);
-    _retry = Timer(Duration(seconds: 1 << _attempt), _open);
+    // 2, 4, 8, 15 soniya — ko'pi bilan 15 soniya kutiladi
+    _attempt = (_attempt + 1).clamp(1, 4);
+    _retry = Timer(Duration(seconds: _attempt == 4 ? 15 : 1 << _attempt), _open);
+  }
+
+  /// Ilova qayta ochilganda: ulanish uzilgan yoki shubhali bo'lsa — kutmasdan qayta ulanadi
+  void resume() {
+    if (!_wanted) return;
+    if (_ch == null || DateTime.now().difference(_lastRx) > const Duration(seconds: 25)) {
+      _attempt = 0;
+      _open();
+    } else {
+      send('ping', {});
+    }
   }
 
   void _close() {

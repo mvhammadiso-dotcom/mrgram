@@ -51,9 +51,14 @@ class Push {
     }
   }
 
-  /// Kirgandan keyin (va til yoki akkaunt almashganda) chaqiriladi
-  static Future<void> register(String lang) async {
+  /// Telefondagi boshqa akkauntlarning sessiya tokenlari: ularga ham push keladi
+  static List<String> _others = const [];
+
+  /// Kirgandan keyin (va til yoki akkaunt almashganda) chaqiriladi.
+  /// [others] — shu telefondagi boshqa akkauntlar: hozir ochiq bo'lmasa ham ularga bildirishnoma keladi.
+  static Future<void> register(String lang, {List<String> others = const []}) async {
     _lang = lang;
+    _others = others;
     if (Notifier.supported) _listenTaps().ignore();
     if (!await _firebase()) return _setActive(false);
     try {
@@ -84,10 +89,16 @@ class Push {
     }
   }
 
+  /// native: 2 — telefon push'ni o'zi ko'rsatadi (PushService), bir nechta akkaunt, javob/o'qildi tugmalari
+  static const _nativeVersion = 2;
+
   static Future<void> _send(String t) async {
-    // native: telefon push'ni o'zi suhbat ko'rinishida ko'rsatadi (PushService)
-    final r = await Api.instance.post('/push/token', {'token': t, 'lang': _lang, 'native': true});
+    final body = {'token': t, 'lang': _lang, 'native': _nativeVersion};
+    final r = await Api.instance.post('/push/token', body);
     await _setActive(r['enabled'] == true);
+    for (final other in _others) {
+      Api.instance.postWithToken('/push/token', other, body).ignore();
+    }
   }
 
   static Future<void> _setActive(bool v) async {
@@ -98,7 +109,47 @@ class Push {
 
   static void _open(RemoteMessage m) => Notifier.deliverTap('${m.data['payload'] ?? 'notifications'}');
 
-  /// Akkauntdan chiqishda: bu qurilmaga push to'xtaydi
+  // ---------- telefonning o'zi ko'rsatadigan bildirishnomalar (Android) ----------
+
+  static String _activeUid = '';
+  static int? _openChat;
+
+  static Future<void> _native(String method, [Object? args]) async {
+    if (!Notifier.supported) return;
+    try {
+      await _taps.invokeMethod(method, args);
+    } catch (_) {}
+  }
+
+  /// Telefondagi akkauntlar: bildirishnomadan javob shu akkaunt nomidan yuboriladi
+  static Future<void> syncAccounts(List<Map<String, Object?>> accounts, int? active) {
+    _activeUid = active == null ? '' : '$active';
+    return _native('accounts', {'accounts': accounts, 'active': _activeUid, 'base': Api.instance.baseUrl});
+  }
+
+  /// Ilovada ochiq chat: uning bildirishnomasi olib tashlanadi, yangilari chiqmaydi
+  static void setOpenChat(int? chatId) {
+    _openChat = chatId;
+    _native('state', {'active': _activeUid, 'chat': chatId == null ? '' : '$chatId'}).ignore();
+  }
+
+  static int? get openChat => _openChat;
+
+  /// Ilova ichidagi ulanishdan kelgan bildirishnoma — push bilan bir xil ko'rinishda.
+  /// Push ham kelsa, telefon uni ikkinchi marta ko'rsatmaydi. false — ko'rsatib bo'lmadi.
+  static Future<bool> showNative(Map<String, String> data) async {
+    if (!Notifier.supported) return false;
+    try {
+      await _taps.invokeMethod('show', data);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> cancelNative(String tag) => _native('cancel', {'tag': tag});
+
+  /// Akkauntdan chiqishda: bu qurilmaga shu akkaunt uchun push to'xtaydi (boshqa akkauntlarga kelaveradi)
   static Future<void> unregister() async {
     final t = _token;
     await _setActive(false);

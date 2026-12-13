@@ -12,6 +12,8 @@ import android.view.KeyEvent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import org.json.JSONArray
+import org.json.JSONObject
 
 class MainActivity : FlutterActivity() {
     private var volume: MethodChannel? = null
@@ -36,7 +38,11 @@ class MainActivity : FlutterActivity() {
     /** Push bildirishnomasi yoki mrgram havolasi (QR kod, /@username, /p/123) */
     private fun payloadOf(i: Intent?): String? {
         if (i == null) return null
-        i.getStringExtra(PushService.EXTRA_PAYLOAD)?.let { return it }
+        i.getStringExtra(PushService.EXTRA_PAYLOAD)?.let { p ->
+            // boshqa akkauntga kelgan bildirishnoma: avval o'sha akkauntga o'tiladi
+            val uid = i.getStringExtra(PushService.EXTRA_UID)
+            return if (uid.isNullOrEmpty()) p else "as:$uid:$p"
+        }
         val data = i.data
         if (i.action == Intent.ACTION_VIEW && data != null && (data.scheme == "https" || data.scheme == "http")) {
             return "link:$data"
@@ -54,6 +60,40 @@ class MainActivity : FlutterActivity() {
                     "initial" -> {
                         result.success(pendingPayload)
                         pendingPayload = null
+                    }
+                    // telefondagi akkauntlar (bildirishnomadan javob yozish shu akkaunt nomidan)
+                    "accounts" -> {
+                        val list = call.argument<List<Map<String, Any?>>>("accounts") ?: emptyList()
+                        val arr = JSONArray()
+                        for (a in list) arr.put(JSONObject().put("id", "${a["id"]}").put("username", "${a["username"] ?: ""}").put("token", "${a["token"] ?: ""}"))
+                        PushStore.saveAccounts(applicationContext, arr, call.argument<String>("active") ?: "", call.argument<String>("base") ?: "")
+                        result.success(null)
+                    }
+                    // ochiq akkaunt va chat: shu chatning bildirishnomasi olib tashlanadi, yangilari chiqmaydi
+                    "state" -> {
+                        val active = call.argument<String>("active") ?: ""
+                        val chat = call.argument<String>("chat") ?: ""
+                        PushStore.activeUid = active
+                        PushStore.openChat = chat
+                        if (chat.isNotEmpty() && active.isNotEmpty()) PushService.cancel(applicationContext, "chat${chat}_$active")
+                        result.success(null)
+                    }
+                    // ilova ichidagi ulanishdan kelgan xabar — push bilan bir xil ko'rinishda (takrorlanmaydi)
+                    "show" -> {
+                        val raw = call.arguments as? Map<*, *>
+                        val d = raw?.entries?.associate { "${it.key}" to "${it.value ?: ""}" } ?: emptyMap()
+                        val app = applicationContext
+                        Thread {
+                            try {
+                                PushService.handle(app, d, fromApp = true)
+                            } catch (_: Exception) {
+                            }
+                        }.start()
+                        result.success(null)
+                    }
+                    "cancel" -> {
+                        call.argument<String>("tag")?.let { PushService.cancel(applicationContext, it) }
+                        result.success(null)
                     }
                     else -> result.notImplemented()
                 }

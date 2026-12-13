@@ -72,6 +72,10 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT"/>
             </intent-filter>
         </service>
+        <!-- bildirishnomadagi "O'qilgan qilib belgilash" va "Javob yozish" tugmalari -->
+        <receiver
+            android:name=".ActionReceiver"
+            android:exported="false" />
         <!-- push (Firebase) bildirishnomalari: ikonka va kanal (ilova yopiq bo'lsa ham shu ko'rinishda) -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"

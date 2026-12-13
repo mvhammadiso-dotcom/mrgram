@@ -18,7 +18,7 @@ function loadAccount(env = process.env) {
   return null;
 }
 
-const account = loadAccount();
+let account = loadAccount();
 const enabled = () => !!account;
 
 const b64url = (b) => Buffer.from(b).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
@@ -138,7 +138,15 @@ const absUrl = (u) => (!u ? '' : /^https?:\/\//.test(u) ? u : `${PUBLIC_URL}${u.
  */
 function sendToUser(uid, build, { payload = 'notifications', tag, channel = 'activity', extra = {} } = {}) {
   if (!account) return;
-  const rows = q.all('SELECT p.token, p.lang, p.native FROM push_tokens p JOIN sessions s ON s.token = p.session WHERE p.user_id=?', uid);
+  // bir telefonda bir nechta akkaunt bo'lsa — har biriga alohida yetkaziladi (qaysi akkauntga kelgani ko'rsatiladi)
+  const rows = q.all(
+    `SELECT p.token, p.lang, p.native,
+       (SELECT COUNT(*) FROM push_tokens p2 JOIN sessions s2 ON s2.token = p2.session WHERE p2.token = p.token) AS accounts
+     FROM push_tokens p JOIN sessions s ON s.token = p.session WHERE p.user_id=?`,
+    uid,
+  );
+  if (!rows.length) return;
+  const me = q.get('SELECT username FROM users WHERE id=?', uid);
   for (const row of rows) {
     const { title, body, plain } = build(row.lang);
     const t = String(title).slice(0, 100);
@@ -155,6 +163,11 @@ function sendToUser(uid, build, { payload = 'notifications', tag, channel = 'act
             payload,
             tag: tag || payload,
             ts: String(Date.now()),
+            // qaysi akkauntga kelgani (javob yozish va "o'qildi" shu akkaunt nomidan)
+            uid: String(uid),
+            account: me ? me.username : '',
+            multi: row.accounts > 1 ? '1' : '0',
+            lang: row.lang,
             ...Object.fromEntries(Object.entries(extra).map(([k, v]) => [k, String(v ?? '')])),
           },
           // yuqori ustuvorlik: telefon uxlab yotgan bo'lsa ham darhol uyg'otadi
@@ -182,12 +195,28 @@ function sendToUser(uid, build, { payload = 'notifications', tag, channel = 'act
   }
 }
 
+/** Chat bildirishnomasi tegi: bitta suhbat, lekin har akkaunt uchun alohida */
+const chatTag = (convId, uid) => `chat${convId}_${uid}`;
+
+/**
+ * Suhbat boshqa joyda o'qildi (ilovada yoki boshqa qurilmada) — telefondagi bildirishnoma olib tashlanadi.
+ * Faqat buni tushunadigan yangi ilovaga (native >= 2) yuboriladi.
+ */
+function pushClear(uid, convId) {
+  if (!account) return;
+  const rows = q.all('SELECT p.token FROM push_tokens p JOIN sessions s ON s.token = p.session WHERE p.user_id=? AND p.native >= 2', uid);
+  for (const row of rows) {
+    const message = { data: { mg: '1', type: 'clear', tag: chatTag(convId, uid), uid: String(uid) }, android: { priority: 'normal', ttl: '3600s' } };
+    sendOne(row.token, message).catch((e) => console.error('FCM:', e.message));
+  }
+}
+
 function pushNotification(userId, n, actor) {
   const name = actor ? actor.username : '';
   sendToUser(userId, (lang) => ({ title: 'mrgram', body: notificationBody(lang, name, n.type, n.text) }), {
     payload: 'notifications',
     tag: `n${n.id}`,
-    extra: { avatar: absUrl(actor && actor.avatar), sender: name },
+    extra: { avatar: absUrl(actor && actor.avatar), sender: name, nid: n.id },
   });
 }
 
@@ -197,7 +226,7 @@ function pushMessage(userId, conv, msg, sender) {
   const prefix = conv.is_group && name ? `${name}: ` : '';
   sendToUser(userId, (lang) => ({ title, body: prefix + messageBody(lang, msg), plain: messageBody(lang, msg) }), {
     payload: `chat:${conv.id}`,
-    tag: `chat${conv.id}`,
+    tag: chatTag(conv.id, userId),
     channel: 'messages',
     // telefon o'zi yuboruvchi nomi va avatarini ko'rsatadi — matnga ism qo'shilmaydi
     extra: {
@@ -207,21 +236,44 @@ function pushMessage(userId, conv, msg, sender) {
       sender: name,
       senderId: sender ? sender.id : '',
       avatar: absUrl(sender && sender.avatar),
+      msgId: msg.id,
+      // javob yozish faqat oddiy suhbatlarda (kanal/tizim xabarlarida emas)
+      reply: 1,
     },
   });
 }
 
-/** Qurilma tokenini saqlash (bir qurilma — bitta faol akkaunt) */
-function registerToken(uid, session, token, lang, native = false) {
+/**
+ * Qurilma tokenini saqlash. Bitta telefonda bir nechta akkaunt bo'lsa — har biri alohida yoziladi,
+ * shuning uchun hozir ochiq bo'lmagan akkauntlarga ham push keladi.
+ * native: 0 — eski ilova (FCM o'zi ko'rsatadi), 1 — ilova o'zi ko'rsatadi, 2 — ko'p akkaunt, javob/o'qildi tugmalari.
+ */
+function registerToken(uid, session, token, lang, native = 0) {
+  const nat = native === true ? 1 : Math.max(0, Math.min(9, Number(native) || 0));
   q.run(
     `INSERT INTO push_tokens(token,user_id,session,lang,updated_at,native) VALUES(?,?,?,?,?,?)
-     ON CONFLICT(token) DO UPDATE SET user_id=excluded.user_id, session=excluded.session, lang=excluded.lang,
+     ON CONFLICT(token,user_id) DO UPDATE SET session=excluded.session, lang=excluded.lang,
        updated_at=excluded.updated_at, native=excluded.native`,
-    token, uid, session, LANGS.includes(lang) ? lang : 'uz', Date.now(), native ? 1 : 0,
+    token, uid, session, LANGS.includes(lang) ? lang : 'uz', Date.now(), nat,
   );
+  // eski ilova bir vaqtda bitta akkauntni biladi: tokendagi boshqa akkauntlar o'chiriladi (avvalgidek)
+  if (nat < 2) q.run('DELETE FROM push_tokens WHERE token=? AND user_id<>?', token, uid);
 }
-function removeToken(token) {
-  q.run('DELETE FROM push_tokens WHERE token=?', token);
+/** uid berilsa — faqat shu akkaunt uchun (boshqa akkauntlarga push kelaveradi) */
+function removeToken(token, uid) {
+  if (uid) q.run('DELETE FROM push_tokens WHERE token=? AND user_id=?', token, uid);
+  else q.run('DELETE FROM push_tokens WHERE token=?', token);
 }
 
-module.exports = { absUrl, enabled, pushNotification, pushMessage, registerToken, removeToken, notificationBody, messageBody, loadAccount };
+// faqat testlar uchun: soxta Firebase akkaunti (haqiqiy so'rov yuborilmaydi — fetch testda almashtiriladi)
+const _test = {
+  setAccount(a) {
+    account = a;
+    cached = a ? { token: 'test-access-token', exp: Number.MAX_SAFE_INTEGER } : null;
+  },
+};
+
+module.exports = {
+  _test,
+  absUrl, enabled, pushNotification, pushMessage, pushClear, chatTag, registerToken, removeToken, notificationBody, messageBody, loadAccount,
+};

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'core/app_state.dart';
 import 'core/background.dart';
 import 'core/notifier.dart';
+import 'core/realtime.dart';
 import 'core/updater.dart';
 import 'core/volume_keys.dart';
 import 'screens/admin_screens.dart';
@@ -60,7 +61,10 @@ class _MrgramAppState extends State<MrgramApp> with WidgetsBindingObserver {
       // qaytganda: soatdan ko'p o'tgan bo'lsa yangilanishni tekshirish, hisoblagichlarni yangilash
       final last = Updater.instance.lastCheck;
       if (last == null || DateTime.now().difference(last).inMinutes >= 60) Updater.instance.check();
-      if (s.me != null) s.refreshCounters();
+      if (s.me != null) {
+        Realtime.instance.resume();
+        s.refreshCounters();
+      }
     }
   }
 

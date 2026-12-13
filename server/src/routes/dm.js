@@ -6,7 +6,7 @@ const { q, tx } = require('../db');
 const {
   now, fail, auth, userMini, miniById, isBlockedEither, presence, push, serializePost, canSeeUser, int, str,
 } = require('../core');
-const { pushMessage } = require('../push');
+const { pushMessage, pushClear } = require('../push');
 const gifs = require('./gifs');
 
 const r = express.Router();
@@ -285,7 +285,10 @@ r.post('/:id/messages', (req, res) => {
 r.post('/:id/read', (req, res) => {
   const c = loadConv(req.uid, req.params.id);
   const last = q.get('SELECT MAX(id) AS m FROM messages WHERE conv_id=?', c.id).m || 0;
+  const prev = q.get('SELECT last_read FROM conv_members WHERE conv_id=? AND user_id=?', c.id, req.uid);
   q.run('UPDATE conv_members SET last_read=? WHERE conv_id=? AND user_id=?', last, c.id, req.uid);
+  // o'qilmagan xabar bor edi — telefonlardagi shu suhbat bildirishnomasi olib tashlanadi
+  if (prev && prev.last_read < last) pushClear(req.uid, c.id);
   for (const mem of members(c.id)) {
     if (mem.user_id !== req.uid) push(mem.user_id, 'read', { conversationId: c.id, userId: req.uid, lastRead: last });
   }

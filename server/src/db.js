@@ -235,12 +235,15 @@ CREATE TABLE IF NOT EXISTS post_views (
 );
 CREATE INDEX IF NOT EXISTS idx_post_views_post ON post_views(post_id);
 -- telefonlarning push (FCM) tokenlari; sessiya tugasa (chiqish) — push ham to'xtaydi
+-- bitta telefonda bir nechta akkaunt bo'lishi mumkin: token + akkaunt juftligi
 CREATE TABLE IF NOT EXISTS push_tokens (
-  token TEXT PRIMARY KEY,
+  token TEXT NOT NULL,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   session TEXT NOT NULL,
   lang TEXT NOT NULL DEFAULT 'uz',
-  updated_at INTEGER NOT NULL
+  updated_at INTEGER NOT NULL,
+  native INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (token, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_push_tokens_user ON push_tokens(user_id);
 `);
@@ -273,6 +276,25 @@ addColumn('messages', 'forwarded', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('messages', 'meta', "TEXT NOT NULL DEFAULT ''");
 // yangi ilova push'ni o'zi ko'rsatadi (faqat data xabari)
 addColumn('push_tokens', 'native', 'INTEGER NOT NULL DEFAULT 0');
+// eski jadval: bir qurilma tokeni faqat bitta akkauntga tegishli edi (boshqa akkauntlarga push kelmasdi)
+if (db.prepare('PRAGMA table_info(push_tokens)').all().filter((c) => c.pk > 0).length < 2) {
+  db.exec(`BEGIN;
+    CREATE TABLE push_tokens_new (
+      token TEXT NOT NULL,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      session TEXT NOT NULL,
+      lang TEXT NOT NULL DEFAULT 'uz',
+      updated_at INTEGER NOT NULL,
+      native INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (token, user_id)
+    );
+    INSERT OR IGNORE INTO push_tokens_new(token,user_id,session,lang,updated_at,native)
+      SELECT token,user_id,session,lang,updated_at,native FROM push_tokens;
+    DROP TABLE push_tokens;
+    ALTER TABLE push_tokens_new RENAME TO push_tokens;
+    CREATE INDEX IF NOT EXISTS idx_push_tokens_user ON push_tokens(user_id);
+    COMMIT;`);
+}
 // ulashishlar soni tez hisoblanishi uchun
 db.exec('CREATE INDEX IF NOT EXISTS idx_messages_post ON messages(post_id)');
 db.exec('CREATE INDEX IF NOT EXISTS idx_stories_post ON stories(post_id)');

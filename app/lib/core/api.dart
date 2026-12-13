@@ -120,11 +120,21 @@ class Api {
     return data;
   }
 
-  /// Boshqa akkaunt tokeni bilan so'rov (masalan, barcha akkauntlardan chiqish)
-  Future<void> postWithToken(String path, String t) async {
+  /// Boshqa akkaunt tokeni bilan so'rov (barcha akkauntlardan chiqish, boshqa akkauntlarga push yoqish).
+  /// Javob: server qabul qildimi.
+  Future<bool> postWithToken(String path, String t, [Map<String, dynamic>? body]) async {
     try {
-      await http.post(_uri(path), headers: {'Content-Type': 'application/json', 'Authorization': 'Bearer $t'}).timeout(const Duration(seconds: 10));
-    } catch (_) {}
+      final r = await http
+          .post(
+            _uri(path),
+            headers: {'Content-Type': 'application/json', 'X-Mrgram-Device': _device, 'Authorization': 'Bearer $t'},
+            body: body == null ? null : jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 10));
+      return r.statusCode >= 200 && r.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
   }
 
   Uri _uri(String path, [Map<String, dynamic>? query]) {

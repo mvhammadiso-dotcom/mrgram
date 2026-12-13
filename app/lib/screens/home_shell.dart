@@ -80,6 +80,22 @@ class HomeShellState extends State<HomeShell> {
 
   Future<void> _onNotificationTap(String payload) async {
     if (!mounted) return;
+    // boshqa akkauntga kelgan bildirishnoma: "as:<akkaunt id>:<ekran>" — avval o'sha akkauntga o'tiladi
+    if (payload.startsWith('as:')) {
+      final rest = payload.substring(3);
+      final i = rest.indexOf(':');
+      if (i <= 0) return;
+      final uid = int.tryParse(rest.substring(0, i));
+      final inner = rest.substring(i + 1);
+      final s = AppScope.read(context);
+      if (uid == null || uid == s.me?.id) return _onNotificationTap(inner);
+      final account = s.accounts.where((a) => a.id == uid).firstOrNull;
+      if (account == null) return;
+      // akkaunt almashgach yangi bosh ekran shu sahifani ochadi
+      Notifier.pendingTap = inner;
+      if (!await s.switchAccount(account)) Notifier.pendingTap = null;
+      return;
+    }
     if (payload == 'update') {
       Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => const UpdateScreen()));
     } else if (payload == 'notifications') {

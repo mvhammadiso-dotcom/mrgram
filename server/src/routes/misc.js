@@ -109,12 +109,14 @@ r.use(auth);
 r.post('/push/token', (req, res) => {
   const token = str(req.body.token, 4096).trim();
   if (!token) fail(400, 'empty');
-  pushes.registerToken(req.uid, req.token, token, str(req.body.lang, 5), req.body.native === true);
+  const native = req.body.native === true ? 1 : int(req.body.native, 0);
+  pushes.registerToken(req.uid, req.token, token, str(req.body.lang, 5), native);
   res.json({ ok: true, enabled: pushes.enabled() });
 });
+// faqat shu akkaunt uchun to'xtatiladi — telefondagi boshqa akkauntlarga push kelaveradi
 r.post('/push/unregister', (req, res) => {
   const token = str(req.body.token, 4096).trim();
-  if (token) pushes.removeToken(token);
+  if (token) pushes.removeToken(token, req.uid);
   res.json({ ok: true });
 });
 
