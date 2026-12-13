@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
@@ -6,6 +7,7 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
+import '../ui/liquid_glass.dart';
 import '../core/updater.dart';
 import 'accounts_sheet.dart';
 import 'auth_screen.dart';
@@ -40,12 +42,13 @@ class SettingsScreen extends StatelessWidget {
     ],
   );
 
-  Widget _tile(BuildContext context, IconData icon, String label, VoidCallback onTap, {Widget? trailing, Color? color}) => ListTile(
+  Widget _tile(BuildContext context, IconData icon, String label, VoidCallback onTap, {Widget? trailing, Color? color, String? subtitle}) => ListTile(
     leading: Icon(icon, size: 23, color: color ?? context.fg),
     title: Text(
       label,
       style: TextStyle(color: color ?? context.fg, fontWeight: FontWeight.w500, fontSize: 15),
     ),
+    subtitle: subtitle == null ? null : Text(subtitle, style: TextStyle(color: context.fgMuted, fontSize: 12.5)),
     trailing: trailing ?? Icon(Icons.chevron_right_rounded, color: context.fgMuted),
     onTap: onTap,
   );
@@ -199,6 +202,16 @@ class SettingsScreen extends StatelessWidget {
                 style: TextStyle(color: context.fgMuted),
               ),
             ),
+            // haqiqiy suyuq shisha: chiroyli, lekin har kadrda orqa fonni qayta chizadi (sekinroq)
+            if (LiquidGlassShader.available || kIsWeb)
+              _tile(
+                context,
+                Icons.water_drop_outlined,
+                context.t('liquid_glass'),
+                () => s.setLiquidGlass(!s.liquidGlass),
+                subtitle: context.t('liquid_glass_hint'),
+                trailing: Switch(value: s.liquidGlass, onChanged: s.setLiquidGlass),
+              ),
           ]),
           _section(context, context.t('account'), [
             _tile(context, Icons.password_rounded, context.t('change_password'), () => _changePassword(context)),

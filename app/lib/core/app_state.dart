@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../ui/liquid_glass.dart';
 import 'api.dart';
 import 'models.dart';
 import 'notifier.dart';
@@ -62,6 +63,7 @@ class AppState extends ChangeNotifier {
     try {
       lang = p.getString('lang') ?? _systemLang();
       themeIdx = p.getInt('theme');
+      liquidGlassOn.value = p.getBool('liquid_glass') ?? false;
     } catch (_) {
       lang = _systemLang();
     }
@@ -117,6 +119,15 @@ class AppState extends ChangeNotifier {
       Api.instance.patch('/auth/me', {'lang': l}).ignore();
       Push.register(l).ignore(); // push matnlari ham yangi tilda
     }
+    notifyListeners();
+  }
+
+  /// Haqiqiy suyuq shisha effekti (sekinroq) — sukut bo'yicha o'chiq
+  bool get liquidGlass => liquidGlassOn.value;
+  Future<void> setLiquidGlass(bool v) async {
+    liquidGlassOn.value = v;
+    final p = await SharedPreferences.getInstance();
+    await p.setBool('liquid_glass', v);
     notifyListeners();
   }
 

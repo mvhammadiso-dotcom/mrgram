@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 
-import 'package:flutter/physics.dart' show SpringDescription, SpringSimulation;
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
@@ -13,7 +12,6 @@ import '../core/models.dart';
 import '../core/notifier.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
-import '../ui/liquid_glass.dart';
 import 'accounts_sheet.dart';
 import 'chat_screen.dart';
 import 'notifications_screen.dart';
@@ -230,11 +228,9 @@ class NavEntry {
   final bool dot;
 }
 
-/// Suzuvchi liquid glass menyu: chapda bo'limlar kapsulasi, o'ngda alohida qidiruv doirasi.
-/// Tanlangan bo'lim ostidagi shisha "tomchi" bir bo'limdan ikkinchisiga suyuqlikdek oqib o'tadi:
-/// tezlikka qarab cho'ziladi va yupqalashadi, joyiga prujinadek tebranib o'tiradi. Bosilganda tomchi
-/// ko'tariladi (kattalashib, belgilar ustida tiniq linza bo'ladi, ostidagi belgi kattalashadi),
-/// barmoq bilan surib boshqa bo'limga olib borsa bo'ladi.
+/// Suzuvchi shisha menyu: chapda bo'limlar kapsulasi, o'ngda alohida qidiruv doirasi.
+/// Bo'lim bosilganda tanlov belgisi (yumshoq kapsula) yangi bo'limga silliq siljiydi.
+/// Bosib-surish yo'q — faqat bosish: tez va telefonni qiynamaydi.
 class LiquidNavBar extends StatefulWidget {
   const LiquidNavBar({
     super.key,
@@ -268,144 +264,83 @@ class LiquidNavBar extends StatefulWidget {
   State<LiquidNavBar> createState() => _LiquidNavBarState();
 }
 
-class _LiquidNavBarState extends State<LiquidNavBar> with TickerProviderStateMixin {
+class _LiquidNavBarState extends State<LiquidNavBar> {
   static const _h = 50.0; // menyu ichki balandligi
   static const _pad = 5.0; // shisha ichki chekkasi
   static const _gap = 10.0; // kapsula va doira orasi
-  // bo'limdan bo'limga oqish: biroz tebranib to'xtaydi (suv tomchisi)
-  static const _flow = SpringDescription(mass: 1, stiffness: 430, damping: 27);
-  // barmoq ortidan: tez, lekin ozgina kechikib (suyuqlik)
-  static const _follow = SpringDescription(mass: 1, stiffness: 1100, damping: 56);
+  static const _slide = Duration(milliseconds: 300);
 
-  /// tomchi markazi (kapsuladagi o'rin birligida: 0 — birinchi bo'lim)
-  late final AnimationController _pos = AnimationController.unbounded(vsync: this, value: _slot(widget.index).toDouble());
+  /// qidiruv tanlanganda belgi oxirgi bo'lim joyida so'nib turadi
+  late int _lastSlot = math.max(0, widget.pill.indexOf(widget.index));
 
-  /// ko'tarilish: 0 — menyuda yotibdi, 1 — barmoq ostida ko'tarilgan linza
-  late final AnimationController _lift = AnimationController(vsync: this, duration: const Duration(milliseconds: 170));
-
-  /// tomchi ko'rinishi: qidiruv tanlanganda kapsuladagi tomchi yig'ilib yo'qoladi
-  late final AnimationController _show = AnimationController(vsync: this, duration: const Duration(milliseconds: 260), value: _inPill ? 1 : 0);
-
-  double _tabW = 1;
-  double? _downX;
-  int _downSlot = 0;
-  bool _dragging = false;
-  bool _longPressed = false;
-  int _hapticSlot = -1;
-
-  int get _n => widget.pill.length;
-  bool get _inPill => widget.pill.contains(widget.index);
-  int _slot(int index) => math.max(0, widget.pill.indexOf(index));
-
-  @override
-  void didUpdateWidget(LiquidNavBar old) {
-    super.didUpdateWidget(old);
-    if (old.index == widget.index) return;
-    if (_inPill) {
-      if (_show.value < 0.05) _pos.value = _slot(widget.index).toDouble(); // qidiruvdan qaytishda — shu joyda paydo bo'ladi
-      _show.animateTo(1, curve: Curves.easeOutBack);
-      if (_downX == null) _flowTo(_slot(widget.index));
-    } else {
-      _show.animateTo(0, curve: Curves.easeInCubic);
-    }
+  void _tap(int i) {
+    if (i != widget.index) HapticFeedback.selectionClick();
+    widget.onTap(i);
   }
-
-  @override
-  void dispose() {
-    _pos.dispose();
-    _lift.dispose();
-    _show.dispose();
-    super.dispose();
-  }
-
-  void _flowTo(num target, {SpringDescription spring = _flow}) {
-    _pos.animateWith(SpringSimulation(spring, _pos.value, target.toDouble(), _pos.velocity));
-  }
-
-  int _slotAt(double x) => ((x - _pad) / _tabW).floor().clamp(0, _n - 1);
-  double _centerAt(double x) => ((x - _pad) / _tabW - 0.5).clamp(0.0, _n - 1.0);
-
-  void _down(PointerDownEvent e) {
-    if (_downX != null) return; // ikkinchi barmoq
-    _downX = e.localPosition.dx;
-    _downSlot = _slotAt(_downX!);
-    _dragging = false;
-    _longPressed = false;
-    _hapticSlot = _downSlot;
-    if (_show.value < 0.05) _pos.value = _downSlot.toDouble();
-    _show.animateTo(1, curve: Curves.easeOutBack);
-    _lift.forward();
-    _flowTo(_downSlot);
-  }
-
-  void _move(PointerMoveEvent e) {
-    final x0 = _downX;
-    if (x0 == null) return;
-    final x = e.localPosition.dx;
-    if (!_dragging && (x - x0).abs() > 6) _dragging = true;
-    if (!_dragging) return;
-    _flowTo(_centerAt(x), spring: _follow);
-    final t = _slotAt(x);
-    if (t != _hapticSlot) {
-      _hapticSlot = t;
-      HapticFeedback.selectionClick();
-    }
-  }
-
-  void _up(PointerUpEvent e) {
-    if (_downX == null) return;
-    final slot = _dragging ? _centerAt(e.localPosition.dx).round() : _downSlot;
-    _release(slot);
-    if (!_longPressed) {
-      if (_dragging) HapticFeedback.lightImpact();
-      widget.onTap(widget.pill[slot]);
-    } else if (!_inPill) {
-      _show.animateTo(0);
-    }
-  }
-
-  void _cancel() {
-    if (_downX == null) return;
-    _release(_slot(widget.index));
-    if (!_inPill) _show.animateTo(0);
-  }
-
-  void _release(int slot) {
-    _downX = null;
-    _dragging = false;
-    _flowTo(slot);
-    _lift.animateBack(0, duration: const Duration(milliseconds: 340), curve: Curves.easeOutBack);
-  }
-
-  /// Tezlikdan cho'zilish: 0..1 (suv tomchisi harakatda uzunlashadi va yupqalashadi)
-  double get _stretch => (_pos.velocity.abs() * _tabW / 1500).clamp(0.0, 1.0);
 
   @override
   Widget build(BuildContext context) {
     final sideSel = widget.index == widget.side;
-    return SafeArea(
-      top: false,
-      child: Center(
-        heightFactor: 1,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            child: Row(
-              children: [
-                Expanded(child: _pillBar(context)),
-                const SizedBox(width: _gap),
-                // alohida qidiruv doirasi: bosilsa — qidiruv bo'limi, uzoq bosilsa — darhol yozish
-                Semantics(
-                  label: widget.items[widget.side].label,
-                  button: true,
-                  selected: sideSel,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => widget.onTap(widget.side),
-                    onLongPress: widget.onSideLongPress,
-                    child: LiquidPress(
-                      grow: 0.14,
+    final slot = widget.pill.indexOf(widget.index);
+    if (slot >= 0) _lastSlot = slot;
+    // menyu sahifadan alohida chiziladi: sahifa aylantirilganda menyu qayta chizilmaydi va aksincha
+    return RepaintBoundary(
+      child: SafeArea(
+        top: false,
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Glass(
+                      radius: 30,
+                      blur: 22,
+                      grouped: true,
+                      strength: 1.1,
+                      padding: const EdgeInsets.all(_pad),
+                      child: SizedBox(
+                        height: _h,
+                        child: LayoutBuilder(
+                          builder: (context, c) {
+                            final n = widget.pill.length;
+                            final tabW = c.maxWidth / n;
+                            return Stack(
+                              children: [
+                                AnimatedPositioned(
+                                  duration: _slide,
+                                  curve: Curves.easeOutCubic,
+                                  left: _lastSlot * tabW + 2,
+                                  top: 0,
+                                  width: tabW - 4,
+                                  height: _h,
+                                  child: AnimatedOpacity(
+                                    opacity: slot >= 0 ? 1 : 0,
+                                    duration: const Duration(milliseconds: 180),
+                                    child: const _Lens(radius: _h / 2),
+                                  ),
+                                ),
+                                Row(children: [for (var k = 0; k < n; k++) Expanded(child: _tab(context, widget.pill[k]))]),
+                              ],
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: _gap),
+                  // alohida qidiruv doirasi: bosilsa — qidiruv bo'limi, uzoq bosilsa — darhol yozish
+                  Semantics(
+                    label: widget.items[widget.side].label,
+                    button: true,
+                    selected: sideSel,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _tap(widget.side),
+                      onLongPress: widget.onSideLongPress,
                       child: Glass(
                         radius: (_h + _pad * 2) / 2,
                         blur: 22,
@@ -418,15 +353,10 @@ class _LiquidNavBarState extends State<LiquidNavBar> with TickerProviderStateMix
                           child: Stack(
                             alignment: Alignment.center,
                             children: [
-                              AnimatedScale(
-                                scale: sideSel ? 1 : 0.3,
-                                duration: const Duration(milliseconds: 380),
-                                curve: sideSel ? Curves.easeOutBack : Curves.easeInCubic,
-                                child: AnimatedOpacity(
-                                  opacity: sideSel ? 1 : 0,
-                                  duration: const Duration(milliseconds: 200),
-                                  child: const _Lens(radius: _h / 2),
-                                ),
+                              AnimatedOpacity(
+                                opacity: sideSel ? 1 : 0,
+                                duration: const Duration(milliseconds: 180),
+                                child: const _Lens(radius: _h / 2),
                               ),
                               _icon(context, widget.items[widget.side], sideSel),
                             ],
@@ -435,8 +365,8 @@ class _LiquidNavBarState extends State<LiquidNavBar> with TickerProviderStateMix
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -444,95 +374,20 @@ class _LiquidNavBarState extends State<LiquidNavBar> with TickerProviderStateMix
     );
   }
 
-  Widget _pillBar(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, c) {
-        _tabW = (c.maxWidth - _pad * 2) / _n;
-        return Listener(
-          onPointerDown: _down,
-          onPointerMove: _move,
-          onPointerUp: _up,
-          onPointerCancel: (_) => _cancel(),
-          child: AnimatedBuilder(
-            animation: Listenable.merge([_pos, _lift, _show]),
-            builder: (context, _) {
-              final lift = _lift.value;
-              final st = _stretch;
-              final pos = _pos.value;
-              final show = _show.value.clamp(0.0, 1.2);
-              // tomchi o'lchami: harakatda cho'ziladi, ko'tarilganda kattalashadi
-              final w = (_tabW - 4) * (1 + 0.55 * st) * (1 + 0.18 * lift) * show;
-              final h = (_h * (1 - 0.16 * st) + 16 * lift) * (0.4 + 0.6 * show.clamp(0.0, 1.0));
-              final cx = _pad + (pos + 0.5) * _tabW;
-              return Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Glass(
-                    radius: 30,
-                    blur: 22,
-                    grouped: true,
-                    strength: 1.1,
-                    padding: const EdgeInsets.all(_pad),
-                    child: SizedBox(
-                      height: _h,
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          // menyuda yotgan tomchi (belgilar ostida)
-                          if (lift < 0.02 && show > 0.02)
-                            Positioned(
-                              left: cx - _pad - w / 2,
-                              top: (_h - h) / 2,
-                              width: w,
-                              height: h,
-                              child: _Lens(radius: h / 2),
-                            ),
-                          Row(children: [for (var k = 0; k < _n; k++) Expanded(child: _tab(context, k, pos, lift, show))]),
-                        ],
-                      ),
-                    ),
-                  ),
-                  // ko'tarilgan tomchi — belgilar ustida tiniq linza
-                  if (lift >= 0.02 && show > 0.02)
-                    Positioned(
-                      left: cx - w / 2,
-                      top: _pad + _h / 2 - h / 2,
-                      width: w,
-                      height: h,
-                      child: IgnorePointer(child: _Lens(radius: h / 2, lifted: true)),
-                    ),
-                ],
-              );
-            },
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _tab(BuildContext context, int slot, double pos, double lift, double show) {
-    final i = widget.pill[slot];
+  Widget _tab(BuildContext context, int i) {
     final e = widget.items[i];
-    // tomchi ustidan o'tayotgan bo'lim "faol" ko'rinadi; ko'tarilgan linza ostidagi belgi kattalashadi
-    final near = (1 - (slot - pos).abs()).clamp(0.0, 1.0) * show.clamp(0.0, 1.0);
-    final sel = show < 0.5 ? false : (lift > 0.02 || _pos.isAnimating ? pos.round() == slot : i == widget.index);
-    final scale = 1 + 0.06 * near + 0.24 * lift * near;
+    final sel = i == widget.index;
     return Semantics(
       label: e.label,
       button: true,
-      selected: i == widget.index,
-      onTap: () => widget.onTap(i),
+      selected: sel,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         excludeFromSemantics: true,
-        onLongPress: widget.onLongPress == null
-            ? null
-            : () {
-                _longPressed = true;
-                widget.onLongPress!(i);
-              },
+        onTap: () => _tap(i),
+        onLongPress: widget.onLongPress == null ? null : () => widget.onLongPress!(i),
         child: Center(
-          child: Transform.scale(scale: scale, child: _icon(context, e, sel)),
+          child: AnimatedScale(scale: sel ? 1.06 : 1, duration: const Duration(milliseconds: 220), curve: Curves.easeOutCubic, child: _icon(context, e, sel)),
         ),
       ),
     );
@@ -578,41 +433,13 @@ class _LiquidNavBarState extends State<LiquidNavBar> with TickerProviderStateMix
   }
 }
 
-/// Shisha tomchi. Menyuda yotganda — belgilar ostida yengil tusli; ko'tarilganda — belgilar
-/// ustida tiniq linza (qirralarida orqadagi belgilar sinadi, yorug' aks bilan).
+/// Tanlangan bo'lim ostidagi yumshoq kapsula (orqa fonni o'qimaydi — har kadrda arzon)
 class _Lens extends StatelessWidget {
-  const _Lens({required this.radius, this.lifted = false});
+  const _Lens({required this.radius});
   final double radius;
-  final bool lifted;
   @override
   Widget build(BuildContext context) {
     final dark = context.isDark;
-    if (LiquidGlassShader.available) {
-      return LiquidGlassClip(radius: radius, style: lifted ? LiquidGlassStyle.droplet(dark) : LiquidGlassStyle.switcher(dark), child: const SizedBox.expand());
-    }
-    if (lifted) {
-      return DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(radius),
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [
-              Colors.white.withValues(alpha: dark ? 0.16 : 0.34),
-              Colors.white.withValues(alpha: dark ? 0.04 : 0.12),
-            ],
-          ),
-          border: Border.all(color: Colors.white.withValues(alpha: dark ? 0.42 : 0.95), width: 1.2),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: dark ? 0.35 : 0.12),
-              blurRadius: 14,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-      );
-    }
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(radius),

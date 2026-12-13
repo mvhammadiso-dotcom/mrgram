@@ -12,11 +12,13 @@ import '../core/i18n.dart';
 import '../core/links.dart';
 import '../core/notifier.dart';
 import '../ui/glass.dart';
+import '../ui/liquid_glass.dart';
 import 'qr_screen.dart';
 
 /// QR skanerni ochish. mrgram havolasi topilsa — o'sha profil/post ilova ichida ochiladi.
 Future<void> openQrScanner(BuildContext context, {bool fromQr = false}) async {
-  final payload = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => QrScanScreen(fromQr: fromQr)));
+  // butun ekranda (pastki menyu kamera ustida turmaydi)
+  final payload = await Navigator.of(context, rootNavigator: true).push<String>(MaterialPageRoute(builder: (_) => QrScanScreen(fromQr: fromQr)));
   if (payload != null) Notifier.deliverTap(payload);
 }
 
@@ -30,14 +32,48 @@ class QrScanScreen extends StatefulWidget {
 }
 
 class _QrScanScreenState extends State<QrScanScreen> with SingleTickerProviderStateMixin {
-  final _ctl = MobileScannerController(formats: const [BarcodeFormat.qrCode], detectionSpeed: DetectionSpeed.noDuplicates);
+  // kamera sahifa ochilib bo'lgach yoqiladi; kadrlar sekundiga ~4 marta tekshiriladi (protsessor qiynalmaydi)
+  final _ctl = MobileScannerController(formats: const [BarcodeFormat.qrCode], detectionSpeed: DetectionSpeed.normal, detectionTimeoutMs: 250, autoStart: false);
   late final _line = AnimationController(vsync: this, duration: const Duration(milliseconds: 1900))..repeat(reverse: true);
 
   /// bitta natija ustida ishlanayotganda yangi skanerlar e'tiborsiz qoldiriladi
   bool _busy = false;
+  Animation<double>? _route;
+
+  @override
+  void initState() {
+    super.initState();
+    // sahifa ochilish animatsiyasi va kamera ishga tushishi bir vaqtga to'g'ri kelmasin (telefon qotmasin)
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final a = ModalRoute.of(context)?.animation;
+      if (a == null || a.isCompleted) {
+        _start();
+      } else {
+        _route = a..addStatusListener(_onRoute);
+      }
+    });
+  }
+
+  void _onRoute(AnimationStatus st) {
+    if (st != AnimationStatus.completed) return;
+    _route?.removeStatusListener(_onRoute);
+    _route = null;
+    _start();
+  }
+
+  Future<void> _start() async {
+    if (!mounted) return;
+    try {
+      await _ctl.start();
+    } catch (_) {
+      // xato errorBuilder orqali ko'rsatiladi
+    }
+  }
 
   @override
   void dispose() {
+    _route?.removeStatusListener(_onRoute);
     _line.dispose();
     _ctl.dispose();
     super.dispose();
@@ -169,66 +205,68 @@ class _QrScanScreenState extends State<QrScanScreen> with SingleTickerProviderSt
   @override
   Widget build(BuildContext context) {
     final me = AppScope.read(context).me;
-    return Theme(
-      data: buildTheme(Brightness.dark),
-      child: Scaffold(
-        backgroundColor: Colors.black,
-        extendBodyBehindAppBar: true,
-        appBar: GlassTopBar(
-          title: context.t('scan'),
-          actions: [
-            ValueListenableBuilder<MobileScannerState>(
-              valueListenable: _ctl,
-              builder: (_, st, _) => st.torchState == TorchState.unavailable
-                  ? const SizedBox.shrink()
-                  : GlassIconButton(
-                      icon: st.torchState == TorchState.on ? Icons.flash_on_rounded : Icons.flash_off_rounded,
-                      size: 23,
-                      onTap: () => _ctl.toggleTorch(),
+    // kamera ustidagi shisha orqa fonni o'qimaydi (aks holda har kadrda qayta hisoblanadi)
+    return PlainGlassScope(
+      child: Theme(
+        data: buildTheme(Brightness.dark),
+        child: Scaffold(
+          backgroundColor: Colors.black,
+          extendBodyBehindAppBar: true,
+          appBar: GlassTopBar(
+            title: context.t('scan'),
+            actions: [
+              ValueListenableBuilder<MobileScannerState>(
+                valueListenable: _ctl,
+                builder: (_, st, _) => st.torchState == TorchState.unavailable
+                    ? const SizedBox.shrink()
+                    : GlassIconButton(
+                        icon: st.torchState == TorchState.on ? Icons.flash_on_rounded : Icons.flash_off_rounded,
+                        size: 23,
+                        onTap: () => _ctl.toggleTorch(),
+                      ),
+              ),
+            ],
+          ),
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              RepaintBoundary(
+                child: MobileScanner(controller: _ctl, onDetect: _onDetect, errorBuilder: _error),
+              ),
+              IgnorePointer(
+                child: RepaintBoundary(child: CustomPaint(painter: _ScanOverlay(_line))),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: MediaQuery.of(context).padding.bottom + 28,
+                child: Column(
+                  children: [
+                    Text(
+                      context.t('scan_hint'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600, shadows: [Shadow(blurRadius: 8)]),
                     ),
-            ),
-          ],
-        ),
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            MobileScanner(controller: _ctl, onDetect: _onDetect, errorBuilder: _error),
-            IgnorePointer(
-              child: AnimatedBuilder(
-                animation: _line,
-                builder: (_, _) => CustomPaint(painter: _ScanOverlay(_line.value)),
+                    const SizedBox(height: 18),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        if (!kIsWeb) _action(Icons.photo_library_outlined, context.t('from_gallery'), _fromGallery),
+                        if (me != null)
+                          _action(
+                            Icons.qr_code_2_rounded,
+                            context.t('my_qr'),
+                            () => widget.fromQr
+                                ? Navigator.pop(context)
+                                : Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProfileQrScreen(user: me, fromScanner: true))),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: MediaQuery.of(context).padding.bottom + 28,
-              child: Column(
-                children: [
-                  Text(
-                    context.t('scan_hint'),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600, shadows: [Shadow(blurRadius: 8)]),
-                  ),
-                  const SizedBox(height: 18),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      if (!kIsWeb) _action(Icons.photo_library_outlined, context.t('from_gallery'), _fromGallery),
-                      if (me != null)
-                        _action(
-                          Icons.qr_code_2_rounded,
-                          context.t('my_qr'),
-                          () => widget.fromQr
-                              ? Navigator.pop(context)
-                              : Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProfileQrScreen(user: me, fromScanner: true))),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -267,11 +305,12 @@ class _QrScanScreenState extends State<QrScanScreen> with SingleTickerProviderSt
 
 /// Qorong'i fon, o'rtada shaffof oyna, burchaklar va yurib turuvchi "aurora" chiziq
 class _ScanOverlay extends CustomPainter {
-  _ScanOverlay(this.t);
-  final double t;
+  _ScanOverlay(this.anim) : super(repaint: anim);
+  final Animation<double> anim;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final t = anim.value;
     final side = (size.shortestSide * 0.68).clamp(200.0, 300.0);
     final center = Offset(size.width / 2, size.height * 0.44);
     final rect = Rect.fromCenter(center: center, width: side, height: side);
@@ -341,5 +380,5 @@ class _ScanOverlay extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ScanOverlay old) => old.t != t;
+  bool shouldRepaint(_ScanOverlay old) => old.anim != anim;
 }

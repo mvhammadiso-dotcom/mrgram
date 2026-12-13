@@ -168,6 +168,12 @@ const Map<String, List<String>> _t = {
   'e_cannot_edit': ["Bu xabarni tahrirlab bo'lmaydi", 'Это сообщение нельзя изменить', "This message can't be edited"],
   'e_no_recipients': ['Kamida bitta chat tanlang', 'Выберите хотя бы один чат', 'Choose at least one chat'],
   'retry': ['Qayta urinish', 'Повторить', 'Retry'],
+  'liquid_glass': ['Suyuq shisha effekti', 'Эффект жидкого стекла', 'Liquid glass effect'],
+  'liquid_glass_hint': [
+    "Orqa fon shishada sinadi. Chiroyli, lekin ilovani sekinlashtiradi",
+    'Фон преломляется в стекле. Красиво, но замедляет приложение',
+    'The background bends through the glass. Pretty, but slows the app down',
+  ],
   'connecting': ['Serverga ulanilmoqda…', 'Подключение к серверу…', 'Connecting to the server…'],
   'connecting_hint': [
     "Akkauntingiz saqlangan. Aloqa tiklanishi bilan o'zi kiradi.",

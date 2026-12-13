@@ -127,6 +127,20 @@ class LiquidGlassStyle {
   );
 }
 
+/// Haqiqiy suyuq shisha: orqa fon har kadrda qayta o'qilib sindiriladi. Chiroyli, lekin har bir
+/// shisha bo'lagi telefon GPU'sida alohida o'tish talab qiladi (120 Hz'da ilova sekinlashadi).
+/// Shuning uchun sukut bo'yicha o'chiq — sozlamalardan yoqiladi. O'chiq bo'lsa shisha orqa fonni
+/// o'qimaydi (gradient, yaltiroq qirra), lekin deyarli hech narsa sarflamaydi.
+final liquidGlassOn = ValueNotifier<bool>(false);
+
+/// Shu ostidagi shishalar doim oddiy: kamera yoki video ustida har kadrda qayta hisoblanmasin
+class PlainGlassScope extends InheritedWidget {
+  const PlainGlassScope({super.key, required super.child});
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<PlainGlassScope>() != null;
+  @override
+  bool updateShouldNotify(PlainGlassScope oldWidget) => false;
+}
+
 /// Shader faqat Impeller'da ishlaydi (Android/iOS). Webda oddiy xira shisha qoladi.
 class LiquidGlassShader {
   LiquidGlassShader._();

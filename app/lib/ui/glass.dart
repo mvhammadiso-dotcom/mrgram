@@ -139,22 +139,35 @@ class Glass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // suzuvchi shisha sozlama o'zgarsa darhol qayta chiziladi
+    if (blur <= 0) return _build(context, false);
+    return ValueListenableBuilder<bool>(valueListenable: liquidGlassOn, builder: (context, on, _) => _build(context, on && !PlainGlassScope.of(context)));
+  }
+
+  /// [fx] — orqa fonni o'qiydigan haqiqiy shisha (sozlamada yoqilgan bo'lsa)
+  Widget _build(BuildContext context, bool fx) {
     final dark = context.isDark;
     final br = BorderRadius.circular(radius);
     final s = strength.clamp(0.0, 2.0);
     final floating = blur > 0;
-    if (floating && LiquidGlassShader.available) return _liquid(context, dark, s);
-    // Suzuvchi (blur) shisha shaffofroq — orqadagi kontent ko'rinib turadi
+    if (fx && LiquidGlassShader.available) return _liquid(context, dark, s);
+    // fx o'chiq: orqa fon o'qilmaydi, shuning uchun suzuvchi shisha zichroq (ostidagi kontent matnni buzmasin)
+    final plainFloat = floating && !fx;
     final colors = tint != null
         ? [tint!.withValues(alpha: 0.55), tint!.withValues(alpha: 0.35)]
         : dark
-        ? floating
+        ? plainFloat
+              ? [const Color(0xFF2E2E31).withValues(alpha: (0.90 * s).clamp(0.0, 0.97)), const Color(0xFF18181A).withValues(alpha: (0.88 * s).clamp(0.0, 0.96))]
+              : floating
               // qorong'ida — tiniq suyuq shisha: orqadagi kontent ko'rinib turadi, qirralari yorug'
               ? [const Color(0xFF2C2C2E).withValues(alpha: (0.30 * s).clamp(0.0, 1.0)), const Color(0xFF1C1C1E).withValues(alpha: (0.24 * s).clamp(0.0, 1.0))]
               : [Colors.white.withValues(alpha: 0.105 * s), Colors.white.withValues(alpha: 0.045 * s)]
         : floating
         // yorug'da — oddiy oq klassik 3D: orqadagi rang shishani bo'yamaydi
-        ? [Colors.white.withValues(alpha: (0.90 * s).clamp(0.0, 1.0)), const Color(0xFFF1F1F4).withValues(alpha: (0.84 * s).clamp(0.0, 1.0))]
+        ? [
+            Colors.white.withValues(alpha: ((plainFloat ? 0.96 : 0.90) * s).clamp(0.0, 1.0)),
+            const Color(0xFFF1F1F4).withValues(alpha: ((plainFloat ? 0.93 : 0.84) * s).clamp(0.0, 1.0)),
+          ]
         : [const Color(0xFFFFFFFF).withValues(alpha: (0.80 * s).clamp(0.0, 1.0)), const Color(0xFFF2F2F5).withValues(alpha: (0.72 * s).clamp(0.0, 1.0))];
     final surface = DecoratedBox(
       decoration: BoxDecoration(
@@ -186,7 +199,7 @@ class Glass extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: br,
-          child: !floating
+          child: !floating || !fx
               ? surface
               : grouped
               ? BackdropFilter.grouped(filter: liquidFilter(blur), child: surface)
