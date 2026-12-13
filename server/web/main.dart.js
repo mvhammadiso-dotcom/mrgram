@@ -122633,7 +122633,7 @@ case 2:return A.n(o.at(-1),r)}})
 return A.p($async$zr,r)}}
 A.aj6.prototype={
 $0(){var s=A.cp("[^\\x20-\\x7E]",!0,!1)
-return B.e.aU(A.fJ("Web - mrgram 9.0.9",s,""))},
+return B.e.aU(A.fJ("Web - mrgram 9.1.0",s,""))},
 $S:25}
 A.aj8.prototype={
 $0(){var s=this.a
@@ -133055,7 +133055,7 @@ A.aGw.prototype={
 $1(a){var s,r=null,q=A.e(A.h(a),"mrgram_about",r)
 q=A.z(q,r,r,r,A.S(r,r,A.k(a).ax.a===B.h?B.q:B.r,r,r,r,r,r,r,r,r,r,r,r,r,r,r,!0,r,r,r,r,r,r,r,r),B.a3,r,r)
 s=t.N
-s=A.a0(["v","9.0.9"],s,s)
+s=A.a0(["v","9.1.0"],s,s)
 s=A.e(A.h(a),"current_version",s)
 return new A.T(B.lO,A.aq(A.a([B.EK,B.b6,B.avw,B.b6,q,B.bq,A.z(s,r,r,r,A.S(r,r,A.k(a).ax.a===B.h?B.q:B.r,r,r,r,r,r,r,r,r,13,r,r,r,r,r,!0,r,r,r,r,r,r,r,r),r,r,r)],t.p),B.m,r,B.j,B.F,0,B.t),r)},
 $S:47}
@@ -136801,7 +136801,7 @@ p.toString
 A.b5(p,o)}return A.o(null,r)}})
 return A.p($async$Hr,r)},
 D(a){var s,r=null,q=$.vk(),p=A.e_(B.aO,!0,r,A.e(A.h(a),"update_app",r),B.aq,r),o=A.a7(a,r,t.w).w,n=A.dj(a),m=t.N
-m=A.a0(["v","9.0.9"],m,m)
+m=A.a0(["v","9.1.0"],m,m)
 m=A.e(A.h(a),"current_version",m)
 m=A.bV(A.z(m,r,r,r,A.S(r,r,A.k(a).ax.a===B.h?B.f:B.k,r,r,r,r,r,r,r,r,15,r,r,B.a2,r,r,!0,r,r,r,r,r,r,r,r),r,r,r),r,r)
 s=A.e(A.h(a),"auto_check_hint",r)
