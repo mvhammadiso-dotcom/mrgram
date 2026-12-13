@@ -289,6 +289,31 @@ class _VerifyFormScreenState extends State<VerifyFormScreen> {
   bool get _backNeeded => _docType != 'passport';
 
   @override
+  void initState() {
+    super.initState();
+    if (_onDevice) _warmUp();
+  }
+
+  /// Matn va yuz modellari Google Play xizmatlari orqali birinchi ishlatilganda yuklanadi —
+  /// forma to'ldirilguncha tayyor bo'lishi uchun darhol bir marta ishga tushiriladi
+  Future<void> _warmUp() async {
+    final img = InputImage.fromBytes(
+      bytes: Uint8List(32 * 32 * 3 ~/ 2),
+      metadata: InputImageMetadata(size: const Size(32, 32), rotation: InputImageRotation.rotation0deg, format: InputImageFormat.nv21, bytesPerRow: 32),
+    );
+    final text = TextRecognizer(script: TextRecognitionScript.latin);
+    final face = FaceDetector(options: FaceDetectorOptions());
+    try {
+      await text.processImage(img);
+    } catch (_) {}
+    try {
+      await face.processImage(img);
+    } catch (_) {}
+    await text.close();
+    await face.close();
+  }
+
+  @override
   void dispose() {
     _docC.dispose();
     _first.dispose();
@@ -370,9 +395,11 @@ class _VerifyFormScreenState extends State<VerifyFormScreen> {
         try {
           match = matchDocument(await _readText(), firstName: _first.text, lastName: _last.text, birthDate: _birth);
         } catch (_) {
-          // matn o'qib bo'lmadi — xodim qo'lda tekshiradi
-          match = const DocMatch(name: false, surname: false, birthDate: false);
-          manual = true;
+          // matn o'qish moduli hali yuklanmagan (Google Play xizmatlari) yoki qurilmada yo'q —
+          // birozdan keyin qayta urinish; ikki urinishdan keyin qo'lda tekshiruvga yuborish mumkin
+          _fails++;
+          if (mounted) setState(() => _error = context.t('verify_ocr_wait'));
+          return;
         }
         if (!mounted) return;
         setState(() => _match = match);

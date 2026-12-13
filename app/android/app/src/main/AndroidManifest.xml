@@ -83,10 +83,11 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="activity" />
-        <!-- QR skaner modeli ilova o'rnatilganda Google Play xizmatlari orqali oldindan yuklanadi -->
+        <!-- QR skaner, hujjat matni va yuz aniqlash modellari Google Play xizmatlari orqali yuklanadi
+             (APK ichiga qo'shilmaydi — ilova hajmi kichik qoladi) -->
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="barcode" />
+            android:value="barcode,ocr,face" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

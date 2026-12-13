@@ -874,6 +874,11 @@ const Map<String, List<String>> _t = {
     'Имя, фамилия или дата рождения не совпали с документом. Напишите как в документе или сделайте фото чётче.',
     "The name, surname or date of birth didn't match the document. Type them as in the document or take a clearer photo.",
   ],
+  'verify_ocr_wait': [
+    "Hujjatni o'qish moduli yuklanmoqda (Google Play xizmatlari). Bir daqiqadan keyin yana bosing.",
+    'Модуль распознавания загружается (сервисы Google Play). Нажмите ещё раз через минуту.',
+    'The document reader is downloading (Google Play services). Tap again in a minute.',
+  ],
   'verify_manual': ["Qo'lda tekshirishga yuborish", 'Отправить на ручную проверку', 'Send for manual review'],
   'verify_next': ['Davom etish', 'Продолжить', 'Continue'],
   'verify_uploading': ['Yuklanmoqda {n}/{all}…', 'Загрузка {n}/{all}…', 'Uploading {n}/{all}…'],

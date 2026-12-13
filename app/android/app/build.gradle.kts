@@ -69,7 +69,16 @@ flutter {
     source = "../.."
 }
 
+// Tasdiqlash: hujjat matni va yuz aniqlash. Plaginlar modelni APK ichiga qo'shadi (+55 MB) —
+// o'rniga xuddi shu API'ning Google Play xizmatlari orqali yuklanadigan varianti ishlatiladi.
+configurations.all {
+    exclude(group = "com.google.mlkit", module = "text-recognition")
+    exclude(group = "com.google.mlkit", module = "face-detection")
+}
+
 dependencies {
+    implementation("com.google.android.gms:play-services-mlkit-text-recognition:19.0.1")
+    implementation("com.google.android.gms:play-services-mlkit-face-detection:17.1.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     // PushService: FCM xabarini o'zimiz ko'rsatamiz (firebase_core plaginidagi BOM versiyasi bilan bir xil)
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
