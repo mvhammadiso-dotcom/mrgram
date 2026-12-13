@@ -170,8 +170,10 @@ function serializePost(viewer, p) {
             (SELECT COUNT(*) FROM comments WHERE post_id=?) AS comments,
             EXISTS(SELECT 1 FROM likes WHERE post_id=? AND user_id=?) AS liked,
             EXISTS(SELECT 1 FROM saves WHERE post_id=? AND user_id=?) AS saved,
-            (SELECT COALESCE(SUM(count),0) FROM post_views WHERE post_id=? AND user_id<>?) AS views`,
-    p.id, p.id, p.id, viewer, p.id, viewer, p.id, p.user_id,
+            (SELECT COALESCE(SUM(count),0) FROM post_views WHERE post_id=? AND user_id<>?) AS views,
+            (SELECT COUNT(*) FROM messages WHERE post_id=? AND kind='post' AND deleted=0)
+              + (SELECT COUNT(*) FROM stories WHERE post_id=?) AS shares`,
+    p.id, p.id, p.id, viewer, p.id, viewer, p.id, p.user_id, p.id, p.id,
   );
   // like bosgan do'stlardan biri ("... va boshqalar yoqtirdi")
   const likedBy = q.get(
@@ -199,6 +201,8 @@ function serializePost(viewer, p) {
     commentCount: c.comments,
     // ko'rishlar soni (muallifning o'zi ko'rgani hisoblanmaydi)
     viewCount: c.views,
+    // chatlarga yuborilgan va story'ga ulashilgan marta
+    shareCount: c.shares,
     liked: !!c.liked,
     saved: !!c.saved,
     likedBy: userMini(likedBy),

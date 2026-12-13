@@ -58,6 +58,10 @@ class Storage {
     return !!this.cfg;
   }
 
+  /**
+   * body: Buffer yoki { file, size } — katta fayl xotiraga o'qilmasdan, diskdan oqim bilan yuboriladi
+   * (imzoda UNSIGNED-PAYLOAD).
+   */
   async _request(method, key, body) {
     const { endpoint, bucket, accessKey, secretKey, region } = this.cfg;
     const url = new URL(endpoint);
@@ -65,17 +69,37 @@ class Storage {
     const base = `${url.pathname.replace(/\/$/, '')}/${enc(bucket)}`;
     const p = key === null ? base : `${base}/${encPath(key)}`;
     const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
-    const payloadHash = body ? sha256(body) : sha256('');
+    const streamed = body && !Buffer.isBuffer(body) && body.file;
+    const payloadHash = streamed ? 'UNSIGNED-PAYLOAD' : body ? sha256(body) : sha256('');
     const headers = { host: url.host, 'x-amz-content-sha256': payloadHash, 'x-amz-date': amzDate };
-    if (body) headers['content-length'] = String(body.length);
+    if (body) headers['content-length'] = String(streamed ? body.size : body.length);
     const authorization = signV4({ method, path: p, headers, payloadHash, accessKey, secretKey, region, amzDate });
     const res = await fetch(`${url.protocol}//${url.host}${p}`, {
       method,
       headers: { ...headers, authorization },
-      body: body || undefined,
-      signal: AbortSignal.timeout(60000),
+      body: streamed ? fs.createReadStream(body.file) : body || undefined,
+      ...(streamed ? { duplex: 'half' } : {}),
+      // katta videolar uchun ko'proq vaqt
+      signal: AbortSignal.timeout(streamed || method === 'GET' ? 15 * 60000 : 60000),
     });
     return res;
+  }
+
+  /** Diskdagi faylni oqim bilan yozish */
+  async putFile(key, file) {
+    const size = fs.statSync(file).size;
+    return this.put(key, { file, size });
+  }
+
+  /** Faylni diskka oqim bilan olish; yo'q bo'lsa false */
+  async getToFile(key, dest) {
+    const res = await this._request('GET', key);
+    if (res.status === 404) return false;
+    if (!res.ok) throw new Error(`S3 GET ${key}: ${res.status} ${(await res.text()).slice(0, 200)}`);
+    const tmp = `${dest}.part${process.pid}`;
+    await require('node:stream/promises').pipeline(require('node:stream').Readable.fromWeb(res.body), fs.createWriteStream(tmp));
+    fs.renameSync(tmp, dest);
+    return true;
   }
 
   async put(key, body) {
@@ -177,10 +201,11 @@ function startDbBackup(db, { intervalSec = Number(process.env.BACKUP_INTERVAL_SE
 
 const SAFE_MEDIA = /^[a-z0-9]{16,64}\.[a-z0-9]{2,5}$/;
 
-/** Yangi media faylni bulutga ham yozish (xato bo'lsa — keyinroq qayta urinadi) */
+/** Yangi media faylni bulutga ham yozish (xato bo'lsa — keyinroq qayta urinadi). buf — Buffer yoki diskdagi fayl yo'li */
 function uploadMedia(name, buf, s = storage) {
   if (!s.enabled) return Promise.resolve();
-  return s.put(`media/${name}`, buf).catch((e) => {
+  const job = typeof buf === 'string' ? s.putFile(`media/${name}`, buf) : s.put(`media/${name}`, buf);
+  return job.catch((e) => {
     console.error('media zaxira xatosi:', e.message);
     setTimeout(() => uploadMedia(name, buf, s), 30000).unref();
   });
@@ -193,11 +218,10 @@ function mediaFallback(mediaDir, s = storage) {
     const name = path.basename(req.path);
     if (!SAFE_MEDIA.test(name)) return next();
     try {
-      const buf = await s.get(`media/${name}`);
-      if (!buf) return next();
-      fs.writeFileSync(path.join(mediaDir, name), buf);
-      res.setHeader('Cache-Control', 'public, max-age=2592000, immutable');
-      return res.type(path.extname(name)).send(buf);
+      // diskka oqim bilan yoziladi va qismlab (Range) beriladi — video darhol ijro etiladi
+      const dest = path.join(mediaDir, name);
+      if (!(await s.getToFile(`media/${name}`, dest))) return next();
+      return res.sendFile(dest, { maxAge: '30d', immutable: true });
     } catch (e) {
       console.error('media tiklash xatosi:', e.message);
       return next();

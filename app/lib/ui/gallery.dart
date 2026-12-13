@@ -33,8 +33,10 @@ class Picked {
 class DeviceGallery {
   static bool get supported => !kIsWeb;
 
-  static Future<List<AssetPathEntity>> albums(RequestType type) =>
-      PhotoManager.getAssetPathList(type: type, filterOption: FilterOptionGroup(orders: [const OrderOption(type: OrderOptionType.createDate)]));
+  static Future<List<AssetPathEntity>> albums(RequestType type) => PhotoManager.getAssetPathList(
+    type: type,
+    filterOption: FilterOptionGroup(orders: [const OrderOption(type: OrderOptionType.createDate)]),
+  );
 
   /// Rasm va video asl holida (o'lchami, sifati, formati o'zgarmasdan) o'qiladi
   static Future<Picked?> read(AssetEntity a) async {
@@ -43,7 +45,8 @@ class DeviceGallery {
       if (f == null) return null;
       final bytes = await f.readAsBytes();
       final mime = (await a.mimeTypeAsync) ?? mimeFromName(f.path);
-      final thumb = await a.thumbnailDataWithSize(_fit(a, 720), format: ThumbnailFormat.jpeg, quality: 80);
+      // muqova tiniq bo'lsin (video yuklanguncha shu ko'rinadi)
+      final thumb = await a.thumbnailDataWithSize(_fit(a, 1280), format: ThumbnailFormat.jpeg, quality: 90);
       return Picked(
         bytes: bytes,
         mime: mime.startsWith('video/') ? mime : 'video/mp4',
@@ -207,14 +210,21 @@ class GalleryGridState extends State<GalleryGrid> {
 
   Future<void> _chooseAlbum() async {
     final picked = await showGlassSheet<AssetPathEntity>(context, (ctx) {
-      return ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 10), children: [
-        for (final a in _albums)
-          ListTile(
-            title: Text(a.isAll ? ctx.t('recent') : a.name, style: TextStyle(color: ctx.fg, fontWeight: FontWeight.w600)),
-            trailing: a.id == _album?.id ? Icon(Icons.check_rounded, color: ctx.fg) : null,
-            onTap: () => Navigator.pop(ctx, a),
-          ),
-      ]);
+      return ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        children: [
+          for (final a in _albums)
+            ListTile(
+              title: Text(
+                a.isAll ? ctx.t('recent') : a.name,
+                style: TextStyle(color: ctx.fg, fontWeight: FontWeight.w600),
+              ),
+              trailing: a.id == _album?.id ? Icon(Icons.check_rounded, color: ctx.fg) : null,
+              onTap: () => Navigator.pop(ctx, a),
+            ),
+        ],
+      );
     });
     if (picked == null || picked.id == _album?.id) return;
     setState(() {
@@ -228,15 +238,18 @@ class GalleryGridState extends State<GalleryGrid> {
 
   /// Albom tanlash tugmasi (tashqi sarlavha uchun)
   Widget albumButton(BuildContext context) => GestureDetector(
-        onTap: _albums.length > 1 ? _chooseAlbum : null,
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(
-            _album == null || _album!.isAll ? context.t('recent') : _album!.name,
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: context.fg),
-          ),
-          if (_albums.length > 1) Icon(Icons.keyboard_arrow_down_rounded, color: context.fg),
-        ]),
-      );
+    onTap: _albums.length > 1 ? _chooseAlbum : null,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          _album == null || _album!.isAll ? context.t('recent') : _album!.name,
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: context.fg),
+        ),
+        if (_albums.length > 1) Icon(Icons.keyboard_arrow_down_rounded, color: context.fg),
+      ],
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -244,20 +257,27 @@ class GalleryGridState extends State<GalleryGrid> {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.photo_library_outlined, size: 48, color: context.fg),
-            const SizedBox(height: 12),
-            Text(context.t('perm_gallery_needed'), textAlign: TextAlign.center, style: TextStyle(color: context.fg, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 16),
-            GlassButton(
-              label: context.t('allow'),
-              expand: false,
-              onTap: () async {
-                await Permissions.request(AppPermission.photos, openSettingsIfDenied: true);
-                _init();
-              },
-            ),
-          ]),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.photo_library_outlined, size: 48, color: context.fg),
+              const SizedBox(height: 12),
+              Text(
+                context.t('perm_gallery_needed'),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: context.fg, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 16),
+              GlassButton(
+                label: context.t('allow'),
+                expand: false,
+                onTap: () async {
+                  await Permissions.request(AppPermission.photos, openSettingsIfDenied: true);
+                  _init();
+                },
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -270,61 +290,69 @@ class GalleryGridState extends State<GalleryGrid> {
         }
         return false;
       },
-      child: CustomScrollView(controller: widget.controller, slivers: [
-        if (widget.header != null) SliverToBoxAdapter(child: widget.header),
-        if (widget.toolbarActions != null)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-              child: Row(children: [albumButton(context), const Spacer(), ...widget.toolbarActions!]),
+      child: CustomScrollView(
+        controller: widget.controller,
+        slivers: [
+          if (widget.header != null) SliverToBoxAdapter(child: widget.header),
+          if (widget.toolbarActions != null)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+                child: Row(children: [albumButton(context), const Spacer(), ...widget.toolbarActions!]),
+              ),
             ),
-          ),
-        SliverPadding(
-          padding: widget.padding,
-          sliver: SliverGrid(
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: widget.columns, mainAxisSpacing: 1.5, crossAxisSpacing: 1.5),
-            delegate: SliverChildBuilderDelegate(
-              (context, i) {
+          SliverPadding(
+            padding: widget.padding,
+            sliver: SliverGrid(
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: widget.columns, mainAxisSpacing: 1.5, crossAxisSpacing: 1.5),
+              delegate: SliverChildBuilderDelegate((context, i) {
                 final a = _assets[i];
                 final sel = widget.selected.indexOf(a.id);
                 return GestureDetector(
                   onTap: () => widget.onTap(a),
-                  child: Stack(fit: StackFit.expand, children: [
-                    AssetThumb(asset: a),
-                    if (a.type == AssetType.video)
-                      Positioned(
-                        right: 5,
-                        bottom: 4,
-                        child: Text(_dur(a.duration),
-                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 6)])),
-                      ),
-                    if (sel >= 0 && !widget.multi) Container(color: Colors.white.withValues(alpha: 0.35)),
-                    if (widget.multi)
-                      Positioned(
-                        right: 5,
-                        top: 5,
-                        child: Container(
-                          width: 22,
-                          height: 22,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: sel >= 0 ? Colors.white : Colors.black26,
-                            border: Border.all(color: Colors.white, width: 1.5),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      AssetThumb(asset: a),
+                      if (a.type == AssetType.video)
+                        Positioned(
+                          right: 5,
+                          bottom: 4,
+                          child: Text(
+                            _dur(a.duration),
+                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 6)]),
                           ),
-                          child: sel >= 0
-                              ? Text('${sel + 1}', style: const TextStyle(color: Colors.black, fontSize: 12, fontWeight: FontWeight.w800))
-                              : null,
                         ),
-                      ),
-                  ]),
+                      if (sel >= 0 && !widget.multi) Container(color: Colors.white.withValues(alpha: 0.35)),
+                      if (widget.multi)
+                        Positioned(
+                          right: 5,
+                          top: 5,
+                          child: Container(
+                            width: 22,
+                            height: 22,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: sel >= 0 ? Colors.white : Colors.black26,
+                              border: Border.all(color: Colors.white, width: 1.5),
+                            ),
+                            child: sel >= 0
+                                ? Text(
+                                    '${sel + 1}',
+                                    style: const TextStyle(color: Colors.black, fontSize: 12, fontWeight: FontWeight.w800),
+                                  )
+                                : null,
+                          ),
+                        ),
+                    ],
+                  ),
                 );
-              },
-              childCount: _assets.length,
+              }, childCount: _assets.length),
             ),
           ),
-        ),
-      ]),
+        ],
+      ),
     );
   }
 }

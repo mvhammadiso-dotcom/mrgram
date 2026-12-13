@@ -115,16 +115,19 @@ test('zaxira: baza yuklanadi, yangi serverda tiklanadi; media bulutdan olinadi',
     fs.mkdirSync(mediaDir);
     const mw = mediaFallback(mediaDir, s);
     const sent = await new Promise((resolve, reject) => {
-      const res = {
-        headers: {},
-        setHeader(k, v) { this.headers[k] = v; },
-        type() { return this; },
-        send: resolve,
-      };
+      // diskka yozilgach qismlab beriladigan sendFile bilan javob beradi
+      const res = { sendFile: (f) => resolve(fs.readFileSync(f)) };
       mw({ method: 'GET', path: `/${name}` }, res, () => reject(new Error('next() chaqirilmasligi kerak edi')));
     });
     assert.equal(String(sent), 'rasm');
     assert.ok(fs.existsSync(path.join(mediaDir, name)), 'diskka keshlanadi');
+
+    // katta fayl diskdan oqim bilan yuklanadi
+    const big = path.join(dir, 'big.mp4');
+    fs.writeFileSync(big, Buffer.alloc(3 * 1024 * 1024, 7));
+    const bigName = 'mj3k2abc0123456789abcdee.mp4';
+    await uploadMedia(bigName, big, s);
+    assert.equal(objects.get(`/mrg/media/${bigName}`).length, 3 * 1024 * 1024);
     // xavfli nom — o'tkazib yuboriladi
     await new Promise((resolve) => mw({ method: 'GET', path: '/../secret.db' }, {}, resolve));
   } finally {

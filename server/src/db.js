@@ -271,6 +271,9 @@ addColumn('messages', 'edited_at', 'INTEGER');
 addColumn('messages', 'forwarded', 'INTEGER NOT NULL DEFAULT 0');
 // yangi ilova push'ni o'zi ko'rsatadi (faqat data xabari)
 addColumn('push_tokens', 'native', 'INTEGER NOT NULL DEFAULT 0');
+// ulashishlar soni tez hisoblanishi uchun
+db.exec('CREATE INDEX IF NOT EXISTS idx_messages_post ON messages(post_id)');
+db.exec('CREATE INDEX IF NOT EXISTS idx_stories_post ON stories(post_id)');
 
 /** Bitta tranzaksiya ichida bajarish */
 function tx(fn) {

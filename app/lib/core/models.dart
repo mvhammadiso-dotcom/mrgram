@@ -128,6 +128,7 @@ class Post {
     required this.likeCount,
     required this.commentCount,
     this.viewCount = 0,
+    this.shareCount = 0,
     required this.liked,
     required this.saved,
     required this.likedBy,
@@ -150,6 +151,9 @@ class Post {
 
   /// ko'rishlar soni (videolar to'rida ▶ 1.1k)
   int viewCount;
+
+  /// chatlarga yuborilgan / story'ga ulashilgan marta
+  int shareCount;
   bool liked;
   bool saved;
   final User? likedBy;
@@ -174,6 +178,7 @@ class Post {
     likeCount: j['likeCount'] == null ? null : _i(j['likeCount']),
     commentCount: _i(j['commentCount']),
     viewCount: _i(j['viewCount']),
+    shareCount: _i(j['shareCount']),
     liked: _b(j['liked']),
     saved: _b(j['saved']),
     likedBy: j['likedBy'] == null ? null : User.fromJson(j['likedBy'] as Json),
@@ -189,6 +194,7 @@ class Post {
     likeCount = o.likeCount;
     commentCount = o.commentCount;
     viewCount = o.viewCount;
+    shareCount = o.shareCount;
     liked = o.liked;
     saved = o.saved;
     caption = o.caption;

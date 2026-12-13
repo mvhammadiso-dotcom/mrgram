@@ -32,6 +32,8 @@ class ReelsScreen extends StatefulWidget {
 final reelsAutoScroll = ValueNotifier<bool>(false);
 
 class _ReelsScreenState extends State<ReelsScreen> {
+  /// ikki barmoq bilan kattalashtirilayotganda sahifa almashmaydi
+  bool _zooming = false;
   final List<Post> _reels = [];
   late PageController _page;
   int _index = 0;
@@ -173,7 +175,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
                       child: PageView.builder(
                         controller: _page,
                         scrollDirection: Axis.vertical,
-                        physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
+                        physics: _zooming ? const NeverScrollableScrollPhysics() : const PageScrollPhysics(parent: ClampingScrollPhysics()),
                         itemCount: _reels.length,
                         onPageChanged: (i) {
                           setState(() => _index = i);
@@ -188,6 +190,9 @@ class _ReelsScreenState extends State<ReelsScreen> {
                           heroTag: i == _heroIndex ? widget.heroTag : null,
                           onEnded: _next,
                           onHide: () => setState(() => _reels.removeAt(i)),
+                          onZoom: (z) {
+                            if (z != _zooming) setState(() => _zooming = z);
+                          },
                         ),
                       ),
                     ),
@@ -308,8 +313,12 @@ class _ReelItem extends StatefulWidget {
     this.preload = false,
     this.heroTag,
     this.bottomInset = 0,
+    this.onZoom,
   });
   final Post post;
+
+  /// ikki barmoq bilan kattalashtirish boshlandi / tugadi
+  final ValueChanged<bool>? onZoom;
 
   /// Pastdan band joy (Reels bo'limida — suzuvchi menyu balandligi)
   final double bottomInset;
@@ -322,8 +331,26 @@ class _ReelItem extends StatefulWidget {
   State<_ReelItem> createState() => _ReelItemState();
 }
 
-class _ReelItemState extends State<_ReelItem> {
+class _ReelItemState extends State<_ReelItem> with SingleTickerProviderStateMixin {
   bool _held = false;
+
+  /// chetini bosib turilganda — 2x tezlik
+  bool _fast = false;
+
+  // ikki barmoq bilan kattalashtirish (qo'yib yuborilganda joyiga qaytadi)
+  final _pointers = <int, Offset>{};
+  double _zoom = 1, _baseZoom = 1, _startDist = 1;
+  Offset _pan = Offset.zero, _basePan = Offset.zero, _startFocal = Offset.zero, _origin = Offset.zero;
+  double _fromZoom = 1;
+  Offset _fromPan = Offset.zero;
+  late final AnimationController _back = AnimationController(vsync: this, duration: const Duration(milliseconds: 260))
+    ..addListener(() {
+      final t = Curves.easeOutCubic.transform(_back.value);
+      setState(() {
+        _zoom = _fromZoom + (1 - _fromZoom) * t;
+        _pan = Offset.lerp(_fromPan, Offset.zero, t)!;
+      });
+    });
   int _burst = 0;
   int _muteFlash = 0;
   VideoPlayerController? _c;
@@ -347,11 +374,15 @@ class _ReelItemState extends State<_ReelItem> {
       _watch.start();
       _endedFired = false;
     }
-    if (!widget.play && old.play) _flushWatch();
+    if (!widget.play && old.play) {
+      _flushWatch();
+      if (_fast) _setFast(false);
+    }
   }
 
   @override
   void dispose() {
+    _back.dispose();
     _flushWatch();
     _c?.removeListener(_onTick);
     super.dispose();
@@ -382,6 +413,51 @@ class _ReelItemState extends State<_ReelItem> {
     if (v.duration > Duration.zero && v.position >= v.duration - const Duration(milliseconds: 250)) {
       _endedFired = true;
       widget.onEnded();
+    }
+  }
+
+  void _setFast(bool on) {
+    setState(() => _fast = on);
+    _c?.setPlaybackSpeed(on ? 2.0 : 1.0);
+    if (on) HapticFeedback.lightImpact();
+  }
+
+  void _pDown(PointerDownEvent e) {
+    _pointers[e.pointer] = e.localPosition;
+    if (_pointers.length != 2) return;
+    _back.stop();
+    final ps = _pointers.values.toList();
+    _startDist = math.max((ps[0] - ps[1]).distance, 1);
+    _startFocal = (ps[0] + ps[1]) / 2;
+    _baseZoom = _zoom;
+    _basePan = _pan;
+    if (_zoom <= 1.01) {
+      final sz = context.size ?? Size.zero;
+      _origin = _startFocal - Offset(sz.width / 2, sz.height / 2);
+    }
+    widget.onZoom?.call(true);
+  }
+
+  void _pMove(PointerMoveEvent e) {
+    if (!_pointers.containsKey(e.pointer)) return;
+    _pointers[e.pointer] = e.localPosition;
+    if (_pointers.length < 2) return;
+    final ps = _pointers.values.take(2).toList();
+    final focal = (ps[0] + ps[1]) / 2;
+    setState(() {
+      _zoom = (_baseZoom * (ps[0] - ps[1]).distance / _startDist).clamp(1.0, 5.0);
+      _pan = _basePan + (focal - _startFocal);
+    });
+  }
+
+  void _pUp(PointerEvent e) {
+    final had = _pointers.length;
+    _pointers.remove(e.pointer);
+    if (had >= 2 && _pointers.length < 2) {
+      _fromZoom = _zoom;
+      _fromPan = _pan;
+      _back.forward(from: 0);
+      widget.onZoom?.call(false);
     }
   }
 
@@ -478,143 +554,208 @@ class _ReelItemState extends State<_ReelItem> {
     final m = p.media.first;
     final bottom = 10.0 + widget.bottomInset;
     final c = _c;
-    return GestureDetector(
-      // bir marta bosish — ovozni yoqish/o'chirish; bosib turish — pauza; ikki marta — like
-      onTap: () {
-        globalMuted.value = !globalMuted.value;
-        setState(() => _muteFlash++);
-      },
-      onLongPressStart: (_) {
-        setState(() => _held = true);
-        _c?.pause();
-      },
-      onLongPressEnd: (_) {
-        setState(() => _held = false);
-        if (widget.play) _c?.play();
-      },
-      onDoubleTap: () {
-        setState(() => _burst++);
-        _like(only: true);
-      },
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          mediaHero(
-            widget.heroTag,
-            p,
-            AutoVideo(
-              url: m.url,
-              thumb: m.thumb,
-              play: widget.play && !_held,
-              preload: widget.preload,
-              onReady: _onReady,
-              onRelease: _onRelease,
-              // tik video ekranni to'ldiradi, yotiq video kesilmay (kattalashmay) to'liq ko'rinadi
-              portraitCover: true,
-              aspectHint: m.w > 0 && m.h > 0 ? m.w / m.h : 0,
-            ),
-          ),
-          // pastki qorong'i gradient — matn o'qilishi uchun
-          const IgnorePointer(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0x55000000), Colors.transparent, Colors.transparent, Color(0x99000000)],
-                  stops: [0, 0.18, 0.62, 1],
+    final zoomed = _zoom > 1.01;
+    return Listener(
+      onPointerDown: _pDown,
+      onPointerMove: _pMove,
+      onPointerUp: _pUp,
+      onPointerCancel: _pUp,
+      child: GestureDetector(
+        // bir marta bosish — ovozni yoqish/o'chirish; ikki marta — like;
+        // o'ng/chap chetini bosib turish — 2x tezlik; o'rtasini bosib turish — pauza
+        onTap: () {
+          globalMuted.value = !globalMuted.value;
+          setState(() => _muteFlash++);
+        },
+        onLongPressStart: (d) {
+          if (_pointers.length >= 2) return;
+          final w = context.size?.width ?? 400;
+          if (d.localPosition.dx > w * 0.66 || d.localPosition.dx < w * 0.22) {
+            _setFast(true);
+          } else {
+            setState(() => _held = true);
+            _c?.pause();
+          }
+        },
+        onLongPressEnd: (_) {
+          if (_fast) {
+            _setFast(false);
+          } else if (_held) {
+            setState(() => _held = false);
+            if (widget.play) _c?.play();
+          }
+        },
+        onDoubleTap: () {
+          setState(() => _burst++);
+          _like(only: true);
+        },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Transform.translate(
+              offset: _pan,
+              child: Transform.scale(
+                scale: _zoom,
+                origin: _origin,
+                child: mediaHero(
+                  widget.heroTag,
+                  p,
+                  AutoVideo(
+                    url: m.url,
+                    thumb: m.thumb,
+                    play: widget.play && !_held,
+                    preload: widget.preload,
+                    onReady: _onReady,
+                    onRelease: _onRelease,
+                    // tik video ekranni to'ldiradi, yotiq video kesilmay (kattalashmay) to'liq ko'rinadi
+                    portraitCover: true,
+                    aspectHint: m.w > 0 && m.h > 0 ? m.w / m.h : 0,
+                  ),
                 ),
               ),
             ),
-          ),
-          HeartBurst(trigger: _burst),
-          _MuteFlash(trigger: _muteFlash),
-          Positioned(
-            right: 2,
-            bottom: bottom,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _action(
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 220),
-                    transitionBuilder: (child, a) => ScaleTransition(
-                      scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack),
-                      child: child,
-                    ),
-                    child: Glyph3D(
-                      p.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                      key: ValueKey(p.liked),
-                      size: 30,
-                      color: p.liked ? Brand.like : Colors.white,
-                    ),
+            // pastki qorong'i gradient — matn o'qilishi uchun
+            const IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Color(0x55000000), Colors.transparent, Colors.transparent, Color(0x99000000)],
+                    stops: [0, 0.18, 0.62, 1],
                   ),
-                  p.likeCount == null ? null : compactNum(p.likeCount!),
-                  _like,
                 ),
-                if (!p.commentsOff)
-                  _action(
-                    const Glyph3D(Icons.mode_comment_outlined, size: 28, color: Colors.white),
-                    compactNum(p.commentCount),
-                    () => showComments(context, p).then((_) => setState(() {})),
-                  ),
-                _action(const Glyph3D(Icons.near_me_outlined, size: 28, color: Colors.white), null, () => showShareSheet(context, p)),
-                _action(Glyph3D(p.saved ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, size: 28, color: Colors.white), null, _save),
-                _action(const Glyph3D(Icons.more_horiz_rounded, size: 26, color: Colors.white), null, _more),
-              ],
+              ),
             ),
-          ),
-          Positioned(
-            left: 14,
-            right: 66,
-            bottom: bottom + 9,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Avatar(user: p.user, size: 32, onTap: () => openProfile(context, p.user.username)),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: GestureDetector(
-                        onTap: () => openProfile(context, p.user.username),
-                        child: Text(
-                          p.user.username,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14, shadows: [Shadow(blurRadius: 8)]),
-                        ),
+            HeartBurst(trigger: _burst),
+            _MuteFlash(trigger: _muteFlash),
+            // 2x tezlik belgisi
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + 58,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: _fast ? 1 : 0,
+                  duration: const Duration(milliseconds: 160),
+                  child: const Center(
+                    child: MediaGlass(
+                      padding: EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '2x',
+                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14),
+                          ),
+                          SizedBox(width: 4),
+                          Icon(Icons.fast_forward_rounded, color: Colors.white, size: 18),
+                        ],
                       ),
                     ),
-                    if (p.user.verified) const VerifiedBadge(),
-                    const SizedBox(width: 8),
-                    if (p.user.followStatus == 'none') _FollowChip(post: p, onChanged: () => setState(() {})),
+                  ),
+                ),
+              ),
+            ),
+            // amallar ustuni — yuqoriroqda, har birining ostida soni
+            Positioned(
+              right: 2,
+              bottom: bottom + 64,
+              child: AnimatedOpacity(
+                opacity: zoomed ? 0 : 1,
+                duration: const Duration(milliseconds: 150),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _action(
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        transitionBuilder: (child, a) => ScaleTransition(
+                          scale: CurvedAnimation(parent: a, curve: Curves.easeOutBack),
+                          child: child,
+                        ),
+                        child: Glyph3D(
+                          p.liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                          key: ValueKey(p.liked),
+                          size: 30,
+                          color: p.liked ? Brand.like : Colors.white,
+                        ),
+                      ),
+                      p.likeCount == null ? null : compactNum(p.likeCount!),
+                      _like,
+                    ),
+                    if (!p.commentsOff)
+                      _action(
+                        const Glyph3D(Icons.mode_comment_outlined, size: 28, color: Colors.white),
+                        compactNum(p.commentCount),
+                        () => showComments(context, p).then((_) => setState(() {})),
+                      ),
+                    _action(
+                      const Glyph3D(Icons.near_me_outlined, size: 28, color: Colors.white),
+                      compactNum(p.shareCount),
+                      () => showShareSheet(context, p).then((_) => setState(() {})),
+                    ),
+                    _action(const Glyph3D(Icons.more_horiz_rounded, size: 26, color: Colors.white), null, _more),
                   ],
                 ),
-                if (p.caption.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  RichCaption(
-                    text: p.caption,
-                    maxLines: 1,
-                    style: const TextStyle(color: Colors.white, fontSize: 13.5, shadows: [Shadow(blurRadius: 8)]),
-                  ),
-                ],
-              ],
+              ),
             ),
-          ),
-          if (widget.play && c != null)
-            widget.bottomInset > 0
-                // Reels bo'limida — suzuvchi menyu ustida ingichka chiziq
-                ? Positioned(
-                    left: 26,
-                    right: 26,
-                    bottom: widget.bottomInset + 2,
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(2),
-                      child: _Progress(controller: c),
+            Positioned(
+              left: 14,
+              right: 66,
+              bottom: bottom + 9,
+              child: AnimatedOpacity(
+                opacity: zoomed ? 0 : 1,
+                duration: const Duration(milliseconds: 150),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Avatar(user: p.user, size: 32, onTap: () => openProfile(context, p.user.username)),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: GestureDetector(
+                            onTap: () => openProfile(context, p.user.username),
+                            child: Text(
+                              p.user.username,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14, shadows: [Shadow(blurRadius: 8)]),
+                            ),
+                          ),
+                        ),
+                        if (p.user.verified) const VerifiedBadge(),
+                        const SizedBox(width: 8),
+                        if (p.user.followStatus == 'none') _FollowChip(post: p, onChanged: () => setState(() {})),
+                      ],
                     ),
-                  )
-                : Positioned(left: 0, right: 0, bottom: 0, child: _Progress(controller: c)),
-        ],
+                    if (p.caption.isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      RichCaption(
+                        text: p.caption,
+                        maxLines: 1,
+                        style: const TextStyle(color: Colors.white, fontSize: 13.5, shadows: [Shadow(blurRadius: 8)]),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            if (widget.play && c != null)
+              widget.bottomInset > 0
+                  // Reels bo'limida — suzuvchi menyu ustida ingichka chiziq
+                  ? Positioned(
+                      left: 26,
+                      right: 26,
+                      bottom: widget.bottomInset + 2,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(2),
+                        child: _Progress(controller: c),
+                      ),
+                    )
+                  : Positioned(left: 0, right: 0, bottom: 0, child: _Progress(controller: c)),
+          ],
+        ),
       ),
     );
   }

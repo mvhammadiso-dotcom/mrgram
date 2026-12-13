@@ -125,7 +125,8 @@ class _CaptureScreenState extends State<CaptureScreen> with WidgetsBindingObserv
           return;
         }
         _camIndex = _camIndex.clamp(0, _cams.length - 1);
-        c = CameraController(_cams[_camIndex], ResolutionPreset.veryHigh, enableAudio: audio);
+        // kamera qo'llagan eng yuqori sifat (4K bo'lsa — 4K)
+        c = CameraController(_cams[_camIndex], ResolutionPreset.max, enableAudio: audio);
         await c.initialize();
         if (!mounted || !_wantCamera) {
           await c.dispose();

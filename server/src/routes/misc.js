@@ -36,16 +36,50 @@ const TYPES = {
   'audio/ogg': ['ogg', 'audio'],
   'audio/webm': ['weba', 'audio'],
 };
-const MAX_MB = int(process.env.MAX_UPLOAD_MB, 100);
-r.post('/media', authOrAdmin, express.raw({ type: () => true, limit: `${MAX_MB}mb` }), (req, res) => {
+const MAX_MB = int(process.env.MAX_UPLOAD_MB, 500);
+/**
+ * Fayl yuklash: asl holida (sifati o'zgarmasdan). Xotiraga to'liq o'qilmaydi — to'g'ridan-to'g'ri
+ * diskka oqim bilan yoziladi, shuning uchun katta (4K) videolar ham server xotirasini to'ldirmaydi.
+ */
+r.post('/media', authOrAdmin, (req, res) => {
   const ct = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
   const t = TYPES[ct];
   if (!t) fail(415, 'unsupported_media');
-  if (!Buffer.isBuffer(req.body) || !req.body.length) fail(400, 'empty');
+  const max = MAX_MB * 1024 * 1024;
+  if (Number(req.headers['content-length'] || 0) > max) fail(413, 'too_large');
   const name = `${Date.now().toString(36)}${crypto.randomBytes(8).toString('hex')}.${t[0]}`;
-  fs.writeFileSync(path.join(MEDIA_DIR, name), req.body);
-  // bulutli zaxira sozlangan bo'lsa — fayl u yerga ham yozilgach javob beramiz
-  uploadMedia(name, req.body).then(() => res.json({ url: `/media/${name}`, kind: t[1], size: req.body.length }));
+  const dest = path.join(MEDIA_DIR, name);
+  const tmp = `${dest}.part`;
+  const out = fs.createWriteStream(tmp);
+  let size = 0;
+  let done = false;
+  const stop = (status, error) => {
+    if (done) return;
+    done = true;
+    req.unpipe(out);
+    out.destroy();
+    fs.rm(tmp, { force: true }, () => {});
+    req.resume();
+    if (!res.headersSent) res.status(status).json({ error });
+  };
+  req.on('data', (chunk) => {
+    size += chunk.length;
+    if (size > max) stop(413, 'too_large');
+  });
+  req.on('aborted', () => stop(400, 'aborted'));
+  out.on('error', () => stop(500, 'write_failed'));
+  out.on('finish', () => {
+    if (done) return;
+    done = true;
+    if (!size) {
+      fs.rm(tmp, { force: true }, () => {});
+      return res.status(400).json({ error: 'empty' });
+    }
+    fs.renameSync(tmp, dest);
+    // bulutli zaxira sozlangan bo'lsa — fayl u yerga ham yozilgach javob beramiz
+    uploadMedia(name, dest).then(() => res.json({ url: `/media/${name}`, kind: t[1], size }));
+  });
+  req.pipe(out);
 });
 
 r.use(auth);

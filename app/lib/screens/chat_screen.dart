@@ -216,8 +216,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
   Future<void> _sendMedia(ImageSource source) async {
     final x = source == ImageSource.camera
-        ? await ImagePicker().pickImage(source: source, maxWidth: 1600, imageQuality: 85)
-        : await ImagePicker().pickMedia(maxWidth: 1600, imageQuality: 85);
+        // asl sifatda (kichraytirilmaydi)
+        ? await ImagePicker().pickImage(source: source)
+        : await ImagePicker().pickMedia();
     if (x == null) return;
     setState(() => _sending = true);
     try {

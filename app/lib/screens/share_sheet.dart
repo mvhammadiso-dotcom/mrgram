@@ -73,6 +73,7 @@ class _ShareViewState extends State<_ShareView> {
       for (final uid in _selected) {
         final c = _convByUser[uid] ?? Conversation.fromJson((await Api.instance.post('/dm/direct/$uid'))['conversation'] as Json);
         await Api.instance.post('/dm/${c.id}/messages', {'kind': 'post', 'postId': widget.post.id});
+        widget.post.shareCount++;
         if (_note.text.trim().isNotEmpty) {
           await Api.instance.post('/dm/${c.id}/messages', {'text': _note.text.trim()});
         }
@@ -95,6 +96,7 @@ class _ShareViewState extends State<_ShareView> {
     try {
       // post bilan bog'lanadi: story ko'rganlar "To'liq reelni ko'rish" orqali o'sha reelga o'ta oladi
       await Api.instance.post('/stories', {'postId': widget.post.id, 'url': m.url, 'kind': m.kind, if (m.thumb.isNotEmpty) 'thumb': m.thumb});
+      widget.post.shareCount++;
       if (!mounted) return;
       AppScope.read(context).bumpFeed();
       Navigator.pop(context);
