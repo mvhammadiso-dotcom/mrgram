@@ -63,6 +63,15 @@ ThemeData _buildTheme(Brightness b) {
     dividerColor: dark ? Colors.white12 : Colors.black12,
     textSelectionTheme: TextSelectionThemeData(cursorColor: fg, selectionColor: fg.withValues(alpha: 0.25), selectionHandleColor: fg),
     progressIndicatorTheme: ProgressIndicatorThemeData(color: fg),
+    // oq-qora o'tkazgichlar: bosilganda/ustida turganda ham rang o'zgarmaydi (standart binafsha emas)
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? bg : (dark ? Colors.white60 : Colors.black45)),
+      trackColor: WidgetStateProperty.resolveWith((st) => st.contains(WidgetState.selected) ? fg : Colors.transparent),
+      trackOutlineColor: WidgetStateProperty.resolveWith(
+        (st) => st.contains(WidgetState.selected) ? Colors.transparent : (dark ? Colors.white30 : Colors.black26),
+      ),
+      overlayColor: WidgetStatePropertyAll(fg.withValues(alpha: 0.06)),
+    ),
     visualDensity: const VisualDensity(horizontal: -1, vertical: -2),
     listTileTheme: ListTileThemeData(
       dense: false,

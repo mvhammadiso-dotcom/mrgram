@@ -3,7 +3,7 @@ const express = require('express');
 const { q, tx } = require('../db');
 const {
   now, fail, auth, userMini, followStatus, canSeeUser, serializePost, serializeComment,
-  extractTags, extractMentions, notify, unnotify, int, str,
+  extractTags, extractMentions, notify, unnotify, int, str, parseWords, matchesHidden, push,
 } = require('../core');
 
 const r = express.Router();
@@ -36,8 +36,9 @@ r.get('/feed', (req, res) => {
   const rows = q.all(
     `SELECT p.* FROM posts p WHERE p.archived=0 AND p.id<? AND (
        p.user_id=? OR p.user_id IN (SELECT followee_id FROM follows WHERE follower_id=? AND status='accepted'))
+       AND p.user_id NOT IN (SELECT muted_id FROM mutes WHERE user_id=? AND posts=1)
      ORDER BY p.id DESC LIMIT 15`,
-    before, req.uid, req.uid,
+    before, req.uid, req.uid, req.uid,
   );
   res.json({ posts: rows.map((p) => serializePost(req.uid, p)) });
 });
@@ -54,8 +55,9 @@ r.get('/explore', (req, res) => {
      WHERE p.archived=0 AND u.is_private=0 AND p.user_id<>?
        AND p.user_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=?)
        AND p.user_id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id=?)
+       AND p.user_id NOT IN (SELECT muted_id FROM mutes WHERE user_id=? AND posts=1)
      ORDER BY p.id DESC LIMIT 600`,
-    v, v, v,
+    v, v, v, v,
   );
   const t = now();
   rows.forEach((p) => {
@@ -93,8 +95,9 @@ r.get('/reels', (req, res) => {
        AND (u.is_private=0 OR p.user_id=? OR p.user_id IN (SELECT followee_id FROM follows WHERE follower_id=? AND status='accepted'))
        AND p.user_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=?)
        AND p.user_id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id=?)
+       AND p.user_id NOT IN (SELECT muted_id FROM mutes WHERE user_id=? AND posts=1)
      ORDER BY p.id DESC LIMIT 600`,
-    v, v, v, v, v,
+    v, v, v, v, v, v,
   );
   if (!cands.length) return res.json({ posts: [], more: false });
 
@@ -220,38 +223,134 @@ r.get('/tag/:tag', (req, res) => {
 });
 
 // ---------- yaratish / tahrirlash ----------
-r.post('/', (req, res) => {
-  const b = req.body;
-  const media = Array.isArray(b.media) ? b.media.slice(0, 10) : [];
+/** Post ma'lumotlarini tekshirib, toza ko'rinishga keltirish (qoralama ham shu shaklda saqlanadi) */
+function cleanPostBody(b) {
+  const media = (Array.isArray(b.media) ? b.media.slice(0, 10) : []).map((m) => {
+    if (!m || typeof m.url !== 'string' || !m.url.startsWith('/media/')) fail(400, 'bad_media');
+    return {
+      url: m.url.slice(0, 300),
+      kind: m.kind === 'video' ? 'video' : 'image',
+      w: int(m.w),
+      h: int(m.h),
+      thumb: typeof m.thumb === 'string' && m.thumb.startsWith('/media/') ? m.thumb.slice(0, 300) : '',
+    };
+  });
   if (!media.length) fail(400, 'no_media');
-  for (const m of media) if (!m || typeof m.url !== 'string' || !m.url.startsWith('/media/')) fail(400, 'bad_media');
   const type = b.type === 'reel' ? 'reel' : 'post';
   if (type === 'reel' && media[0].kind !== 'video') fail(400, 'reel_needs_video');
-  const caption = str(b.caption, 2200);
+  return {
+    type,
+    caption: str(b.caption, 2200),
+    location: str(b.location, 100),
+    commentsOff: !!b.commentsOff,
+    likesHidden: !!b.likesHidden,
+    media,
+    tagged: (Array.isArray(b.tagged) ? b.tagged.slice(0, 20) : []).map((x) => String(x).toLowerCase().slice(0, 40)),
+  };
+}
+
+/** Postni joylash (darhol yoki rejalashtirilgan vaqtda) */
+function createPost(uid, d) {
   const id = tx(() => {
     const info = q.run(
       'INSERT INTO posts(user_id,type,caption,location,comments_off,likes_hidden,created_at) VALUES(?,?,?,?,?,?,?)',
-      req.uid, type, caption, str(b.location, 100), b.commentsOff ? 1 : 0, b.likesHidden ? 1 : 0, now(),
+      uid, d.type, d.caption, d.location, d.commentsOff ? 1 : 0, d.likesHidden ? 1 : 0, now(),
     );
     const pid = Number(info.lastInsertRowid);
-    media.forEach((m, i) => q.run(
+    d.media.forEach((m, i) => q.run(
       'INSERT INTO post_media(post_id,idx,url,kind,w,h,thumb) VALUES(?,?,?,?,?,?,?)',
-      pid, i, m.url, m.kind === 'video' ? 'video' : 'image', int(m.w), int(m.h),
-      typeof m.thumb === 'string' && m.thumb.startsWith('/media/') ? m.thumb.slice(0, 300) : '',
+      pid, i, m.url, m.kind, m.w, m.h, m.thumb,
     ));
     return pid;
   });
-  setTagsAndMentions(id, caption, req.uid, true);
-  const tagged = Array.isArray(b.tagged) ? b.tagged.slice(0, 20) : [];
-  for (const un of tagged) {
-    const u = q.get('SELECT id FROM users WHERE username=?', String(un).toLowerCase());
-    if (u && u.id !== req.uid) {
+  setTagsAndMentions(id, d.caption, uid, true);
+  for (const un of d.tagged) {
+    const u = q.get('SELECT id FROM users WHERE username=?', un);
+    if (u && u.id !== uid) {
       q.run('INSERT OR IGNORE INTO post_user_tags(post_id,user_id) VALUES(?,?)', id, u.id);
-      notify(u.id, req.uid, 'tagged', { postId: id });
+      notify(u.id, uid, 'tagged', { postId: id });
     }
   }
+  return id;
+}
+
+const MIN_SCHEDULE = 60 * 1000;
+const MAX_SCHEDULE = 90 * 24 * 3600 * 1000;
+/** publishAt: null — oddiy qoralama; aks holda kelajakdagi vaqt (1 daqiqa .. 90 kun) */
+function schedTime(v) {
+  if (v === null || v === undefined || v === '' || v === false) return null;
+  const t = Number(v);
+  if (!Number.isFinite(t) || t < now() + MIN_SCHEDULE - 5000 || t > now() + MAX_SCHEDULE) fail(400, 'bad_schedule');
+  return Math.floor(t);
+}
+function serializeDraft(row) {
+  const d = JSON.parse(row.body);
+  return { id: row.id, ...d, publishAt: row.publish_at, createdAt: row.created_at, updatedAt: row.updated_at };
+}
+const MAX_DRAFTS = 100;
+
+r.post('/', (req, res) => {
+  const b = req.body;
+  const d = cleanPostBody(b);
+  if (b.draft || b.publishAt) {
+    const at = schedTime(b.publishAt);
+    if (q.get('SELECT COUNT(*) AS c FROM drafts WHERE user_id=?', req.uid).c >= MAX_DRAFTS) fail(400, 'too_many_drafts');
+    const t = now();
+    const info = q.run('INSERT INTO drafts(user_id,body,publish_at,created_at,updated_at) VALUES(?,?,?,?,?)',
+      req.uid, JSON.stringify(d), at, t, t);
+    return res.json({ draft: serializeDraft(q.get('SELECT * FROM drafts WHERE id=?', Number(info.lastInsertRowid))) });
+  }
+  const id = createPost(req.uid, d);
   res.json({ post: serializePost(req.uid, q.get('SELECT * FROM posts WHERE id=?', id)) });
 });
+
+// ---------- qoralamalar va rejalashtirilgan postlar ----------
+function ownDraft(uid, id) {
+  const row = q.get('SELECT * FROM drafts WHERE id=? AND user_id=?', int(id), uid);
+  if (!row) fail(404, 'draft_not_found');
+  return row;
+}
+r.get('/drafts', (req, res) => {
+  const rows = q.all('SELECT * FROM drafts WHERE user_id=? ORDER BY (publish_at IS NULL), publish_at, id DESC', req.uid);
+  res.json({ drafts: rows.map(serializeDraft) });
+});
+r.patch('/drafts/:id', (req, res) => {
+  const row = ownDraft(req.uid, req.params.id);
+  const b = req.body;
+  const d = cleanPostBody({ ...JSON.parse(row.body), ...b });
+  const at = b.publishAt !== undefined ? schedTime(b.publishAt) : row.publish_at;
+  q.run('UPDATE drafts SET body=?,publish_at=?,updated_at=? WHERE id=?', JSON.stringify(d), at, now(), row.id);
+  res.json({ draft: serializeDraft(q.get('SELECT * FROM drafts WHERE id=?', row.id)) });
+});
+r.delete('/drafts/:id', (req, res) => {
+  const row = ownDraft(req.uid, req.params.id);
+  q.run('DELETE FROM drafts WHERE id=?', row.id);
+  res.json({ ok: true });
+});
+r.post('/drafts/:id/publish', (req, res) => {
+  const row = ownDraft(req.uid, req.params.id);
+  const id = createPost(req.uid, JSON.parse(row.body));
+  q.run('DELETE FROM drafts WHERE id=?', row.id);
+  res.json({ post: serializePost(req.uid, q.get('SELECT * FROM posts WHERE id=?', id)) });
+});
+
+/** Vaqti kelgan rejalashtirilgan postlarni joylash (server har 20 soniyada chaqiradi) */
+function publishDue(at = now()) {
+  let n = 0;
+  for (const row of q.all('SELECT d.* FROM drafts d JOIN users u ON u.id=d.user_id WHERE d.publish_at IS NOT NULL AND d.publish_at<=? AND u.banned=0 ORDER BY d.publish_at LIMIT 50', at)) {
+    // bir vaqtda ikki marta joylanmasligi uchun avval o'chiramiz
+    if (!q.run('DELETE FROM drafts WHERE id=?', row.id).changes) continue;
+    try {
+      const id = createPost(row.user_id, JSON.parse(row.body));
+      push(row.user_id, 'scheduled_published', { draftId: row.id, postId: id });
+      n++;
+    } catch (e) {
+      console.error('scheduled post failed', row.id, e.message);
+    }
+  }
+  return n;
+}
+r.publishDue = publishDue;
 
 r.get('/:id', (req, res) => {
   res.json({ post: serializePost(req.uid, loadPost(req.uid, req.params.id)) });
@@ -321,18 +420,26 @@ r.delete('/:id/save', (req, res) => {
 });
 
 // ---------- izohlar ----------
+const hiddenWordsOf = (uid) => parseWords((q.get('SELECT hidden_words FROM users WHERE id=?', uid) || {}).hidden_words);
 r.get('/:id/comments', (req, res) => {
   const p = loadPost(req.uid, req.params.id);
   const parent = req.query.parent ? int(req.query.parent) : null;
+  const owner = p.user_id === req.uid;
+  // yashirin so'zlarga mos izohlar: faqat yozganning o'ziga; egasi "?hidden=1" bilan alohida ko'radi
+  const onlyHidden = owner && req.query.hidden === '1';
+  const vis = onlyHidden ? 'AND hidden=1' : 'AND (hidden=0 OR user_id=?)';
+  const visArgs = onlyHidden ? [] : [req.uid];
   const rows = parent
-    ? q.all('SELECT * FROM comments WHERE post_id=? AND parent_id=? ORDER BY id ASC', p.id, parent)
+    ? q.all(`SELECT * FROM comments WHERE post_id=? AND parent_id=? ${vis} ORDER BY id ASC`, p.id, parent, ...visArgs)
     : q.all(
-      `SELECT * FROM comments WHERE post_id=? AND parent_id IS NULL
+      `SELECT * FROM comments WHERE post_id=? AND ${onlyHidden ? '1' : 'parent_id IS NULL'} ${vis}
          AND user_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=?)
        ORDER BY id DESC LIMIT 300`,
-      p.id, req.uid,
+      p.id, ...visArgs, req.uid,
     );
-  res.json({ comments: rows.map((c) => serializeComment(req.uid, c)), commentsOff: !!p.comments_off });
+  const out = { comments: rows.map((c) => serializeComment(req.uid, c)), commentsOff: !!p.comments_off };
+  if (owner && !parent && !onlyHidden) out.hiddenCount = q.get('SELECT COUNT(*) AS c FROM comments WHERE post_id=? AND hidden=1', p.id).c;
+  res.json(out);
 });
 r.post('/:id/comments', (req, res) => {
   const p = loadPost(req.uid, req.params.id);
@@ -341,11 +448,13 @@ r.post('/:id/comments', (req, res) => {
   if (!text) fail(400, 'empty');
   let parent = req.body.parentId ? q.get('SELECT * FROM comments WHERE id=? AND post_id=?', int(req.body.parentId), p.id) : null;
   if (parent && parent.parent_id) parent = q.get('SELECT * FROM comments WHERE id=?', parent.parent_id); // bitta daraja
+  const hidden = p.user_id !== req.uid && matchesHidden(hiddenWordsOf(p.user_id), text);
   const info = q.run(
-    'INSERT INTO comments(post_id,user_id,parent_id,text,created_at) VALUES(?,?,?,?,?)',
-    p.id, req.uid, parent ? parent.id : null, text, now(),
+    'INSERT INTO comments(post_id,user_id,parent_id,text,created_at,hidden) VALUES(?,?,?,?,?,?)',
+    p.id, req.uid, parent ? parent.id : null, text, now(), hidden ? 1 : 0,
   );
   const cid = Number(info.lastInsertRowid);
+  if (hidden) return res.json({ comment: serializeComment(req.uid, q.get('SELECT * FROM comments WHERE id=?', cid)) });
   notify(p.user_id, req.uid, 'comment', { postId: p.id, commentId: cid, text: text.slice(0, 120) });
   if (parent && parent.user_id !== p.user_id) notify(parent.user_id, req.uid, 'reply', { postId: p.id, commentId: cid, text: text.slice(0, 120) });
   for (const m of extractMentions(text)) {

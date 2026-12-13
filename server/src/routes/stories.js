@@ -52,6 +52,8 @@ r.get('/tray', (req, res) => {
        AND s.user_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=?)`,
     now(), v, v, v,
   ).map((x) => x.user_id);
+  // ovozsiz qilinganlar — qator oxirida, xira ko'rinishda
+  const muted = new Set(q.all('SELECT muted_id FROM mutes WHERE user_id=? AND stories=1', v).map((x) => x.muted_id));
   const tray = [];
   for (const oid of owners) {
     const stories = visibleStoriesOf(v, oid);
@@ -62,11 +64,13 @@ r.get('/tray', (req, res) => {
       allSeen: stories.every((s) => s.seen),
       hasCloseFriends: stories.some((s) => s.close_friends),
       latest: stories[stories.length - 1].created_at,
+      muted: muted.has(oid),
     });
   }
   tray.sort((a, b) => {
     if (a.user.id === v) return -1;
     if (b.user.id === v) return 1;
+    if (a.muted !== b.muted) return a.muted ? 1 : -1;
     if (a.allSeen !== b.allSeen) return a.allSeen ? 1 : -1;
     return b.latest - a.latest;
   });

@@ -33,6 +33,9 @@ class User {
     this.lastSeen,
     this.showActivity = true,
     this.reason = '',
+    this.mutedPosts = false,
+    this.mutedStories = false,
+    this.hiddenWords = const [],
   });
 
   final int id;
@@ -69,6 +72,13 @@ class User {
   bool showActivity;
   String reason;
 
+  /// Ovozsiz qilingan: postlari / story'lari lentada ko'rinmaydi
+  bool mutedPosts;
+  bool mutedStories;
+
+  /// O'z profili: izohlarda yashiriladigan so'zlar
+  List<String> hiddenWords;
+
   String get displayName => name.isNotEmpty ? name : username;
 
   factory User.fromJson(Json j) => User(
@@ -97,6 +107,9 @@ class User {
     lastSeen: j['lastSeen'] == null ? null : _i(j['lastSeen']),
     showActivity: j['showActivity'] == null ? true : _b(j['showActivity']),
     reason: _s(j['reason']),
+    mutedPosts: _b(j['mutedPosts']),
+    mutedStories: _b(j['mutedStories']),
+    hiddenWords: j['hiddenWords'] is List ? (j['hiddenWords'] as List).map((e) => '$e').toList() : const [],
   );
 }
 
@@ -217,9 +230,13 @@ class Comment {
     required this.liked,
     required this.replyCount,
     required this.createdAt,
+    this.hidden = false,
   });
   final int id;
   final int postId;
+
+  /// post egasining yashirin so'zlariga mos kelgan (faqat yozganning o'ziga ko'rinadi)
+  final bool hidden;
   final int? parentId;
   final User user;
   final String text;
@@ -237,6 +254,7 @@ class Comment {
     liked: _b(j['liked']),
     replyCount: _i(j['replyCount']),
     createdAt: _i(j['createdAt']),
+    hidden: _b(j['hidden']),
   );
 }
 
@@ -296,15 +314,19 @@ class StoryPost {
 }
 
 class StoryGroup {
-  StoryGroup({required this.user, required this.stories, this.title});
+  StoryGroup({required this.user, required this.stories, this.title, this.muted = false});
   final User user;
   final List<Story> stories;
+
+  /// ovozsiz qilingan akkaunt — qator oxirida xira ko'rinadi
+  final bool muted;
 
   /// highlight sarlavhasi (oddiy story'da null)
   final String? title;
   bool get allSeen => stories.every((s) => s.seen);
   bool get hasCloseFriends => stories.any((s) => s.closeFriends);
-  factory StoryGroup.fromJson(Json j) => StoryGroup(user: User.fromJson(j['user'] as Json), stories: _l(j['stories']).map(Story.fromJson).toList());
+  factory StoryGroup.fromJson(Json j) =>
+      StoryGroup(user: User.fromJson(j['user'] as Json), stories: _l(j['stories']).map(Story.fromJson).toList(), muted: _b(j['muted']));
 }
 
 class Highlight {

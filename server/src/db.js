@@ -274,6 +274,29 @@ addColumn('push_tokens', 'native', 'INTEGER NOT NULL DEFAULT 0');
 // ulashishlar soni tez hisoblanishi uchun
 db.exec('CREATE INDEX IF NOT EXISTS idx_messages_post ON messages(post_id)');
 db.exec('CREATE INDEX IF NOT EXISTS idx_stories_post ON stories(post_id)');
+// ovozsiz qilingan akkauntlar: postlari va/yoki story'lari lentada ko'rinmaydi (obuna saqlanadi)
+db.exec(`CREATE TABLE IF NOT EXISTS mutes (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  muted_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  posts INTEGER NOT NULL DEFAULT 0,
+  stories INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, muted_id)
+)`);
+// qoralamalar va rejalashtirilgan postlar (publish_at bo'lsa — o'sha vaqtda o'zi joylanadi)
+db.exec(`CREATE TABLE IF NOT EXISTS drafts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  body TEXT NOT NULL,
+  publish_at INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_drafts_user ON drafts(user_id, id)');
+db.exec('CREATE INDEX IF NOT EXISTS idx_drafts_due ON drafts(publish_at)');
+// izohlardagi yashirin so'zlar: mos kelgan izohlar faqat yozganning o'ziga ko'rinadi
+addColumn('users', 'hidden_words', "TEXT NOT NULL DEFAULT ''");
+addColumn('comments', 'hidden', 'INTEGER NOT NULL DEFAULT 0');
 
 /** Bitta tranzaksiya ichida bajarish */
 function tx(fn) {

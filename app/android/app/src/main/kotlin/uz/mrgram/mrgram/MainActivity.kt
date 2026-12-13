@@ -21,16 +21,27 @@ class MainActivity : FlutterActivity() {
     private var pendingPayload: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        pendingPayload = intent?.getStringExtra(PushService.EXTRA_PAYLOAD)
+        pendingPayload = payloadOf(intent)
         super.onCreate(savedInstanceState)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val p = intent.getStringExtra(PushService.EXTRA_PAYLOAD) ?: return
+        val p = payloadOf(intent) ?: return
         val ch = push
         if (ch != null) ch.invokeMethod("open", p) else pendingPayload = p
+    }
+
+    /** Push bildirishnomasi yoki mrgram havolasi (QR kod, /@username, /p/123) */
+    private fun payloadOf(i: Intent?): String? {
+        if (i == null) return null
+        i.getStringExtra(PushService.EXTRA_PAYLOAD)?.let { return it }
+        val data = i.data
+        if (i.action == Intent.ACTION_VIEW && data != null && (data.scheme == "https" || data.scheme == "http")) {
+            return "link:$data"
+        }
+        return null
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {

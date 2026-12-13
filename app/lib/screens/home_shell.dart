@@ -1,12 +1,14 @@
 import 'dart:math' as math;
 
 import 'package:flutter/physics.dart' show SpringDescription, SpringSimulation;
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
+import '../core/links.dart';
 import '../core/models.dart';
 import '../core/notifier.dart';
 import '../ui/common.dart';
@@ -20,6 +22,7 @@ import 'explore_screen.dart';
 import 'feed_screen.dart';
 import 'inbox_screen.dart';
 import 'permissions_screen.dart';
+import 'post_screen.dart';
 import 'profile_screen.dart';
 import 'reels_screen.dart';
 
@@ -39,6 +42,8 @@ class HomeShellState extends State<HomeShell> {
   /// Har bo'limning hero boshqaruvchisi bir marta yaratiladi (har qayta qurishda yangisi emas)
   final _heroes = List.generate(5, (_) => MaterialApp.createMaterialHeroController());
 
+  static bool _webLinkUsed = false;
+
   /// Bo'limlar birinchi ochilganda quriladi (ilova tezroq ochiladi)
   final _built = <int>{_feed};
 
@@ -51,6 +56,12 @@ class HomeShellState extends State<HomeShell> {
       final p = Notifier.pendingTap;
       Notifier.pendingTap = null;
       if (p != null) _onNotificationTap(p);
+      // brauzerda mrgram.onrender.com/@nom yoki /p/123 ochilgan bo'lsa
+      if (kIsWeb && !_webLinkUsed) {
+        _webLinkUsed = true;
+        final l = linkPayload(Uri.base);
+        if (l != null) _onNotificationTap(l);
+      }
       _askOnce();
     });
   }
@@ -74,6 +85,17 @@ class HomeShellState extends State<HomeShell> {
     } else if (payload == 'notifications') {
       _select(_feed);
       _navKeys[_feed].currentState?.push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+    } else if (payload.startsWith('link:')) {
+      final l = linkPayload(Uri.tryParse(payload.substring(5)) ?? Uri());
+      if (l != null) _onNotificationTap(l);
+    } else if (payload.startsWith('user:')) {
+      final name = payload.substring(5);
+      if (name.isEmpty) return;
+      _navKeys[_tab].currentState?.push(MaterialPageRoute(builder: (_) => ProfileScreen(username: name)));
+    } else if (payload.startsWith('post:')) {
+      final id = int.tryParse(payload.substring(5));
+      if (id == null) return;
+      _navKeys[_tab].currentState?.push(MaterialPageRoute(builder: (_) => PostByIdScreen(id: id)));
     } else if (payload.startsWith('chat:')) {
       _select(_inbox);
       try {

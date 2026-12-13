@@ -128,6 +128,11 @@ function hasActiveStory(viewer, ownerId) {
   return unseen ? 'unseen' : 'seen';
 }
 
+function mutedFlags(viewer, uid) {
+  const m = viewer !== uid ? q.get('SELECT posts, stories FROM mutes WHERE user_id=? AND muted_id=?', viewer, uid) : null;
+  return { mutedPosts: !!(m && m.posts), mutedStories: !!(m && m.stories) };
+}
+
 function userFull(viewer, u) {
   const counts = q.get(
     `SELECT
@@ -156,6 +161,7 @@ function userFull(viewer, u) {
     followsYou: viewer !== u.id && followStatus(u.id, viewer) === 'accepted',
     blocked: !!q.get('SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=?', viewer, u.id),
     closeFriend: !!q.get('SELECT 1 FROM close_friends WHERE user_id=? AND friend_id=?', viewer, u.id),
+    ...mutedFlags(viewer, u.id),
     canSee: canSeeUser(viewer, u.id),
     story: hasActiveStory(viewer, u.id),
     mutual,
@@ -167,7 +173,7 @@ function serializePost(viewer, p) {
   const media = q.all('SELECT url,kind,w,h,thumb FROM post_media WHERE post_id=? ORDER BY idx', p.id);
   const c = q.get(
     `SELECT (SELECT COUNT(*) FROM likes WHERE post_id=?) AS likes,
-            (SELECT COUNT(*) FROM comments WHERE post_id=?) AS comments,
+            (SELECT COUNT(*) FROM comments WHERE post_id=? AND hidden=0) AS comments,
             EXISTS(SELECT 1 FROM likes WHERE post_id=? AND user_id=?) AS liked,
             EXISTS(SELECT 1 FROM saves WHERE post_id=? AND user_id=?) AS saved,
             (SELECT COALESCE(SUM(count),0) FROM post_views WHERE post_id=? AND user_id<>?) AS views,
@@ -219,7 +225,7 @@ function serializeComment(viewer, c) {
   const r = q.get(
     `SELECT (SELECT COUNT(*) FROM comment_likes WHERE comment_id=?) AS likes,
             EXISTS(SELECT 1 FROM comment_likes WHERE comment_id=? AND user_id=?) AS liked,
-            (SELECT COUNT(*) FROM comments WHERE parent_id=?) AS replies`,
+            (SELECT COUNT(*) FROM comments WHERE parent_id=? AND hidden=0) AS replies`,
     c.id, c.id, viewer, c.id,
   );
   return {
@@ -231,8 +237,27 @@ function serializeComment(viewer, c) {
     likeCount: r.likes,
     liked: !!r.liked,
     replyCount: r.replies,
+    hidden: !!c.hidden,
     createdAt: c.created_at,
   };
+}
+
+// ---------- yashirin so'zlar ----------
+/** "so'z1, so'z2\nso'z3" → ['so'z1','so'z2','so'z3'] (kichik harf, takrorsiz) */
+function parseWords(text) {
+  const out = new Set();
+  for (const w of String(text || '').split(/[,\n]/)) {
+    const t = w.trim().toLowerCase().slice(0, 40);
+    if (t) out.add(t);
+    if (out.size >= 200) break;
+  }
+  return [...out];
+}
+/** Izoh post egasining yashirin so'zlaridan biriga mos keladimi */
+function matchesHidden(words, text) {
+  if (!words.length) return false;
+  const t = String(text).toLowerCase();
+  return words.some((w) => t.includes(w));
 }
 
 // ---------- matndan hashtag va mention ajratish ----------
@@ -362,6 +387,6 @@ function phoneFromLogin(s) {
 module.exports = {
   now, HttpError, fail, hashPassword, checkPassword, createSession, userIdByToken, auth,
   isBlockedEither, followStatus, canSeeUser, userMini, userById, miniById, userFull, hasActiveStory,
-  serializePost, serializeComment, serializeNotification, extractTags, extractMentions,
+  serializePost, serializeComment, serializeNotification, extractTags, extractMentions, parseWords, matchesHidden,
   addSocket, removeSocket, isOnline, presence, push, notify, unnotify, int, str, normPhone, phoneFromLogin, deviceOf,
 };

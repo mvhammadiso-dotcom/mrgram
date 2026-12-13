@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +13,8 @@ import 'chat_screen.dart';
 import 'create_screen.dart';
 import 'edit_profile_screen.dart';
 import 'follow_list_screen.dart';
+import 'qr_screen.dart';
+import 'scan_screen.dart';
 import 'settings_screen.dart';
 import 'story_viewer.dart';
 
@@ -129,10 +132,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void _otherMenu(BuildContext anchor) {
     final u = _user!;
     showGlassMenu(anchor, [
-      SheetAction(context.t('share_profile'), Icons.ios_share_rounded, () {
-        Clipboard.setData(ClipboardData(text: '${Api.instance.baseUrl}/@${u.username}'));
-        toast(context, context.t('link_copied'));
-      }),
+      SheetAction(context.t('qr_code'), Icons.qr_code_2_rounded, () => push(context, ProfileQrScreen(user: u))),
+      SheetAction(context.t(u.mutedPosts || u.mutedStories ? 'unmute' : 'mute'), Icons.volume_off_outlined, () => _muteSheet(u)),
       SheetAction(context.t(u.closeFriend ? 'remove_close_friend' : 'add_close_friend'), Icons.stars_rounded, () async {
         final r = u.closeFriend ? await Api.instance.delete('/users/${u.username}/close-friend') : await Api.instance.post('/users/${u.username}/close-friend');
         setState(() => u.closeFriend = r['closeFriend'] == true);
@@ -160,6 +161,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (mounted) toast(context, context.t('reported'));
       }, danger: true),
     ]);
+  }
+
+  /// Ovozsiz qilish: postlar va/yoki story'lar lentada ko'rinmaydi, obuna saqlanadi
+  void _muteSheet(User u) {
+    showGlassSheet(context, (ctx) => _MuteSheet(user: u, onChanged: () => setState(() {})));
   }
 
   Future<void> _newHighlight() async {
@@ -209,6 +215,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
         ),
         actions: [
+          // o'z profilida: boshqalarning QR kodini skanerlash (telefon ilovasida)
+          if (_isMe && !kIsWeb) GlassIconButton(icon: Icons.qr_code_scanner_rounded, size: 23, onTap: () => openQrScanner(context)),
           if (_isMe)
             ListenableBuilder(
               listenable: AppScope.read(context),
@@ -440,10 +448,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
               if (_isMe) ...[
                 _btn(context.t('edit_profile'), () => push(context, const EditProfileScreen()).then((_) => _load())),
                 const SizedBox(width: 6),
-                _btn(context.t('share_profile'), () {
-                  Clipboard.setData(ClipboardData(text: '${Api.instance.baseUrl}/@${u.username}'));
-                  toast(context, context.t('link_copied'));
-                }),
+                // "Profilni ulashish" — QR kod va havola
+                _btn(context.t('share_profile'), () => push(context, ProfileQrScreen(user: u))),
                 const SizedBox(width: 6),
                 _SquareGlass(icon: Icons.person_add_alt_1_outlined, onTap: () => push(context, const DiscoverPeopleScreen())),
               ] else if (u.blocked)
@@ -777,6 +783,78 @@ class _HighlightEditorState extends State<HighlightEditor> {
             ),
           SliverToBoxAdapter(child: SizedBox(height: bottomInset(context))),
         ],
+      ),
+    );
+  }
+}
+
+class _MuteSheet extends StatefulWidget {
+  const _MuteSheet({required this.user, required this.onChanged});
+  final User user;
+  final VoidCallback onChanged;
+  @override
+  State<_MuteSheet> createState() => _MuteSheetState();
+}
+
+class _MuteSheetState extends State<_MuteSheet> {
+  Future<void> _set({bool? posts, bool? stories}) async {
+    final u = widget.user;
+    final old = (u.mutedPosts, u.mutedStories);
+    setState(() {
+      if (posts != null) u.mutedPosts = posts;
+      if (stories != null) u.mutedStories = stories;
+    });
+    try {
+      final r = await Api.instance.post('/users/${u.username}/mute', {'posts': ?posts, 'stories': ?stories});
+      u.mutedPosts = r['mutedPosts'] == true;
+      u.mutedStories = r['mutedStories'] == true;
+      if (mounted) AppScope.read(context).bumpFeed();
+    } catch (e) {
+      u.mutedPosts = old.$1;
+      u.mutedStories = old.$2;
+      if (mounted) toast(context, context.err(e));
+    }
+    if (mounted) setState(() {});
+    widget.onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final u = widget.user;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Text(
+                context.t('mute'),
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: context.fg),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+              child: Text(
+                context.t('mute_hint', {'u': u.username}),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: context.fgMuted, height: 1.3),
+              ),
+            ),
+            SwitchListTile(
+              title: Text(context.t('mute_posts'), style: TextStyle(color: context.fg)),
+              value: u.mutedPosts,
+              onChanged: (v) => _set(posts: v),
+            ),
+            SwitchListTile(
+              title: Text(context.t('stories'), style: TextStyle(color: context.fg)),
+              value: u.mutedStories,
+              onChanged: (v) => _set(stories: v),
+            ),
+          ],
+        ),
       ),
     );
   }

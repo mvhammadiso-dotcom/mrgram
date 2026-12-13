@@ -10,6 +10,7 @@ import '../core/updater.dart';
 import 'accounts_sheet.dart';
 import 'auth_screen.dart';
 import 'contacts_screen.dart';
+import 'drafts_screen.dart';
 import 'follow_list_screen.dart';
 import 'permissions_screen.dart';
 import 'post_screen.dart';
@@ -75,6 +76,7 @@ class SettingsScreen extends StatelessWidget {
           _section(context, context.t('your_activity'), [
             _tile(context, Icons.bookmark_border_rounded, context.t('saved'), () => push(context, const SavedScreen())),
             _tile(context, Icons.archive_outlined, context.t('archive'), () => push(context, const ArchiveScreen())),
+            _tile(context, Icons.edit_note_rounded, context.t('drafts'), () => push(context, const DraftsScreen())),
             _tile(
               context,
               Icons.favorite_border_rounded,
@@ -110,6 +112,32 @@ class SettingsScreen extends StatelessWidget {
             ),
             _tile(context, Icons.person_add_alt_outlined, context.t('follow_requests'), () => push(context, const RequestsScreen())),
             _tile(context, Icons.stars_rounded, context.t('close_friends'), () => push(context, const CloseFriendsScreen())),
+            _tile(
+              context,
+              Icons.volume_off_outlined,
+              context.t('muted_accounts'),
+              () => push(
+                context,
+                SimpleUserListScreen(
+                  title: context.t('muted_accounts'),
+                  path: '/users/muted',
+                  trailing: (ctx, u, reload) => SizedBox(
+                    width: 130,
+                    child: GlassButton(
+                      label: ctx.t('unmute'),
+                      primary: false,
+                      height: 34,
+                      onTap: () async {
+                        await Api.instance.post('/users/${u.username}/mute', {'posts': false, 'stories': false});
+                        if (ctx.mounted) AppScope.read(ctx).bumpFeed();
+                        reload();
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            _tile(context, Icons.speaker_notes_off_outlined, context.t('hidden_words'), () => push(context, const HiddenWordsScreen())),
             _tile(
               context,
               Icons.block_rounded,
@@ -561,6 +589,85 @@ class CloseFriendsScreen extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Yashirin so'zlar: shu so'zlar bor izohlar postlarimda boshqalarga ko'rinmaydi
+class HiddenWordsScreen extends StatefulWidget {
+  const HiddenWordsScreen({super.key});
+  @override
+  State<HiddenWordsScreen> createState() => _HiddenWordsScreenState();
+}
+
+class _HiddenWordsScreenState extends State<HiddenWordsScreen> {
+  late final _c = TextEditingController(text: AppScope.read(context).me!.hiddenWords.join(', '));
+  bool _busy = false;
+
+  List<String> get _words {
+    final out = <String>[];
+    for (final w in _c.text.split(RegExp(r'[,\n]'))) {
+      final t = w.trim().toLowerCase();
+      if (t.isNotEmpty && !out.contains(t)) out.add(t);
+    }
+    return out;
+  }
+
+  Future<void> _save() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final s = AppScope.read(context);
+      final r = await Api.instance.patch('/auth/me', {'hiddenWords': _words.join(',')});
+      s.setMe(User.fromJson(r['user'] as Json));
+      if (!mounted) return;
+      toast(context, context.t('saved_ok'));
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final words = _words;
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: GlassTopBar(title: context.t('hidden_words')),
+      body: ListView(
+        padding: EdgeInsets.fromLTRB(14, topInset(context) + 6, 14, 120),
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 0, 6, 12),
+            child: Text(context.t('hidden_words_hint'), style: TextStyle(color: context.fgMuted, fontSize: 13, height: 1.35)),
+          ),
+          GlassField(controller: _c, hint: context.t('hidden_words_field'), maxLines: 6, onChanged: (_) => setState(() {})),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final w in words)
+                GlassPill(
+                  shadow: false,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  child: Text(
+                    w,
+                    style: TextStyle(color: context.onPill, fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+          child: GlassButton(label: context.t('save'), loading: _busy, onTap: _save, height: 50),
+        ),
+      ),
     );
   }
 }

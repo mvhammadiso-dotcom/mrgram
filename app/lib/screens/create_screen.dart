@@ -15,6 +15,7 @@ import '../core/permissions.dart';
 import '../ui/common.dart';
 import '../ui/gallery.dart';
 import '../ui/glass.dart';
+import 'drafts_screen.dart';
 import 'search_people_screen.dart';
 
 enum CreateMode { post, story, reel }
@@ -746,7 +747,10 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
   bool _busy = false;
   double _progress = 0;
 
-  Future<void> _share() async {
+  /// rejalashtirilgan vaqt (ms); null — darhol joylanadi
+  int? _publishAt;
+
+  Future<void> _share({bool draft = false}) async {
     if (_media.isEmpty || _busy) return;
     setState(() {
       _busy = true;
@@ -773,9 +777,16 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
         'tagged': _tagged.map((u) => u.username).toList(),
         'likesHidden': _hideLikes,
         'commentsOff': _commentsOff,
+        if (draft) 'draft': true else if (_publishAt != null) 'publishAt': _publishAt,
       });
       if (!mounted) return;
-      AppScope.read(context).bumpFeed();
+      if (draft) {
+        toast(context, context.t('saved_to_drafts'));
+      } else if (_publishAt != null) {
+        toast(context, '${context.t('scheduled_for')} ${scheduleText(context, _publishAt!)}');
+      } else {
+        AppScope.read(context).bumpFeed();
+      }
       Navigator.pop(context, true);
     } catch (e) {
       if (mounted) toast(context, context.err(e));
@@ -877,6 +888,21 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
                   value: _commentsOff,
                   onChanged: (v) => setState(() => _commentsOff = v),
                 ),
+                ListTile(
+                  leading: Icon(Icons.schedule_rounded, color: context.fg),
+                  title: Text(context.t('schedule_post'), style: TextStyle(color: context.fg)),
+                  subtitle: _publishAt == null ? null : Text(scheduleText(context, _publishAt!), style: TextStyle(color: context.fgMuted)),
+                  trailing: _publishAt == null
+                      ? Icon(Icons.chevron_right_rounded, color: context.fgMuted)
+                      : IconButton(
+                          icon: Icon(Icons.close_rounded, color: context.fgMuted),
+                          onPressed: () => setState(() => _publishAt = null),
+                        ),
+                  onTap: () async {
+                    final at = await pickScheduleTime(context, initialMs: _publishAt);
+                    if (at != null) setState(() => _publishAt = at.millisecondsSinceEpoch);
+                  },
+                ),
               ],
             ),
           ),
@@ -895,7 +921,21 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
                 ),
                 const SizedBox(height: 8),
               ],
-              GlassButton(label: context.t('share'), loading: _busy, onTap: _media.isEmpty ? null : _share, height: 52),
+              GlassButton(
+                label: context.t(_publishAt != null ? 'schedule' : 'share'),
+                icon: _publishAt != null ? Icons.schedule_rounded : null,
+                loading: _busy,
+                onTap: _media.isEmpty ? null : _share,
+                height: 52,
+              ),
+              if (!_busy)
+                TextButton(
+                  onPressed: _media.isEmpty ? null : () => _share(draft: true),
+                  child: Text(
+                    context.t('save_draft'),
+                    style: TextStyle(color: context.fg, fontWeight: FontWeight.w600),
+                  ),
+                ),
             ],
           ),
         ),

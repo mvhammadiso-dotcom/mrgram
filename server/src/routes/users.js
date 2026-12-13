@@ -107,6 +107,15 @@ r.get('/blocked', (req, res) => {
   res.json({ users: rows.map(userMini) });
 });
 
+// Ovozsiz qilinganlar
+r.get('/muted', (req, res) => {
+  const rows = q.all(
+    'SELECT u.*, m.posts AS m_posts, m.stories AS m_stories FROM mutes m JOIN users u ON u.id=m.muted_id WHERE m.user_id=? ORDER BY m.created_at DESC',
+    req.uid,
+  );
+  res.json({ users: rows.map((u) => ({ ...userMini(u), mutedPosts: !!u.m_posts, mutedStories: !!u.m_stories })) });
+});
+
 r.get('/:username', (req, res) => {
   const u = byUsername(req.params.username);
   if (u.id !== req.uid && q.get('SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=?', u.id, req.uid)) {
@@ -194,6 +203,24 @@ r.delete('/:username/block', (req, res) => {
   const u = byUsername(req.params.username);
   q.run('DELETE FROM blocks WHERE blocker_id=? AND blocked_id=?', req.uid, u.id);
   res.json({ user: userFull(req.uid, u) });
+});
+
+// Ovozsiz qilish: { posts: bool, stories: bool } — ikkalasi ham false bo'lsa, olib tashlanadi
+r.post('/:username/mute', (req, res) => {
+  const u = byUsername(req.params.username);
+  if (u.id === req.uid) fail(400, 'self');
+  const cur = q.get('SELECT posts, stories FROM mutes WHERE user_id=? AND muted_id=?', req.uid, u.id) || { posts: 0, stories: 0 };
+  const posts = req.body.posts !== undefined ? (req.body.posts ? 1 : 0) : cur.posts;
+  const stories = req.body.stories !== undefined ? (req.body.stories ? 1 : 0) : cur.stories;
+  if (!posts && !stories) q.run('DELETE FROM mutes WHERE user_id=? AND muted_id=?', req.uid, u.id);
+  else {
+    q.run(
+      `INSERT INTO mutes(user_id,muted_id,posts,stories,created_at) VALUES(?,?,?,?,?)
+       ON CONFLICT(user_id,muted_id) DO UPDATE SET posts=excluded.posts, stories=excluded.stories`,
+      req.uid, u.id, posts, stories, now(),
+    );
+  }
+  res.json({ mutedPosts: !!posts, mutedStories: !!stories });
 });
 
 r.post('/:username/close-friend', (req, res) => {

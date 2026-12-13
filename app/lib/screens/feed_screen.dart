@@ -158,7 +158,10 @@ class FeedScreenState extends State<FeedScreen> {
   }
 
   Future<void> _openTray(int i) async {
-    await openStories(context, _tray, i);
+    // ovozsiz qilinganlar ketma-ket ko'rishga qo'shilmaydi, faqat o'zi bosilsa ochiladi
+    final g = _tray[i];
+    final list = g.muted ? [g] : _tray.where((x) => !x.muted).toList();
+    await openStories(context, list, list.indexOf(g));
     if (mounted) _load();
   }
 
@@ -214,14 +217,18 @@ class FeedScreenState extends State<FeedScreen> {
                   if (!hasMine)
                     _StoryBubble(user: me, label: context.t('your_story'), ring: 'none', add: true, onTap: () => openStoryCreate(context).then((_) => _load())),
                   for (var i = 0; i < _tray.length; i++)
-                    _StoryBubble(
-                      user: _tray[i].user,
-                      label: _tray[i].user.id == me.id ? context.t('your_story') : _tray[i].user.username,
-                      ring: _tray[i].allSeen ? 'seen' : 'unseen',
-                      closeFriends: _tray[i].hasCloseFriends,
-                      add: _tray[i].user.id == me.id,
-                      onAdd: () => openStoryCreate(context).then((_) => _load()),
-                      onTap: () => _openTray(i),
+                    Opacity(
+                      // ovozsiz qilinganlar — oxirida, xira
+                      opacity: _tray[i].muted ? 0.42 : 1,
+                      child: _StoryBubble(
+                        user: _tray[i].user,
+                        label: _tray[i].user.id == me.id ? context.t('your_story') : _tray[i].user.username,
+                        ring: _tray[i].allSeen || _tray[i].muted ? 'seen' : 'unseen',
+                        closeFriends: _tray[i].hasCloseFriends,
+                        add: _tray[i].user.id == me.id,
+                        onAdd: () => openStoryCreate(context).then((_) => _load()),
+                        onTap: () => _openTray(i),
+                      ),
                     ),
                 ],
               ),

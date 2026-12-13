@@ -1,8 +1,8 @@
 'use strict';
 const crypto = require('node:crypto');
 const express = require('express');
-const { q } = require('../db');
-const { now, fail, hashPassword, checkPassword, createSession, auth, userFull, userById, str, normPhone, phoneFromLogin } = require('../core');
+const { q, tx } = require('../db');
+const { now, fail, hashPassword, checkPassword, createSession, auth, userFull, userById, str, normPhone, phoneFromLogin, parseWords, matchesHidden } = require('../core');
 const mail = require('../mail');
 
 const r = express.Router();
@@ -170,7 +170,7 @@ r.post('/logout', auth, (req, res) => {
 });
 
 /** O'z profili: shaxsiy maydonlar bilan */
-const meJson = (u) => ({ ...userFull(u.id, u), email: u.email, phone: u.phone, lang: u.lang, showActivity: !!u.show_activity });
+const meJson = (u) => ({ ...userFull(u.id, u), email: u.email, phone: u.phone, lang: u.lang, showActivity: !!u.show_activity, hiddenWords: parseWords(u.hidden_words) });
 
 r.get('/me', auth, (req, res) => {
   res.json({ user: meJson(userById(req.uid)) });
@@ -236,6 +236,17 @@ r.patch('/me', auth, (req, res) => {
     'UPDATE users SET name=?,bio=?,website=?,avatar=?,is_private=?,lang=?,username=?,phone=?,show_activity=? WHERE id=?',
     upd.name, upd.bio, upd.website, upd.avatar, upd.is_private, upd.lang, upd.username, upd.phone, upd.show_activity, u.id,
   );
+  if (b.hiddenWords !== undefined) {
+    const words = parseWords(Array.isArray(b.hiddenWords) ? b.hiddenWords.join(',') : b.hiddenWords);
+    q.run('UPDATE users SET hidden_words=? WHERE id=?', words.join('\n'), u.id);
+    // mavjud izohlarga ham qo'llanadi (o'zining izohlari hech qachon yashirilmaydi)
+    tx(() => {
+      for (const c of q.all('SELECT c.id, c.text, c.hidden FROM comments c JOIN posts p ON p.id=c.post_id WHERE p.user_id=? AND c.user_id<>?', u.id, u.id)) {
+        const h = matchesHidden(words, c.text) ? 1 : 0;
+        if (h !== c.hidden) q.run('UPDATE comments SET hidden=? WHERE id=?', h, c.id);
+      }
+    });
+  }
   // yopiq akkaunt ochilsa — kutilayotgan so'rovlar avtomatik qabul qilinadi
   if (u.is_private && !upd.is_private) {
     q.run("UPDATE follows SET status='accepted' WHERE followee_id=? AND status='pending'", u.id);

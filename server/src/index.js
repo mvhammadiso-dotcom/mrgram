@@ -28,7 +28,12 @@ app.use('/media', express.static(MEDIA_DIR, { maxAge: '30d', immutable: true }),
 const json = express.json({ limit: '1mb' });
 app.use('/api/auth', json, require('./routes/auth'));
 app.use('/api/users', json, require('./routes/users'));
-app.use('/api/posts', json, require('./routes/posts'));
+const posts = require('./routes/posts');
+app.use('/api/posts', json, posts);
+// rejalashtirilgan postlar vaqti kelganda o'zi joylanadi
+const publishDue = () => { try { posts.publishDue(); } catch (e) { console.error('publishDue', e); } };
+setInterval(publishDue, 20 * 1000).unref();
+setTimeout(publishDue, 3000).unref();
 app.use('/api/stories', json, require('./routes/stories'));
 app.use('/api/dm', json, dm);
 app.use('/api/admin', json, require('./routes/admin'));

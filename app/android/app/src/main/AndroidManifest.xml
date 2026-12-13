@@ -49,6 +49,14 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <!-- mrgram havolalari (profil QR kodi, ulashilgan post) ilovada ochiladi -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="mrgram.onrender.com" android:pathPrefix="/@"/>
+                <data android:pathPrefix="/p/"/>
+            </intent-filter>
         </activity>
         <!-- push: xabarni ilovaning o'zi darhol, suhbat ko'rinishida ko'rsatadi (plagin xizmati o'rniga) -->
         <service
