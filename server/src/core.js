@@ -31,7 +31,9 @@ function checkPassword(pass, stored) {
 /** Qurilma nomi: ilova yuboradigan X-Mrgram-Device sarlavhasi, bo'lmasa brauzer ma'lumotidan taxmin */
 function deviceOf(req) {
   if (!req || !req.headers) return '';
-  const h = String(req.headers['x-mrgram-device'] || '').replace(/[^\p{L}\p{N} .·()_/-]/gu, '').trim().slice(0, 60);
+  // ilova "Android - mrgram 9.0.4" yuboradi (sarlavhada faqat ASCII) — ro'yxatda "Android · mrgram 9.0.4"
+  const h = String(req.headers['x-mrgram-device'] || '').replace(/[^\p{L}\p{N} .·()_/-]/gu, '').trim().slice(0, 60)
+    .replace(' - mrgram ', ' · mrgram ');
   if (h) return h;
   const ua = String(req.headers['user-agent'] || '');
   const os = /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iOS' : /Windows/i.test(ua) ? 'Windows'

@@ -431,7 +431,7 @@ test('kirilgan qurilmalar: ro\'yxat va boshqa qurilmadan chiqarish', async () =>
     headers: { 'Content-Type': 'application/json', 'X-Mrgram-Device': device },
     body: JSON.stringify({ login: 'ganijon', password: 'secret12' }),
   }).then((r) => r.json());
-  const phone = await login('Android · mrgram 8.9.4');
+  const phone = await login('Android - mrgram 8.9.4');
   const web = await login('Web · Chrome');
   let list = await api('GET', '/api/auth/sessions', web.token);
   const cur = list.sessions.find((s) => s.current);

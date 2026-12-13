@@ -84,7 +84,9 @@ class Api {
     return '$baseUrl$path';
   }
 
-  /// "Kirilgan qurilmalar" ro'yxati uchun: Android · mrgram 8.9.4 / Web
+  /// "Kirilgan qurilmalar" ro'yxati uchun: "Android - mrgram 8.9.4" / "Web".
+  /// Faqat ASCII: Android'da (dart:io) sarlavhada boshqa belgi bo'lsa, so'rov umuman yuborilmaydi.
+  static String get deviceLabel => _device;
   static final String _device = () {
     const v = String.fromEnvironment('APP_VERSION');
     final os = kIsWeb
@@ -96,8 +98,11 @@ class Api {
             TargetPlatform.macOS => 'Mac',
             _ => 'Linux',
           };
-    return v.isEmpty ? os : '$os · mrgram $v';
+    return asciiHeader(v.isEmpty ? os : '$os - mrgram $v');
   }();
+
+  /// HTTP sarlavha qiymati: faqat ko'rinadigan ASCII belgilar qoladi
+  static String asciiHeader(String v) => v.replaceAll(RegExp(r'[^\x20-\x7E]'), '').trim();
 
   Map<String, String> get _headers => {'Content-Type': 'application/json', 'X-Mrgram-Device': _device, if (token != null) 'Authorization': 'Bearer $token'};
 
