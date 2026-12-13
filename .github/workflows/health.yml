@@ -1,0 +1,26 @@
+# Server holatini tashqaridan tekshirish (qo'lda ishga tushiriladi: Actions -> health -> Run workflow)
+name: health
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Server javobi
+        run: |
+          URL=https://mrgram.onrender.com
+          for i in 1 2 3 4 5 6; do
+            echo "--- urinish $i ($(date -u +%H:%M:%S))"
+            curl -sS -o /tmp/h -w 'health: HTTP %{http_code}, %{time_total}s\n' --max-time 90 "$URL/health" || echo "health: ulanib bo'lmadi"
+            head -c 300 /tmp/h 2>/dev/null; echo
+            curl -sS -o /tmp/m -w 'auth/me: HTTP %{http_code}, %{time_total}s\n' --max-time 60 "$URL/api/auth/me" || echo "auth/me: ulanib bo'lmadi"
+            head -c 300 /tmp/m 2>/dev/null; echo
+            curl -sS -o /dev/null -w 'web: HTTP %{http_code}, %{time_total}s\n' --max-time 60 "$URL/" || echo "web: ulanib bo'lmadi"
+            sleep 20
+          done
