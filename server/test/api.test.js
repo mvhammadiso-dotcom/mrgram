@@ -621,3 +621,40 @@ test("deploy: baza yangi nusxaga topshiriladi, keyin yozish to'xtaydi", async ()
   // tarmoq yo'q — ham davom etadi
   assert.equal(await handover.takeOver({ url: 'https://example.test', fetchImpl: async () => { throw new Error('down'); } }), 'no_peer');
 });
+
+test('chat: fayl va joylashuv yuborish, uzatish', async () => {
+  const reg = async (u) => (await api('POST', '/api/auth/register', null, { username: u, password: 'secret12', email: `${u}@fl.uz`, phone: ph() }));
+  const a = await reg('filesend1');
+  const b = await reg('filesend2');
+  const conv = (await api('POST', `/api/dm/direct/${b.user.id}`, a.token)).conversation;
+  const up = await api('POST', '/api/media', a.token, Buffer.from('%PDF-1.4 test'), { 'Content-Type': 'application/pdf' });
+  assert.equal(up.kind, 'file');
+  assert.match(up.url, /\.pdf$/);
+  const html = await api('POST', '/api/media', a.token, Buffer.from('<script>'), { 'Content-Type': 'text/html' });
+  assert.equal(html.status, 415, 'html yuklanmaydi');
+  const f = await api('POST', `/api/dm/${conv.id}/messages`, a.token, { kind: 'file', mediaUrl: up.url, meta: { name: '../Hisobot\u0000.pdf', size: 13 } });
+  assert.equal(f.message.kind, 'file');
+  assert.deepEqual(f.message.meta, { name: '.._Hisobot_.pdf', size: 13 });
+  const bad = await api('POST', `/api/dm/${conv.id}/messages`, a.token, { kind: 'file', mediaUrl: '/media/../db.sqlite' });
+  assert.equal(bad.error, 'bad_media');
+  // hujjat brauzerda ochilmaydi, faqat yuklab olinadi
+  const dl = await fetch(base + up.url);
+  assert.equal(dl.headers.get('content-disposition'), 'attachment');
+  assert.equal(dl.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(await dl.text(), '%PDF-1.4 test');
+  const loc = await api('POST', `/api/dm/${conv.id}/messages`, a.token, { kind: 'location', meta: { lat: 41.3111119, lng: 69.2797, label: 'Toshkent' } });
+  assert.deepEqual(loc.message.meta, { lat: 41.311112, lng: 69.2797, label: 'Toshkent' });
+  assert.equal(loc.message.mediaUrl, '');
+  assert.equal((await api('POST', `/api/dm/${conv.id}/messages`, a.token, { kind: 'location', meta: { lat: 120, lng: 0 } })).error, 'bad_location');
+  const msgs = (await api('GET', `/api/dm/${conv.id}/messages`, b.token)).messages;
+  assert.deepEqual(msgs.slice(-2).map((m) => m.kind), ['file', 'location']);
+  // uzatilganda ma'lumotlari saqlanadi
+  const c = await reg('filesend3');
+  await api('POST', '/api/dm/forward', a.token, { messageId: f.message.id, userIds: [c.user.id] });
+  const inbox = (await api('GET', '/api/dm', c.token)).conversations[0];
+  const fw = (await api('GET', `/api/dm/${inbox.id}/messages`, c.token)).messages.at(-1);
+  assert.deepEqual([fw.kind, fw.meta.name, fw.forwarded], ['file', '.._Hisobot_.pdf', true]);
+  const { messageBody } = require('../src/push');
+  assert.equal(messageBody('uz', { kind: 'file', meta: JSON.stringify({ name: 'a.pdf' }) }), '📎 a.pdf');
+  assert.equal(messageBody('ru', { kind: 'location' }), '📍 Местоположение');
+});

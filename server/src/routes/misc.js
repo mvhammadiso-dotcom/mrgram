@@ -35,7 +35,27 @@ const TYPES = {
   'audio/mpeg': ['mp3', 'audio'],
   'audio/ogg': ['ogg', 'audio'],
   'audio/webm': ['weba', 'audio'],
+  // chatda yuboriladigan hujjatlar (doim yuklab olish sifatida beriladi, brauzerda ochilmaydi)
+  'application/pdf': ['pdf', 'file'],
+  'application/zip': ['zip', 'file'],
+  'application/x-zip-compressed': ['zip', 'file'],
+  'application/vnd.rar': ['rar', 'file'],
+  'application/x-rar-compressed': ['rar', 'file'],
+  'application/x-7z-compressed': ['7z', 'file'],
+  'application/msword': ['doc', 'file'],
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['docx', 'file'],
+  'application/vnd.ms-excel': ['xls', 'file'],
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['xlsx', 'file'],
+  'application/vnd.ms-powerpoint': ['ppt', 'file'],
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': ['pptx', 'file'],
+  'text/plain': ['txt', 'file'],
+  'text/csv': ['csv', 'file'],
+  'application/vnd.android.package-archive': ['apk', 'file'],
+  'application/octet-stream': ['bin', 'file'],
 };
+/** Hujjat kengaytmalari: /media dan "attachment" sifatida beriladi */
+const FILE_EXTS = new Set(Object.values(TYPES).filter((t) => t[1] === 'file').map((t) => t[0]));
+r.FILE_EXTS = FILE_EXTS;
 const MAX_MB = int(process.env.MAX_UPLOAD_MB, 500);
 /**
  * Fayl yuklash: asl holida (sifati o'zgarmasdan). Xotiraga to'liq o'qilmaydi — to'g'ridan-to'g'ri

@@ -9,6 +9,7 @@ import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
 import '../core/realtime.dart';
+import '../ui/chat_attachments.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
 
@@ -188,7 +189,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (n != null && n > 0 && mounted) toast(context, context.t('forwarded_n', {'n': '$n'}));
   }
 
-  Future<void> _send({String kind = 'text', String? text, String? mediaUrl}) async {
+  Future<void> _send({String kind = 'text', String? text, String? mediaUrl, Json? meta}) async {
     if (_editing != null && kind == 'text' && text == null) return _saveEdit();
     final t = text ?? _input.text.trim();
     if (kind == 'text' && t.isEmpty) return;
@@ -198,6 +199,7 @@ class _ChatScreenState extends State<ChatScreen> {
         'kind': kind,
         'text': t,
         'mediaUrl': ?mediaUrl,
+        'meta': ?meta,
         if (_replyTo != null) 'replyTo': _replyTo!.id,
       });
       final m = Message.fromJson(r['message'] as Json);
@@ -229,6 +231,117 @@ class _ChatScreenState extends State<ChatScreen> {
       if (mounted) toast(context, context.err(e));
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  /// Biriktirish: galereya, fayl, joylashuv
+  void _attach() {
+    HapticFeedback.selectionClick();
+    showGlassSheet(
+      context,
+      (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              for (final (icon, label, run) in [
+                (Icons.photo_library_rounded, 'gallery', () => _sendMedia(ImageSource.gallery)),
+                (Icons.insert_drive_file_rounded, 'file', _sendFile),
+                (Icons.place_rounded, 'location', _sendLocation),
+              ])
+                GestureDetector(
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    run();
+                  },
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 58,
+                        height: 58,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [Color(0xFF00E5B0), Color(0xFF00B8FF), Color(0xFF3A63FF), Color(0xFF8A3DFF)],
+                          ),
+                        ),
+                        child: Icon(icon, color: Colors.white, size: 26),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        ctx.t(label),
+                        style: TextStyle(color: ctx.fg, fontWeight: FontWeight.w600, fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _sendFile() async {
+    try {
+      setState(() => _sending = true);
+      final f = await pickAndUploadFile(context);
+      if (f == null) {
+        if (mounted) setState(() => _sending = false);
+        return;
+      }
+      await _send(kind: 'file', text: '', mediaUrl: f['url'] as String, meta: {'name': f['name'], 'size': f['size']});
+    } catch (e) {
+      if (mounted) {
+        toast(context, context.err(e));
+        setState(() => _sending = false);
+      }
+    }
+  }
+
+  Future<void> _sendLocation() async {
+    setState(() => _sending = true);
+    final p = await currentPosition(context);
+    if (!mounted) return;
+    setState(() => _sending = false);
+    if (p == null) return;
+    final ok = await showGlassSheet<bool>(
+      context,
+      (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                ctx.t('send_location_q'),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: ctx.fg, fontWeight: FontWeight.w700, fontSize: 16),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                ctx.t('accuracy_m', {'n': '${p.accuracy.round()}'}),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: ctx.fgMuted, fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              Center(
+                child: LocationBubble(lat: p.latitude, lng: p.longitude, width: 300),
+              ),
+              const SizedBox(height: 14),
+              GlassButton(label: ctx.t('send'), icon: Icons.send_rounded, onTap: () => Navigator.pop(ctx, true)),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (ok == true && mounted) await _send(kind: 'location', text: '', meta: {'lat': p.latitude, 'lng': p.longitude});
   }
 
   Future<void> _react(Message m, String emoji) async {
@@ -276,7 +389,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 setState(() => _replyTo = m);
               },
             ),
-            if (['text', 'image', 'video', 'voice', 'post'].contains(m.kind))
+            if (['text', 'image', 'video', 'voice', 'post', 'file', 'location'].contains(m.kind))
               ListTile(
                 leading: Icon(Icons.shortcut_rounded, color: ctx.fg),
                 title: Text(ctx.t('forward'), style: TextStyle(color: ctx.fg)),
@@ -517,7 +630,7 @@ class _ChatScreenState extends State<ChatScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              _replyTo!.text.isNotEmpty ? _replyTo!.text : context.t('photo'),
+                              kindLabel(context, _replyTo!.kind, _replyTo!.text, _replyTo!.meta),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(color: context.fg),
@@ -567,9 +680,10 @@ class _ChatScreenState extends State<ChatScreen> {
                             padding: EdgeInsets.all(12),
                             child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
                           )
-                        else if (_input.text.trim().isEmpty)
-                          GlassIconButton(icon: Icons.photo_outlined, onTap: () => _sendMedia(ImageSource.gallery))
-                        else if (_editing != null)
+                        else if (_input.text.trim().isEmpty) ...[
+                          GlassIconButton(icon: Icons.add_circle_outline_rounded, onTap: _attach),
+                          GlassIconButton(icon: Icons.photo_outlined, onTap: () => _sendMedia(ImageSource.gallery)),
+                        ] else if (_editing != null)
                           IconButton(
                             onPressed: _saveEdit,
                             icon: Icon(Icons.check_circle_rounded, color: context.fg, size: 30),
@@ -850,6 +964,19 @@ class _BubbleState extends State<_Bubble> {
             child: AutoVideo(url: m.mediaUrl, play: false),
           ),
         );
+      case 'file':
+        content = FileBubble(
+          url: m.mediaUrl,
+          name: '${m.meta?['name'] ?? context.t('file')}',
+          size: (m.meta?['size'] as num?)?.toInt() ?? 0,
+          mine: mine,
+          maxWidth: maxW - 40,
+        );
+      case 'location':
+        final lat = (m.meta?['lat'] as num?)?.toDouble(), lng = (m.meta?['lng'] as num?)?.toDouble();
+        content = lat == null || lng == null
+            ? Text(context.t('location'), style: TextStyle(color: context.fgMuted))
+            : LocationBubble(lat: lat, lng: lng, label: '${m.meta?['label'] ?? ''}', width: maxW * 0.86);
       case 'like':
         content = const Text('❤️', style: TextStyle(fontSize: 44));
       case 'post':
@@ -1049,11 +1176,7 @@ class _BubbleState extends State<_Bubble> {
                         color: context.isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.05),
                       ),
                       child: Text(
-                        reply['deleted'] == true
-                            ? context.t('msg_deleted')
-                            : '${reply['text'] ?? ''}'.isEmpty
-                            ? context.t('photo')
-                            : '${reply['text']}',
+                        reply['deleted'] == true ? context.t('msg_deleted') : kindLabel(context, '${reply['kind'] ?? ''}', '${reply['text'] ?? ''}', null),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 13, color: context.fgMuted),
@@ -1118,3 +1241,14 @@ class _BubbleState extends State<_Bubble> {
     );
   }
 }
+
+/// Javob/oldindan ko'rish uchun xabar turi matni
+String kindLabel(BuildContext context, String kind, String text, Json? meta) => switch (kind) {
+  'image' => context.t('photo'),
+  'video' => context.t('sent_video'),
+  'post' => context.t('sent_post'),
+  'file' => '📎 ${meta?['name'] ?? context.t('file')}',
+  'location' => '📍 ${context.t('location')}',
+  'like' => '❤️',
+  _ => text.isNotEmpty ? text : context.t('photo'),
+};

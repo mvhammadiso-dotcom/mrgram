@@ -395,6 +395,7 @@ class Message {
     required this.createdAt,
     this.edited = false,
     this.forwarded = false,
+    this.meta,
   });
   final int id;
   final int conversationId;
@@ -409,6 +410,9 @@ class Message {
   final int createdAt;
   bool edited;
   final bool forwarded;
+
+  /// fayl: {name, size}; joylashuv: {lat, lng, label}
+  final Json? meta;
   factory Message.fromJson(Json j) => Message(
     id: _i(j['id']),
     conversationId: _i(j['conversationId']),
@@ -423,6 +427,7 @@ class Message {
     createdAt: _i(j['createdAt']),
     edited: j['edited'] == true,
     forwarded: j['forwarded'] == true,
+    meta: j['meta'] is Map ? (j['meta'] as Map).cast<String, dynamic>() : null,
   );
 }
 

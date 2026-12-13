@@ -86,6 +86,8 @@ class _InboxScreenState extends State<InboxScreen> {
       'image' => context.t('sent_photo'),
       'video' => context.t('sent_video'),
       'post' => context.t('sent_post'),
+      'file' => '📎 ${m.meta?['name'] ?? context.t('file')}',
+      'location' => '📍 ${context.t('location')}',
       'story_reply' => '${context.t('replied_story')}: ${m.text}',
       'deleted' => context.t('msg_deleted'),
       'like' => '❤️',

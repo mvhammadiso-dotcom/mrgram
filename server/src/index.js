@@ -24,6 +24,16 @@ app.use((req, res, next) => {
 });
 
 app.get('/health', (_req, res) => res.json({ ok: true, name: 'mrgram', instance: handover.INSTANCE }));
+// hujjatlar brauzerda ochilmaydi (faqat yuklab olinadi) — boshqa sahifa sifatida ishlatib bo'lmasin
+const DOC_EXT = /\.(pdf|zip|rar|7z|docx?|xlsx?|pptx?|txt|csv|apk|bin)$/i;
+app.use('/media', (req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (DOC_EXT.test(req.path)) {
+    res.setHeader('Content-Disposition', 'attachment');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  }
+  next();
+});
 app.use('/media', express.static(MEDIA_DIR, { maxAge: '30d', immutable: true }), mediaFallback(MEDIA_DIR));
 
 const json = express.json({ limit: '1mb' });

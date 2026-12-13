@@ -81,6 +81,8 @@ const T = {
   sent_video: ['Video yubordi', 'Отправил(а) видео', 'Sent a video'],
   sent_voice: ['Ovozli xabar', 'Голосовое сообщение', 'Voice message'],
   sent_post: ['Post ulashdi', 'Поделился(-ась) публикацией', 'Shared a post'],
+  sent_file: ['Fayl', 'Файл', 'File'],
+  sent_location: ['Joylashuv', 'Местоположение', 'Location'],
   replied_story: ["Story'ga javob berdi", 'Ответил(а) на историю', 'Replied to a story'],
 };
 const LANGS = ['uz', 'ru', 'en'];
@@ -102,6 +104,13 @@ function messageBody(lang, m) {
       return tr(lang, 'sent_voice');
     case 'post':
       return tr(lang, 'sent_post');
+    case 'file': {
+      let name = '';
+      try { name = JSON.parse(m.meta || '{}').name || ''; } catch { name = ''; }
+      return `📎 ${name || tr(lang, 'sent_file')}`;
+    }
+    case 'location':
+      return `📍 ${tr(lang, 'sent_location')}`;
     case 'like':
       return '❤️';
     case 'story_reply':

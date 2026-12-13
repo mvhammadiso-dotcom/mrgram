@@ -1,5 +1,6 @@
 'use strict';
 // Direct xabarlar: shaxsiy va guruh chatlari, real vaqtda
+const path = require('node:path');
 const express = require('express');
 const { q, tx } = require('../db');
 const {
@@ -60,6 +61,7 @@ function serializeMessage(viewer, m) {
     storyId: m.story_id,
     reply,
     reactions,
+    meta: m.deleted || !m.meta ? null : JSON.parse(m.meta),
     edited: !m.deleted && !!m.edited_at,
     forwarded: !m.deleted && !!m.forwarded,
     createdAt: m.created_at,
@@ -99,10 +101,10 @@ function sendMessageInternal(uid, convId, m) {
   if (!c.is_group && others.length === 1 && isBlockedEither(uid, others[0].user_id)) fail(403, 'blocked');
   const t = now();
   const info = q.run(
-    `INSERT INTO messages(conv_id,user_id,kind,text,media_url,post_id,story_id,reply_to,forwarded,created_at)
-     VALUES(?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO messages(conv_id,user_id,kind,text,media_url,post_id,story_id,reply_to,forwarded,created_at,meta)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
     convId, uid, m.kind || 'text', m.text || '', m.media_url || '', m.post_id || null, m.story_id || null,
-    m.reply_to || null, m.forwarded ? 1 : 0, t,
+    m.reply_to || null, m.forwarded ? 1 : 0, t, m.meta || '',
   );
   q.run('UPDATE conversations SET updated_at=? WHERE id=?', t, convId);
   q.run('UPDATE conv_members SET last_read=? WHERE conv_id=? AND user_id=?', Number(info.lastInsertRowid), convId, uid);
@@ -139,7 +141,7 @@ r.post('/direct/:userId', (req, res) => {
 });
 
 // Xabarni boshqa chatlarga uzatish: {messageId, conversationIds?, userIds?} (ko'pi bilan 20 ta)
-const FORWARDABLE = ['text', 'image', 'video', 'voice', 'post'];
+const FORWARDABLE = ['text', 'image', 'video', 'voice', 'post', 'file', 'location'];
 r.post('/forward', (req, res) => {
   const m = q.get('SELECT * FROM messages WHERE id=?', int(req.body.messageId));
   if (!m || !isMember(m.conv_id, req.uid)) fail(404, 'message_not_found');
@@ -161,7 +163,7 @@ r.post('/forward', (req, res) => {
   for (const convId of targets) {
     try {
       sent.push(sendMessageInternal(req.uid, convId, {
-        kind: m.kind, text: m.text, media_url: m.media_url, post_id: m.post_id, forwarded: true,
+        kind: m.kind, text: m.text, media_url: m.media_url, post_id: m.post_id, meta: m.meta, forwarded: true,
       }));
     } catch (e) {
       if (!(e && e.status)) throw e; // bloklangan chat — o'tkazib yuboriladi
@@ -243,11 +245,23 @@ r.get('/:id/messages', (req, res) => {
 r.post('/:id/messages', (req, res) => {
   const c = loadConv(req.uid, req.params.id);
   const b = req.body;
-  const kind = ['text', 'image', 'video', 'voice', 'post', 'like'].includes(b.kind) ? b.kind : 'text';
+  const kind = ['text', 'image', 'video', 'voice', 'post', 'like', 'file', 'location'].includes(b.kind) ? b.kind : 'text';
   const text = str(b.text, 4000);
   const media = str(b.mediaUrl, 300);
   if (kind === 'text' && !text.trim()) fail(400, 'empty');
-  if (['image', 'video', 'voice'].includes(kind) && !media.startsWith('/media/')) fail(400, 'bad_media');
+  if (['image', 'video', 'voice', 'file'].includes(kind) && !/^\/media\/[a-z0-9]{16,64}\.[a-z0-9]{2,5}$/.test(media)) fail(400, 'bad_media');
+  let meta = '';
+  if (kind === 'file') {
+    const m = b.meta || {};
+    const name = str(m.name, 120).replace(/[\\/\x00-\x1f]/g, '_').trim() || path.basename(media);
+    const size = Math.max(0, int(m.size, 0));
+    meta = JSON.stringify({ name, size });
+  } else if (kind === 'location') {
+    const m = b.meta || {};
+    const lat = Number(m.lat), lng = Number(m.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) fail(400, 'bad_location');
+    meta = JSON.stringify({ lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, label: str(m.label, 120) });
+  }
   let postId = null;
   if (kind === 'post') {
     const p = q.get('SELECT * FROM posts WHERE id=?', int(b.postId));
@@ -259,7 +273,7 @@ r.post('/:id/messages', (req, res) => {
     const rm = q.get('SELECT id FROM messages WHERE id=? AND conv_id=?', int(b.replyTo), c.id);
     replyTo = rm ? rm.id : null;
   }
-  res.json({ message: sendMessageInternal(req.uid, c.id, { kind, text, media_url: media, post_id: postId, reply_to: replyTo }) });
+  res.json({ message: sendMessageInternal(req.uid, c.id, { kind, text, media_url: kind === 'location' ? '' : media, post_id: postId, reply_to: replyTo, meta }) });
 });
 
 r.post('/:id/read', (req, res) => {

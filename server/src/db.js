@@ -269,6 +269,8 @@ addColumn('conv_members', 'hidden_before', 'INTEGER NOT NULL DEFAULT 0');
 // chat: tahrirlangan va uzatilgan xabarlar
 addColumn('messages', 'edited_at', 'INTEGER');
 addColumn('messages', 'forwarded', 'INTEGER NOT NULL DEFAULT 0');
+// fayl (nomi, hajmi) va joylashuv (lat, lng) ma'lumotlari — JSON
+addColumn('messages', 'meta', "TEXT NOT NULL DEFAULT ''");
 // yangi ilova push'ni o'zi ko'rsatadi (faqat data xabari)
 addColumn('push_tokens', 'native', 'INTEGER NOT NULL DEFAULT 0');
 // ulashishlar soni tez hisoblanishi uchun
