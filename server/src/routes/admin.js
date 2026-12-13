@@ -331,6 +331,16 @@ r.delete('/conversations/:id', (req, res) => {
   res.json({ ok: true });
 });
 
+// GIF'ni kutubxonadan butunlay olib tashlash (qidiruv va "Mashhur"da chiqmaydi)
+r.delete('/gifs/:id', (req, res) => {
+  const g = q.get('SELECT * FROM gifs WHERE id=?', int(req.params.id));
+  if (!g) fail(404, 'not_found');
+  q.run('UPDATE gifs SET removed=1, public=0 WHERE id=?', g.id);
+  q.run('DELETE FROM gif_recent WHERE gif_id=?', g.id);
+  log(req, 'gif_delete', 'gif', g.id, g.url);
+  res.json({ ok: true });
+});
+
 // ---------- shikoyatlar ----------
 r.get('/reports', (_req, res) => {
   const rows = q.all(
@@ -343,8 +353,14 @@ r.get('/reports', (_req, res) => {
       if (x.target_type === 'user') targetUserId = x.target_id;
       else if (x.target_type === 'post') targetUserId = q.get('SELECT user_id FROM posts WHERE id=?', x.target_id)?.user_id ?? null;
       else if (x.target_type === 'comment') targetUserId = q.get('SELECT user_id FROM comments WHERE id=?', x.target_id)?.user_id ?? null;
+      let preview = '';
+      if (x.target_type === 'gif') {
+        const g = q.get('SELECT user_id, url, removed FROM gifs WHERE id=?', x.target_id);
+        targetUserId = g?.user_id ?? null;
+        preview = g && !g.removed ? g.url : '';
+      }
       return {
-        id: x.id, type: x.target_type, targetId: x.target_id, reason: x.reason, resolved: !!x.resolved, createdAt: x.created_at,
+        id: x.id, type: x.target_type, targetId: x.target_id, reason: x.reason, resolved: !!x.resolved, createdAt: x.created_at, preview,
         reporter: userMini(userById(x.user_id)), targetUser: targetUserId ? userMini(userById(targetUserId)) : null,
       };
     }),

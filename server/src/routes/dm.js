@@ -7,6 +7,7 @@ const {
   now, fail, auth, userMini, miniById, isBlockedEither, presence, push, serializePost, canSeeUser, int, str,
 } = require('../core');
 const { pushMessage } = require('../push');
+const gifs = require('./gifs');
 
 const r = express.Router();
 
@@ -141,7 +142,7 @@ r.post('/direct/:userId', (req, res) => {
 });
 
 // Xabarni boshqa chatlarga uzatish: {messageId, conversationIds?, userIds?} (ko'pi bilan 20 ta)
-const FORWARDABLE = ['text', 'image', 'video', 'voice', 'post', 'file', 'location'];
+const FORWARDABLE = ['text', 'image', 'video', 'voice', 'post', 'file', 'location', 'gif'];
 r.post('/forward', (req, res) => {
   const m = q.get('SELECT * FROM messages WHERE id=?', int(req.body.messageId));
   if (!m || !isMember(m.conv_id, req.uid)) fail(404, 'message_not_found');
@@ -245,7 +246,7 @@ r.get('/:id/messages', (req, res) => {
 r.post('/:id/messages', (req, res) => {
   const c = loadConv(req.uid, req.params.id);
   const b = req.body;
-  const kind = ['text', 'image', 'video', 'voice', 'post', 'like', 'file', 'location'].includes(b.kind) ? b.kind : 'text';
+  const kind = ['text', 'image', 'video', 'voice', 'post', 'like', 'file', 'location', 'gif'].includes(b.kind) ? b.kind : 'text';
   const text = str(b.text, 4000);
   const media = str(b.mediaUrl, 300);
   if (kind === 'text' && !text.trim()) fail(400, 'empty');
@@ -261,6 +262,11 @@ r.post('/:id/messages', (req, res) => {
     const lat = Number(m.lat), lng = Number(m.lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) fail(400, 'bad_location');
     meta = JSON.stringify({ lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, label: str(m.label, 120) });
+  } else if (kind === 'gif') {
+    // GIF kutubxonaga yoziladi (yuboruvchining "So'nggi"siga, foydalanish soni oshadi)
+    const m = b.meta || {};
+    const g = gifs.useGif(req.uid, media, m.w, m.h);
+    meta = JSON.stringify({ w: g.w, h: g.h, gifId: g.id });
   }
   let postId = null;
   if (kind === 'post') {

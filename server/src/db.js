@@ -316,6 +316,27 @@ db.exec(`CREATE TABLE IF NOT EXISTS story_answers (
   at INTEGER NOT NULL
 )`);
 db.exec('CREATE INDEX IF NOT EXISTS idx_story_answers ON story_answers(story_id, id)');
+// GIF kutubxonasi: foydalanuvchilar o'zi qo'shgan GIF'lar (tashqi xizmatga bog'liq emas)
+db.exec(`CREATE TABLE IF NOT EXISTS gifs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  url TEXT NOT NULL UNIQUE,
+  w INTEGER NOT NULL DEFAULT 0,
+  h INTEGER NOT NULL DEFAULT 0,
+  user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  tags TEXT NOT NULL DEFAULT '',
+  public INTEGER NOT NULL DEFAULT 0,
+  uses INTEGER NOT NULL DEFAULT 0,
+  removed INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_gifs_popular ON gifs(public, removed, uses DESC)');
+db.exec(`CREATE TABLE IF NOT EXISTS gif_recent (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  gif_id INTEGER NOT NULL REFERENCES gifs(id) ON DELETE CASCADE,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, gif_id)
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_gif_recent ON gif_recent(user_id, at DESC)');
 
 /** Bitta tranzaksiya ichida bajarish */
 function tx(fn) {

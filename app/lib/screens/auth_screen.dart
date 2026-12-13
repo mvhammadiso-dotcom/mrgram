@@ -23,6 +23,7 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _loading = false;
   bool _showPass = false;
   String? _error;
+  String? _netRaw;
   String? _info;
   String _pendingEmail = '';
   int _cooldown = 0;
@@ -84,7 +85,12 @@ class _AuthScreenState extends State<AuthScreen> {
     try {
       await fn();
     } catch (e) {
-      if (mounted) setState(() => _error = context.err(e));
+      if (mounted) {
+        setState(() {
+          _error = context.err(e);
+          _netRaw = e is ApiException && e.status == 0 ? Api.instance.lastNetError : null;
+        });
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -339,10 +345,24 @@ class _AuthScreenState extends State<AuthScreen> {
                         if (_error != null)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 10),
-                            child: Text(
-                              _error!,
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(color: Brand.like, fontWeight: FontWeight.w600, fontSize: 13),
+                            child: Column(
+                              children: [
+                                Text(
+                                  _error!,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(color: Brand.like, fontWeight: FontWeight.w600, fontSize: 13),
+                                ),
+                                // tarmoq xatosining asl matni: skrinshotda muammo qayerdaligi ko'rinadi
+                                if (_netRaw != null)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 4),
+                                    child: SelectableText(
+                                      _netRaw!,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(fontSize: 10.5, color: context.fgMuted),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         if (_info != null)

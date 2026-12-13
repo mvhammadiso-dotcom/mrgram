@@ -90,6 +90,21 @@ class _ConnectingScreenState extends State<ConnectingScreen> {
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13.5, height: 1.35, color: fg.withValues(alpha: 0.6)),
               ),
+              if (_tries >= 1 && Api.instance.lastNetError != null) ...[
+                const SizedBox(height: 14),
+                Text(
+                  context.t('net_${Api.netReason(Api.instance.lastNetError!)}'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, height: 1.35, fontWeight: FontWeight.w600, color: fg.withValues(alpha: 0.75)),
+                ),
+                const SizedBox(height: 6),
+                // asl xato matni — skrinshot yuborilsa, muammo qayerdaligi darhol ko'rinadi
+                SelectableText(
+                  Api.instance.lastNetError!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 10.5, height: 1.3, color: fg.withValues(alpha: 0.4)),
+                ),
+              ],
               const Spacer(flex: 2),
               GlassButton(label: context.t('retry'), loading: _busy, onTap: _busy ? null : _try),
               const SizedBox(height: 6),

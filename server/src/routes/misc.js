@@ -156,10 +156,11 @@ r.get('/search', (req, res) => {
 
 // ---------- shikoyat ----------
 r.post('/report', (req, res) => {
-  const type = ['post', 'comment', 'user', 'story', 'message'].includes(req.body.type) ? req.body.type : null;
+  const type = ['post', 'comment', 'user', 'story', 'message', 'gif'].includes(req.body.type) ? req.body.type : null;
   if (!type) fail(400, 'bad_type');
   q.run('INSERT INTO reports(user_id,target_type,target_id,reason,created_at) VALUES(?,?,?,?,?)',
     req.uid, type, int(req.body.id), str(req.body.reason, 300), now());
+  if (type === 'gif') require('./gifs').reported(int(req.body.id));
   res.json({ ok: true });
 });
 

@@ -658,3 +658,59 @@ test('chat: fayl va joylashuv yuborish, uzatish', async () => {
   assert.equal(messageBody('uz', { kind: 'file', meta: JSON.stringify({ name: 'a.pdf' }) }), '📎 a.pdf');
   assert.equal(messageBody('ru', { kind: 'location' }), '📍 Местоположение');
 });
+
+test('GIF kutubxonasi: qo\'shish, yuborish, qidiruv, mashhur, shikoyat', async () => {
+  const reg = async (u) => (await api('POST', '/api/auth/register', null, { username: u, password: 'secret12', email: `${u}@gf.uz`, phone: ph() }));
+  const a = await reg('gifuser1');
+  const b = await reg('gifuser2');
+  const gifBytes = Buffer.from('GIF89a\x02\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x00\x00\x00\x00\x00,\x00\x00\x00\x00\x02\x00\x01\x00\x00\x02\x02D\x01\x00;', 'latin1');
+  const up = await api('POST', '/api/media', a.token, gifBytes, { 'Content-Type': 'image/gif' });
+  assert.match(up.url, /\.gif$/);
+  // boshqa turdagi media GIF bo'la olmaydi
+  const pdf = await api('POST', '/api/media', a.token, Buffer.from('%PDF'), { 'Content-Type': 'application/pdf' });
+  assert.equal((await api('POST', '/api/gifs', a.token, { url: pdf.url })).error, 'bad_media');
+  // umumiy kutubxonaga qo'shish (teglar bilan)
+  const add = await api('POST', '/api/gifs', a.token, { url: up.url, w: 2, h: 1, tags: '#Kulgi, salom,  ', public: true });
+  assert.deepEqual([add.gif.tags, add.gif.public, add.gif.mine, add.gif.w], ['kulgi, salom', true, true, 2]);
+  // shaxsiy GIF: faqat egasiga ko'rinadi
+  const up2 = await api('POST', '/api/media', a.token, gifBytes, { 'Content-Type': 'image/gif' });
+  await api('POST', '/api/gifs', a.token, { url: up2.url, tags: 'kulgi maxfiy', public: false });
+  const sb = (await api('GET', '/api/gifs?q=KULGI', b.token)).gifs;
+  assert.deepEqual(sb.map((g) => g.url), [up.url], 'b faqat umumiy GIF\'ni topadi');
+  assert.equal((await api('GET', '/api/gifs?q=kulgi', a.token)).gifs.length, 2);
+  assert.equal((await api('GET', '/api/gifs?q=%25', b.token)).gifs.length, 0, '% belgisi hammasini ochib bermaydi');
+  // yuborish: xabar turi gif, "So'nggi"ga tushadi, mashhurlik oshadi
+  const conv = (await api('POST', `/api/dm/direct/${b.user.id}`, a.token)).conversation;
+  const m = await api('POST', `/api/dm/${conv.id}/messages`, b.token, { kind: 'gif', mediaUrl: up.url, meta: { w: 2, h: 1 } });
+  assert.equal(m.message.kind, 'gif');
+  assert.deepEqual([m.message.meta.w, m.message.meta.h, m.message.meta.gifId], [2, 1, add.gif.id]);
+  assert.equal((await api('POST', `/api/dm/${conv.id}/messages`, b.token, { kind: 'gif', mediaUrl: '/media/../db.sqlite' })).error, 'bad_media');
+  const recent = (await api('GET', '/api/gifs?tab=recent', b.token)).gifs;
+  assert.deepEqual(recent.map((g) => [g.url, g.mine]), [[up.url, false]]);
+  const pop = (await api('GET', '/api/gifs?tab=popular', b.token)).gifs;
+  assert.deepEqual(pop.map((g) => g.url), [up.url], 'shaxsiy GIF mashhurda chiqmaydi');
+  // boshqaning GIF'ini saqlash uning teg/umumiyligini o'zgartirmaydi
+  const saved = await api('POST', '/api/gifs', b.token, { url: up.url, tags: 'buzish', public: false });
+  assert.deepEqual([saved.gif.tags, saved.gif.public, saved.gif.mine], ['kulgi, salom', true, false]);
+  assert.equal((await api('DELETE', `/api/gifs/${add.gif.id}`, b.token)).status, 404, 'boshqaning GIF\'ini o\'chira olmaydi');
+  // uzatish mumkin
+  const c = await reg('gifuser3');
+  const fw = await api('POST', '/api/dm/forward', a.token, { messageId: m.message.id, userIds: [c.user.id] });
+  assert.equal(fw.status, 200);
+  // 3 xil odam shikoyat qilsa — umumiy kutubxonadan olinadi
+  const d = await reg('gifuser4');
+  for (const u of [b, c, c, d]) await api('POST', '/api/report', u.token, { type: 'gif', id: add.gif.id, reason: 'spam' });
+  assert.equal((await api('GET', '/api/gifs?tab=popular', b.token)).gifs.length, 0);
+  assert.equal((await api('GET', '/api/gifs?q=kulgi', a.token)).gifs.length, 2, 'egasida qoladi');
+  // admin shikoyatda GIF'ni ko'radi va o'chira oladi
+  const adm = (await api('POST', '/api/auth/login', null, { login: 'o', password: process.env.ADMIN_PASSWORD })).token;
+  const rep = (await api('GET', '/api/admin/reports', adm)).reports.find((x) => x.type === 'gif');
+  assert.deepEqual([rep.preview, rep.targetUser.username], [up.url, 'gifuser1']);
+  assert.equal((await api('DELETE', `/api/admin/gifs/${add.gif.id}`, adm)).ok, true);
+  assert.equal((await api('GET', '/api/gifs?q=kulgi', a.token)).gifs.length, 1);
+  // egasi o'chirsa — hech kimning ro'yxatida chiqmaydi
+  await api('DELETE', `/api/gifs/${add.gif.id}`, a.token);
+  assert.equal((await api('GET', '/api/gifs?tab=recent', b.token)).gifs.length, 0);
+  const { messageBody } = require('../src/push');
+  assert.equal(messageBody('en', { kind: 'gif' }), '🎞️ GIF');
+});

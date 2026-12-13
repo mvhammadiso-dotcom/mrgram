@@ -17,9 +17,12 @@ String get kDefaultApiUrl {
 }
 
 class ApiException implements Exception {
-  ApiException(this.status, this.code);
+  ApiException(this.status, this.code, [this.detail]);
   final int status;
   final String code;
+
+  /// Tarmoq xatosining sababi (dns, tls, reset, refused, offline, timeout, other) — foydalanuvchiga ko'rsatiladi
+  final String? detail;
   @override
   String toString() => 'ApiException($status, $code)';
 }
@@ -34,6 +37,28 @@ class Api {
 
   /// Sessiya tugaganda (401) chaqiriladi
   void Function()? onUnauthorized;
+
+  /// Oxirgi tarmoq xatosining asl matni (muammoni aniqlash uchun ulanish oynasida kichik qilib ko'rsatiladi)
+  String? lastNetError;
+
+  /// Tarmoq xatosi turini aniqlash. dart:io web'da yo'q, shuning uchun xato matni bo'yicha.
+  static String netReason(Object e) {
+    final s = e.toString();
+    if (s.contains('Failed host lookup') || s.contains('No address associated') || s.contains('nodename nor servname')) return 'dns';
+    if (s.contains('Handshake') || s.contains('CERTIFICATE') || s.contains('TlsException') || s.contains('WRONG_VERSION')) return 'tls';
+    if (s.contains('Network is unreachable') || s.contains('No route to host')) return 'offline';
+    if (s.contains('Connection refused')) return 'refused';
+    if (s.contains('Connection reset') || s.contains('Connection closed') || s.contains('Broken pipe')) return 'reset';
+    if (s.contains('timed out') || s.contains('TimeoutException') || e is TimeoutException) return 'timeout';
+    return 'other';
+  }
+
+  ApiException _netError(Object e) {
+    final reason = netReason(e);
+    final raw = e.toString().replaceAll(RegExp(r'\s+'), ' ');
+    lastNetError = raw.length > 180 ? '${raw.substring(0, 180)}…' : raw;
+    return ApiException(0, reason == 'timeout' ? 'timeout' : 'network', reason);
+  }
 
   Future<void> load() async {
     final p = await SharedPreferences.getInstance();
@@ -109,20 +134,25 @@ class Api {
     );
   }
 
-  Future<Map<String, dynamic>> _send(Future<http.Response> Function() fn) async {
+  Future<Map<String, dynamic>> _send(Future<http.Response> Function() fn, {bool retry = false}) async {
     try {
       final r = await fn().timeout(const Duration(seconds: 30));
-      return await _handle(r);
+      final data = await _handle(r);
+      lastNetError = null;
+      return data;
     } on ApiException {
       rethrow;
-    } on TimeoutException {
-      throw ApiException(0, 'timeout');
-    } catch (_) {
-      throw ApiException(0, 'network');
+    } catch (e) {
+      // o'qish so'rovlari (GET) mobil internet bir zum uzilganda bir marta qayta yuboriladi
+      if (retry && e is! TimeoutException) {
+        await Future<void>.delayed(const Duration(milliseconds: 1200));
+        return _send(fn);
+      }
+      throw _netError(e);
     }
   }
 
-  Future<Map<String, dynamic>> get(String path, [Map<String, dynamic>? query]) => _send(() => _client.get(_uri(path, query), headers: _headers));
+  Future<Map<String, dynamic>> get(String path, [Map<String, dynamic>? query]) => _send(() => _client.get(_uri(path, query), headers: _headers), retry: true);
   Future<Map<String, dynamic>> post(String path, [Object? body]) => _send(() => _client.post(_uri(path), headers: _headers, body: jsonEncode(body ?? {})));
   Future<Map<String, dynamic>> patch(String path, [Object? body]) => _send(() => _client.patch(_uri(path), headers: _headers, body: jsonEncode(body ?? {})));
   Future<Map<String, dynamic>> delete(String path, [Object? body]) => _send(() => _client.delete(_uri(path), headers: _headers, body: jsonEncode(body ?? {})));
@@ -136,8 +166,8 @@ class Api {
       return await _handle(r);
     } on ApiException {
       rethrow;
-    } catch (_) {
-      throw ApiException(0, 'network');
+    } catch (e) {
+      throw _netError(e);
     }
   }
 

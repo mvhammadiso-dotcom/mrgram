@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'api.dart';
 import 'app_state.dart';
 
 /// Tarjimalar. Yangi til qo'shish uchun: _t ga yangi ustun qo'shing va kLanguages ga yozing.
@@ -409,6 +410,30 @@ const Map<String, List<String>> _t = {
     'Нет связи с сервером. Проверьте интернет и повторите попытку',
     'Cannot reach the server. Check your connection and try again',
   ],
+  // tarmoq xatosining sababi (muammo telefonda, provayderda yoki serverda ekanini bilish uchun)
+  'net_dns': [
+    "Sabab: telefon server manzilini topa olmadi (DNS). Boshqa internet yoki VPN bilan urinib ko'ring",
+    'Причина: телефон не нашёл адрес сервера (DNS). Попробуйте другую сеть или VPN',
+    "Reason: the phone couldn't look up the server address (DNS). Try another network or a VPN",
+  ],
+  'net_tls': [
+    "Sabab: xavfsiz ulanish (TLS) uzildi — internet provayderi to'sayotgan bo'lishi mumkin",
+    'Причина: защищённое соединение (TLS) прервано — возможно, его блокирует провайдер',
+    'Reason: the secure (TLS) connection was cut — your provider may be blocking it',
+  ],
+  'net_reset': [
+    "Sabab: ulanish o'rtada uzildi — internet provayderi to'sayotgan bo'lishi mumkin",
+    'Причина: соединение оборвалось — возможно, его блокирует провайдер',
+    'Reason: the connection was cut — your provider may be blocking it',
+  ],
+  'net_refused': [
+    'Sabab: server ulanishni qabul qilmadi (qayta ishga tushayotgan bo\'lishi mumkin)',
+    'Причина: сервер не принял соединение (возможно, перезапускается)',
+    'Reason: the server refused the connection (it may be restarting)',
+  ],
+  'net_offline': ["Sabab: telefonda internet yo'q", 'Причина: на телефоне нет интернета', 'Reason: the phone has no internet'],
+  'net_timeout': ['Sabab: server 30 soniyada javob bermadi', 'Причина: сервер не ответил за 30 секунд', "Reason: the server didn't answer within 30 seconds"],
+  'net_other': ["Sabab: noma'lum tarmoq xatosi", 'Причина: неизвестная ошибка сети', 'Reason: unknown network error'],
   'e_maintenance': [
     "Server yangilanmoqda, bir necha soniyadan keyin qayta urinib ko'ring",
     'Сервер обновляется, повторите через несколько секунд',
@@ -622,7 +647,10 @@ extension I18nX on BuildContext {
   String err(Object e) {
     final code = e.toString().contains('ApiException') ? RegExp(r', (\w+)\)').firstMatch(e.toString())?.group(1) : null;
     if (code == null) return t('error');
-    if (code == 'network' || code == 'timeout') return t('e_network');
+    if (code == 'network' || code == 'timeout') {
+      final d = e is ApiException ? e.detail : null;
+      return d == null ? t('e_network') : '${t('e_network')}\n${t('net_$d')}';
+    }
     final k = 'e_$code';
     final s = t(k);
     return s == k ? t('error') : s;

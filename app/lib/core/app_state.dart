@@ -95,6 +95,9 @@ class AppState extends ChangeNotifier {
         if (e.status == 401) await Api.instance.setToken(null);
         // tarmoq yo'q bo'lsa — token saqlanadi, keyinroq qayta urinib ko'riladi
         if (e.status == 0) me = null;
+      } catch (e) {
+        me = null;
+        Api.instance.lastNetError = '$e';
       }
     }
     ready = true;
@@ -145,6 +148,10 @@ class AppState extends ChangeNotifier {
         await Api.instance.setToken(null);
         notifyListeners();
       }
+      return false;
+    } catch (e) {
+      // kutilmagan javob — token saqlanadi, keyingi urinishda yana tekshiriladi
+      Api.instance.lastNetError = '$e';
       return false;
     }
   }
