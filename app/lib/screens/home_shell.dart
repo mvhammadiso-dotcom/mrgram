@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -79,10 +80,25 @@ class HomeShellState extends State<HomeShell> {
       }
       _askOnce();
     });
+    _prebuild();
+  }
+
+  /// Pastki menyu sekin tuyulmasligi uchun: bo'limlar bosilgan zahoti emas, ilova ochilgach
+  /// birin-ketin (har biri alohida kadrda) oldindan quriladi — bosilganda tayyor turadi.
+  Timer? _prebuildTimer;
+  void _prebuild([int step = 0]) {
+    const order = [_inbox, _profile, _explore, _reels];
+    if (step >= order.length) return;
+    _prebuildTimer = Timer(Duration(milliseconds: step == 0 ? 1500 : 700), () {
+      if (!mounted) return;
+      if (!_built.contains(order[step])) setState(() => _built.add(order[step]));
+      _prebuild(step + 1);
+    });
   }
 
   @override
   void dispose() {
+    _prebuildTimer?.cancel();
     if (Notifier.onTap == _onNotificationTap) Notifier.onTap = null;
     for (final h in _heroes) {
       h.dispose();

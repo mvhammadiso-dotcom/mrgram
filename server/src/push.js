@@ -88,6 +88,11 @@ const T = {
   n_verify_new: ['tasdiqlash arizasi yubordi', 'отправил(а) заявку на подтверждение', 'sent a verification request'],
   n_support_reply: ["Support shikoyatingizga javob berdi:", 'Поддержка ответила на вашу жалобу:', 'Support replied to your report:'],
   n_report_new: ['shikoyat yubordi', 'отправил(а) жалобу', 'sent a report'],
+  n_repost: ['postingizni repost qildi', 'сделал(а) репост вашей публикации', 'reposted your post'],
+  n_collab_invite: ['sizni postga hamkor sifatida taklif qildi', 'пригласил(а) вас в соавторы публикации', 'invited you to collaborate on a post'],
+  n_collab_accept: ['hamkorlik taklifingizni qabul qildi', 'принял(а) ваше приглашение в соавторы', 'accepted your collaboration invite'],
+  n_story_collab: ["sizni story'ga hamkor sifatida taklif qildi", 'пригласил(а) вас в соавторы истории', 'invited you to collaborate on a story'],
+  n_note_like: ['zametkangizni yoqtirdi', 'нравится ваша заметка', 'liked your note'],
   sent_photo: ['Rasm yubordi', 'Отправил(а) фото', 'Sent a photo'],
   sent_video: ['Video yubordi', 'Отправил(а) видео', 'Sent a video'],
   sent_voice: ['Ovozli xabar', 'Голосовое сообщение', 'Voice message'],
@@ -96,6 +101,11 @@ const T = {
   sent_location: ['Joylashuv', 'Местоположение', 'Location'],
   sent_gif: ['GIF', 'GIF', 'GIF'],
   replied_story: ["Story'ga javob berdi", 'Ответил(а) на историю', 'Replied to a story'],
+  replied_note: ['Zametkangizga javob berdi', 'Ответил(а) на вашу заметку', 'Replied to your note'],
+  mentioned_story: ["Sizni story'da belgiladi", 'Упомянул(а) вас в истории', 'Mentioned you in their story'],
+  collab_post: ['Postga hamkorlik taklifi', 'Приглашение в соавторы публикации', 'Collaboration invite for a post'],
+  collab_story: ["Story'ga hamkorlik taklifi", 'Приглашение в соавторы истории', 'Collaboration invite for a story'],
+  sent_once: ['Bir marta ko‘riladigan media', 'Медиа для однократного просмотра', 'View-once media'],
 };
 const LANGS = ['uz', 'ru', 'en'];
 const tr = (lang, key) => (T[key] || [key])[Math.max(0, LANGS.indexOf(lang))] || key;
@@ -111,9 +121,9 @@ function notificationBody(lang, actor, type, text) {
 function messageBody(lang, m) {
   switch (m.kind) {
     case 'image':
-      return tr(lang, 'sent_photo');
+      return m.view_limit ? tr(lang, 'sent_once') : tr(lang, 'sent_photo');
     case 'video':
-      return tr(lang, 'sent_video');
+      return m.view_limit ? tr(lang, 'sent_once') : tr(lang, 'sent_video');
     case 'voice':
       return tr(lang, 'sent_voice');
     case 'post':
@@ -131,6 +141,14 @@ function messageBody(lang, m) {
       return '❤️';
     case 'story_reply':
       return `${tr(lang, 'replied_story')}: ${m.text || ''}`;
+    case 'note_reply':
+      return `${tr(lang, 'replied_note')}: ${m.text || ''}`;
+    case 'story_mention':
+      return tr(lang, 'mentioned_story');
+    case 'collab_invite':
+      return tr(lang, 'collab_post');
+    case 'story_collab':
+      return tr(lang, 'collab_story');
     default:
       return m.text || '';
   }

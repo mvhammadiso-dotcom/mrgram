@@ -40,10 +40,22 @@ class User {
     this.groupPolicy = 'everyone',
     this.mentionPolicy = 'everyone',
     this.staff = false,
+    this.storyMax = 0,
+    this.note,
+    this.collabStatus = '',
   });
 
   final int id;
   String username;
+
+  /// eng oxirgi faol story raqami: shu (yoki undan kattasi) ko'rilgan bo'lsa halqa kulrang bo'ladi
+  int storyMax;
+
+  /// 24 soatlik zametka (profil avatari ustidagi pufak)
+  Note? note;
+
+  /// hamkorlar ro'yxatida: pending | accepted
+  String collabStatus;
   String name;
   String avatar;
   bool verified;
@@ -126,7 +138,61 @@ class User {
     groupPolicy: j['groupPolicy'] == null ? 'everyone' : _s(j['groupPolicy']),
     mentionPolicy: j['mentionPolicy'] == null ? 'everyone' : _s(j['mentionPolicy']),
     staff: _b(j['staff']),
+    storyMax: _i(j['storyMax']),
+    note: j['note'] is Map ? Note.fromJson((j['note'] as Map).cast<String, dynamic>()) : null,
+    collabStatus: _s(j['status']),
   );
+}
+
+/// 24 soatlik zametka: qisqa matn, pufak rangi, emoji, GIF va joylashuv
+class Note {
+  Note({
+    required this.user,
+    this.text = '',
+    this.color = '',
+    this.emoji = '',
+    this.gifUrl = '',
+    this.gifW = 0,
+    this.gifH = 0,
+    this.location = '',
+    this.liked = false,
+    this.audience = 'mutual',
+    this.likeCount = 0,
+    this.createdAt = 0,
+    this.expiresAt = 0,
+  });
+  final User user;
+  final String text;
+
+  /// #RRGGBB yoki bo'sh (oddiy shisha pufak)
+  final String color;
+  final String emoji;
+  final String gifUrl;
+  final int gifW, gifH;
+  final String location;
+  bool liked;
+  final String audience;
+  int likeCount;
+  final int createdAt;
+  final int expiresAt;
+  factory Note.fromJson(Json j) {
+    final g = j['gif'] is Map ? (j['gif'] as Map).cast<String, dynamic>() : const <String, dynamic>{};
+    return Note(
+      user: j['user'] is Map ? User.fromJson((j['user'] as Map).cast<String, dynamic>()) : User(id: 0, username: ''),
+      text: _s(j['text']),
+      color: _s(j['color']),
+      emoji: _s(j['emoji']),
+      gifUrl: _s(g['url']),
+      gifW: _i(g['w']),
+      gifH: _i(g['h']),
+      location: _s(j['location']),
+      liked: _b(j['liked']),
+      audience: j['audience'] == null ? 'mutual' : _s(j['audience']),
+      likeCount: _i(j['likeCount']),
+      createdAt: _i(j['createdAt']),
+      expiresAt: _i(j['expiresAt']),
+    );
+  }
 }
 
 class MediaItem {
@@ -167,11 +233,24 @@ class Post {
     required this.archived,
     required this.pinned,
     required this.createdAt,
+    this.repostCount = 0,
+    this.reposted = false,
+    this.repostedBy = const [],
+    this.collabs = const [],
   });
 
   final int id;
   final String type;
   final User user;
+
+  /// repostlar soni, men repost qilganmanmi, obuna bo'lganlarimdan kimlar repost qilgan
+  int repostCount;
+  bool reposted;
+  List<User> repostedBy;
+
+  /// hamkor mualliflar (tasdiqlaganlar; muallifga — kutilayotganlar ham)
+  List<User> collabs;
+  List<User> get acceptedCollabs => collabs.where((u) => u.collabStatus != 'pending').toList();
   String caption;
   String location;
   final List<MediaItem> media;
@@ -217,9 +296,17 @@ class Post {
     archived: _b(j['archived']),
     pinned: _b(j['pinned']),
     createdAt: _i(j['createdAt']),
+    repostCount: _i(j['repostCount']),
+    reposted: _b(j['reposted']),
+    repostedBy: _l(j['repostedBy']).map(User.fromJson).toList(),
+    collabs: _l(j['collabs']).map(User.fromJson).toList(),
   );
 
   void apply(Post o) {
+    repostCount = o.repostCount;
+    reposted = o.reposted;
+    repostedBy = o.repostedBy;
+    collabs = o.collabs;
     likeCount = o.likeCount;
     commentCount = o.commentCount;
     viewCount = o.viewCount;
@@ -290,9 +377,21 @@ class Story {
     this.post,
     this.layers = const [],
     this.answerCount,
+    this.origin,
+    this.collabs = const [],
+    this.mentionsMe = false,
   });
   final int id;
   final String url;
+
+  /// boshqaning story'sidan qo'shilgan (belgilangan yoki hamkor): asl story va uning egasi
+  final StoryOrigin? origin;
+
+  /// hamkor mualliflar ("a va b")
+  final List<User> collabs;
+
+  /// shu story'da meni belgilashgan — "Story'ingizga qo'shish" tugmasi
+  final bool mentionsMe;
   final String kind;
   final String thumb;
 
@@ -327,7 +426,21 @@ class Story {
     answerCount: j['answerCount'] == null ? null : _i(j['answerCount']),
     thumb: _s(j['thumb']),
     post: j['post'] is Map ? StoryPost.fromJson((j['post'] as Map).cast<String, dynamic>()) : null,
+    origin: j['origin'] is Map ? StoryOrigin.fromJson((j['origin'] as Map).cast<String, dynamic>()) : null,
+    collabs: _l(j['collabs']).map(User.fromJson).toList(),
+    mentionsMe: _b(j['mentionsMe']),
   );
+}
+
+class StoryOrigin {
+  StoryOrigin({required this.id, required this.kind, required this.user});
+  final int id;
+
+  /// mention | collab
+  final String kind;
+  final User? user;
+  factory StoryOrigin.fromJson(Json j) =>
+      StoryOrigin(id: _i(j['id']), kind: _s(j['kind']), user: j['user'] is Map ? User.fromJson((j['user'] as Map).cast<String, dynamic>()) : null);
 }
 
 class StoryPost {
@@ -412,9 +525,23 @@ class Message {
     this.edited = false,
     this.forwarded = false,
     this.meta,
+    this.viewLimit = 0,
+    this.viewsLeft = 0,
+    this.opened = 0,
+    this.collabStatus,
   });
   final int id;
   final int conversationId;
+
+  /// 1/2/5 marta ko'riladigan rasm/video (0 — doimiy). Manzil faqat ochilganda beriladi.
+  final int viewLimit;
+  int viewsLeft;
+
+  /// yuboruvchiga: necha kishi ochgan; qabul qiluvchiga: o'zi ochganmi (1/0)
+  final int opened;
+
+  /// hamkorlik taklifi kartasi: pending / accepted / declined
+  final String? collabStatus;
   final int userId;
   String kind;
   String text;
@@ -444,6 +571,10 @@ class Message {
     edited: j['edited'] == true,
     forwarded: j['forwarded'] == true,
     meta: j['meta'] is Map ? (j['meta'] as Map).cast<String, dynamic>() : null,
+    viewLimit: j['viewLimit'] == null ? 0 : _i(j['viewLimit']),
+    viewsLeft: j['viewsLeft'] == null ? 0 : _i(j['viewsLeft']),
+    opened: j['opened'] == null ? 0 : _i(j['opened']),
+    collabStatus: j['collabStatus'] as String?,
   );
 }
 

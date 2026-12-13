@@ -415,6 +415,64 @@ db.exec(`CREATE TABLE IF NOT EXISTS gif_recent (
 )`);
 db.exec('CREATE INDEX IF NOT EXISTS idx_gif_recent ON gif_recent(user_id, at DESC)');
 
+// chat: bir/ikki/besh marta ko'riladigan rasm va video (0 — doimiy)
+addColumn('messages', 'view_limit', 'INTEGER NOT NULL DEFAULT 0');
+db.exec(`CREATE TABLE IF NOT EXISTS message_views (
+  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  count INTEGER NOT NULL DEFAULT 0,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (message_id, user_id)
+)`);
+// repostlar: boshqa odamning posti/reeli o'z profilining "Repostlar" bo'limiga
+db.exec(`CREATE TABLE IF NOT EXISTS reposts (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, post_id)
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_reposts_post ON reposts(post_id, created_at DESC)');
+db.exec('CREATE INDEX IF NOT EXISTS idx_reposts_user ON reposts(user_id, created_at DESC)');
+// hamkorlikdagi post: muallif belgilaydi, taklif qilingan tasdiqlasa — post uning profilida ham chiqadi
+db.exec(`CREATE TABLE IF NOT EXISTS post_collabs (
+  post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (post_id, user_id)
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_post_collabs_user ON post_collabs(user_id, status)');
+// hamkorlikdagi story va eslatilgan story'ni o'z story'siga qo'shish: asl story — origin_id
+addColumn('stories', 'origin_id', 'INTEGER');
+addColumn('stories', 'origin_kind', "TEXT NOT NULL DEFAULT ''");
+db.exec(`CREATE TABLE IF NOT EXISTS story_collabs (
+  story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'pending',
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (story_id, user_id)
+)`);
+// 24 soatlik zametkalar (inbox tepasida va profil rasmi ustida pufakcha)
+db.exec(`CREATE TABLE IF NOT EXISTS notes (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  text TEXT NOT NULL DEFAULT '',
+  color TEXT NOT NULL DEFAULT '',
+  emoji TEXT NOT NULL DEFAULT '',
+  gif_url TEXT NOT NULL DEFAULT '',
+  gif_w INTEGER NOT NULL DEFAULT 0,
+  gif_h INTEGER NOT NULL DEFAULT 0,
+  location TEXT NOT NULL DEFAULT '',
+  audience TEXT NOT NULL DEFAULT 'mutual',
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+)`);
+db.exec(`CREATE TABLE IF NOT EXISTS note_likes (
+  owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, user_id)
+)`);
+
 /** Bitta tranzaksiya ichida bajarish */
 function tx(fn) {
   db.exec('BEGIN');

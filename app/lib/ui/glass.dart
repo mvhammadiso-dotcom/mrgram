@@ -10,6 +10,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
 import '../core/models.dart';
+import '../core/story_seen.dart';
+import '../screens/story_viewer.dart' show openUserStories;
 import 'liquid_glass.dart';
 
 /// mrgram ranglari: monoxrom (AMOLED qora / toza oq). Rang faqat ma'no uchun:
@@ -1299,9 +1301,23 @@ class NetImage extends StatelessWidget {
   }
 }
 
-/// Avatar: story bo'lsa atrofida gradient halqa (ko'rilmagan) yoki kulrang (ko'rilgan)
+/// Avatar: story bo'lsa atrofida gradient halqa (ko'rilmagan) yoki kulrang (ko'rilgan).
+/// Halqa bo'lsa, avatar bosilganda shu odamning story'lari ochiladi (izoh, reels, chat, ro'yxatlar — hamma joyda);
+/// halqa bo'lmasa — [onTap] (odatda profil).
 class Avatar extends StatelessWidget {
-  const Avatar({super.key, required this.user, this.size = 40, this.ring, this.onTap, this.closeFriends = false, this.reserveRing = false});
+  const Avatar({
+    super.key,
+    required this.user,
+    this.size = 40,
+    this.ring,
+    this.onTap,
+    this.closeFriends = false,
+    this.reserveRing = false,
+    this.openStory = true,
+  });
+
+  /// false — bosilganda story ochilmaydi, faqat [onTap] (story qatori, profil sarlavhasi o'zi boshqaradi)
+  final bool openStory;
   final User? user;
   final double size;
 
@@ -1316,7 +1332,16 @@ class Avatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final u = user;
-    final ringState = ring ?? u?.story ?? 'none';
+    final given = ring ?? u?.story ?? 'none';
+    // ko'rilmagan halqa: shu yerda ko'rilishi bilan kulrangga o'tadi
+    if (given == 'unseen' && u != null) {
+      return ValueListenableBuilder<int>(valueListenable: StorySeen.version, builder: (context, _, _) => _build(context, StorySeen.ring(u, given)));
+    }
+    return _build(context, given);
+  }
+
+  Widget _build(BuildContext context, String ringState) {
+    final u = user;
     final inner = ClipOval(
       child: SizedBox(
         width: size,
@@ -1358,6 +1383,13 @@ class Avatar extends StatelessWidget {
         ),
       );
     }
+    final story = openStory && ringState != 'none' && u != null && u.id > 0;
+    if (story) {
+      return GestureDetector(
+        onTap: () => openUserStories(context, u, orElse: onTap),
+        child: w,
+      );
+    }
     if (onTap == null) return w;
     return GestureDetector(onTap: onTap, child: w);
   }
@@ -1391,7 +1423,10 @@ Gradient storyRing(BuildContext context) => const SweepGradient(
 );
 
 /// Pastdan chiqadigan liquid glass panel
-Future<T?> showGlassSheet<T>(BuildContext context, Widget Function(BuildContext) builder, {bool full = false, String? title}) {
+///
+/// [plain] — ichida doim o'ynaydigan GIF/video ko'p bo'lsa (GIF tanlash), orqa fonni o'qimaydigan
+/// oddiy shisha ishlatiladi; qolgan barcha oynalar — haqiqiy liquid glass.
+Future<T?> showGlassSheet<T>(BuildContext context, Widget Function(BuildContext) builder, {bool full = false, String? title, bool plain = false}) {
   return showModalBottomSheet<T>(
     context: context,
     useRootNavigator: true,
@@ -1406,8 +1441,8 @@ Future<T?> showGlassSheet<T>(BuildContext context, Widget Function(BuildContext)
       curve: Curves.easeOutCubic,
       reverseCurve: Curves.easeInCubic,
     ),
-    // katta oyna: orqa fonni o'qimaydigan shisha (ichida GIF/video o'ynasa ham har kadrda qayta hisoblanmaydi)
     builder: (ctx) => PlainGlassScope(
+      plain: plain,
       child: Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
         child: _Jelly(
@@ -1578,34 +1613,54 @@ Future<void> showGlassMenu(BuildContext anchor, List<SheetAction?> actions) {
   final openUp = pos.dy > screen.height * 0.6;
   final top = openUp ? null : pos.dy + 4;
   final bottom = openUp ? screen.height - pos.dy + (box?.size.height ?? 0) + 4 : null;
+  final align = openUp ? Alignment.bottomRight : Alignment.topRight;
   return showGeneralDialog(
     context: anchor,
     barrierDismissible: true,
     barrierLabel: 'menu',
     barrierColor: Colors.black.withValues(alpha: anchor.isDark ? 0.25 : 0.06),
     transitionDuration: const Duration(milliseconds: 560),
-    // menyu tugmadan tomchidek oqib chiqadi: avval eniga, keyin bo'yiga yoyiladi va tebranib to'xtaydi
+    // butun ekran emas — faqat menyuning o'zi tugma burchagidan tomchidek oqib chiqadi:
+    // avval eniga, keyin bo'yiga yoyiladi va tebranib to'xtaydi. Shishaga shaffoflik berilmaydi
+    // (aks holda liquid glass kulrang qutiga aylanadi) — faqat ichidagi yozuvlar asta paydo bo'ladi.
+    transitionBuilder: (ctx, anim, _, child) => child,
     pageBuilder: (ctx, anim, _) => Stack(
       children: [
         Positioned(
           top: top,
           bottom: bottom,
           right: fromRight,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: math.min(280, screen.width - 32), maxHeight: screen.height * 0.7),
-            child: Material(
-              type: MaterialType.transparency,
-              child: Glass(
-                radius: 22,
-                blur: 24,
-                strength: 1.5,
-                child: IntrinsicWidth(
-                  child: FadeTransition(
-                    opacity: CurvedAnimation(
-                      parent: anim,
-                      curve: const Interval(0.22, 0.62, curve: Curves.easeOut),
+          child: AnimatedBuilder(
+            animation: anim,
+            builder: (context, child) {
+              final opening = anim.status == AnimationStatus.forward || anim.status == AnimationStatus.completed;
+              final double sx, sy;
+              if (opening) {
+                sx = _menuX.transform(anim.value);
+                sy = _menuY.transform(anim.value);
+              } else {
+                sx = sy = Curves.easeInCubic.transform(anim.value);
+              }
+              if (anim.value <= 0.001) return const SizedBox.shrink();
+              return Transform(alignment: align, transform: Matrix4.diagonal3Values(0.18 + 0.82 * sx, 0.1 + 0.9 * sy, 1), child: child);
+            },
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: math.min(280, screen.width - 32), maxHeight: screen.height * 0.7),
+              child: Material(
+                type: MaterialType.transparency,
+                child: Glass(
+                  radius: 22,
+                  blur: 24,
+                  strength: 1.5,
+                  child: IntrinsicWidth(
+                    child: FadeTransition(
+                      opacity: CurvedAnimation(
+                        parent: anim,
+                        curve: const Interval(0.2, 0.6, curve: Curves.easeOut),
+                        reverseCurve: const Interval(0.5, 1, curve: Curves.easeIn),
+                      ),
+                      child: SingleChildScrollView(padding: const EdgeInsets.symmetric(vertical: 6), child: _actionList(ctx, actions)),
                     ),
-                    child: SingleChildScrollView(padding: const EdgeInsets.symmetric(vertical: 6), child: _actionList(ctx, actions)),
                   ),
                 ),
               ),
@@ -1614,27 +1669,6 @@ Future<void> showGlassMenu(BuildContext anchor, List<SheetAction?> actions) {
         ),
       ],
     ),
-    transitionBuilder: (ctx, anim, _, child) {
-      final align = openUp ? Alignment.bottomRight : Alignment.topRight;
-      return AnimatedBuilder(
-        animation: anim,
-        child: child,
-        builder: (context, child) {
-          final opening = anim.status == AnimationStatus.forward || anim.status == AnimationStatus.completed;
-          final double sx, sy;
-          if (opening) {
-            sx = _menuX.transform(anim.value);
-            sy = _menuY.transform(anim.value);
-          } else {
-            sx = sy = Curves.easeInCubic.transform(anim.value);
-          }
-          return Opacity(
-            opacity: (anim.value * 4).clamp(0.0, 1.0),
-            child: Transform(alignment: align, transform: Matrix4.diagonal3Values(0.22 + 0.78 * sx, 0.12 + 0.88 * sy, 1), child: child),
-          );
-        },
-      );
-    },
   );
 }
 

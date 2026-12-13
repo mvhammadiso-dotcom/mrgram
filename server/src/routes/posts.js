@@ -3,8 +3,9 @@ const express = require('express');
 const { q, tx } = require('../db');
 const {
   now, fail, auth, userMini, followStatus, canSeeUser, serializePost, serializeComment,
-  extractTags, extractMentions, notify, unnotify, int, str, parseWords, matchesHidden, push,
+  extractTags, extractMentions, notify, unnotify, int, str, parseWords, matchesHidden, push, isBlockedEither, allows, storyMini,
 } = require('../core');
+const { sendMessageInternal, directConversation } = require('./dm');
 
 const r = express.Router();
 r.use(auth);
@@ -35,10 +36,13 @@ r.get('/feed', (req, res) => {
   const before = int(req.query.before, 0) || Number.MAX_SAFE_INTEGER;
   const rows = q.all(
     `SELECT p.* FROM posts p WHERE p.archived=0 AND p.id<? AND (
-       p.user_id=? OR p.user_id IN (SELECT followee_id FROM follows WHERE follower_id=? AND status='accepted'))
+       p.user_id=? OR p.user_id IN (SELECT followee_id FROM follows WHERE follower_id=? AND status='accepted')
+       OR p.id IN (SELECT c.post_id FROM post_collabs c WHERE c.status='accepted' AND (c.user_id=? OR
+         c.user_id IN (SELECT followee_id FROM follows WHERE follower_id=? AND status='accepted'))))
        AND p.user_id NOT IN (SELECT muted_id FROM mutes WHERE user_id=? AND posts=1)
+       AND p.user_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=?)
      ORDER BY p.id DESC LIMIT 15`,
-    before, req.uid, req.uid, req.uid,
+    before, req.uid, req.uid, req.uid, req.uid, req.uid, req.uid,
   );
   res.json({ posts: rows.map((p) => serializePost(req.uid, p)) });
 });
@@ -247,6 +251,7 @@ function cleanPostBody(b) {
     likesHidden: !!b.likesHidden,
     media,
     tagged: (Array.isArray(b.tagged) ? b.tagged.slice(0, 20) : []).map((x) => String(x).toLowerCase().slice(0, 40)),
+    collabs: (Array.isArray(b.collabs) ? b.collabs.slice(0, 5) : []).map((x) => String(x).toLowerCase().slice(0, 40)),
   };
 }
 
@@ -272,7 +277,38 @@ function createPost(uid, d) {
       notify(u.id, uid, 'tagged', { postId: id });
     }
   }
+  inviteCollabs(uid, id, d.collabs || []);
   return id;
+}
+
+/** Hamkorlarni taklif qilish: har biriga chatga "post ulash" taklif kartasi boradi */
+function inviteCollabs(uid, postId, usernames) {
+  for (const un of [...new Set(usernames)].slice(0, 5)) {
+    const u = q.get('SELECT id FROM users WHERE username=?', un);
+    if (!u || u.id === uid || isBlockedEither(uid, u.id) || !allows(u.id, 'mention', uid)) continue;
+    if (q.get('SELECT 1 FROM post_collabs WHERE post_id=? AND user_id=?', postId, u.id)) continue;
+    q.run("INSERT INTO post_collabs(post_id,user_id,status,created_at) VALUES(?,?,'pending',?)", postId, u.id, now());
+    try {
+      const conv = directConversation(uid, u.id);
+      sendMessageInternal(uid, conv.id, { kind: 'collab_invite', text: '', post_id: postId, meta: JSON.stringify({ uid: u.id }) });
+    } catch (e) {
+      if (!(e && e.status)) throw e;
+    }
+    notify(u.id, uid, 'collab_invite', { postId });
+  }
+}
+/** Taklif kartasi holati o'zgardi — chatdagi karta ikkala tomonda yangilanadi */
+function refreshInviteCards(kind, field, id, uid) {
+  const rows = q.all(`SELECT * FROM messages WHERE kind=? AND ${field}=? AND deleted=0`, kind, id);
+  const { serializeMessage } = require('./dm');
+  for (const m of rows) {
+    let meta = {};
+    try { meta = JSON.parse(m.meta || '{}'); } catch { meta = {}; }
+    if (meta.uid !== uid) continue;
+    for (const mem of q.all('SELECT user_id FROM conv_members WHERE conv_id=?', m.conv_id)) {
+      push(mem.user_id, 'message_update', { message: serializeMessage(mem.user_id, m) });
+    }
+  }
 }
 
 const MIN_SCHEDULE = 60 * 1000;
@@ -379,6 +415,56 @@ r.delete('/:id', (req, res) => {
   const p = ownPost(req.uid, req.params.id);
   q.run('DELETE FROM posts WHERE id=?', p.id);
   q.run('DELETE FROM notifications WHERE post_id=?', p.id);
+  res.json({ ok: true });
+});
+
+// ---------- repost ----------
+r.post('/:id/repost', (req, res) => {
+  const p = loadPost(req.uid, req.params.id);
+  if (p.user_id === req.uid) fail(400, 'self');
+  q.run('INSERT OR IGNORE INTO reposts(user_id,post_id,created_at) VALUES(?,?,?)', req.uid, p.id, now());
+  notify(p.user_id, req.uid, 'repost', { postId: p.id });
+  res.json({ post: serializePost(req.uid, p) });
+});
+r.delete('/:id/repost', (req, res) => {
+  const p = loadPost(req.uid, req.params.id);
+  q.run('DELETE FROM reposts WHERE user_id=? AND post_id=?', req.uid, p.id);
+  unnotify(p.user_id, req.uid, 'repost', { postId: p.id });
+  res.json({ post: serializePost(req.uid, p) });
+});
+r.get('/:id/reposts', (req, res) => {
+  const p = loadPost(req.uid, req.params.id);
+  const rows = q.all('SELECT u.* FROM reposts r JOIN users u ON u.id=r.user_id WHERE r.post_id=? ORDER BY r.created_at DESC LIMIT 500', p.id);
+  res.json({ users: rows.map((u) => ({ ...storyMini(req.uid, u), followStatus: u.id === req.uid ? 'self' : followStatus(req.uid, u.id) })) });
+});
+
+// ---------- hamkorlik (collab) ----------
+// muallif keyinroq ham taklif qila oladi
+r.post('/:id/collabs', (req, res) => {
+  const p = ownPost(req.uid, req.params.id);
+  inviteCollabs(req.uid, p.id, (Array.isArray(req.body.usernames) ? req.body.usernames : []).map((x) => String(x).toLowerCase().slice(0, 40)));
+  res.json({ post: serializePost(req.uid, p) });
+});
+r.post('/:id/collab/:action(accept|decline)', (req, res) => {
+  const p = q.get('SELECT * FROM posts WHERE id=?', int(req.params.id));
+  const row = p && q.get('SELECT * FROM post_collabs WHERE post_id=? AND user_id=?', p.id, req.uid);
+  if (!p || !row) fail(404, 'invite_not_found');
+  if (req.params.action === 'accept') {
+    q.run("UPDATE post_collabs SET status='accepted' WHERE post_id=? AND user_id=?", p.id, req.uid);
+    if (row.status !== 'accepted') notify(p.user_id, req.uid, 'collab_accept', { postId: p.id });
+  } else {
+    q.run('DELETE FROM post_collabs WHERE post_id=? AND user_id=?', p.id, req.uid);
+  }
+  refreshInviteCards('collab_invite', 'post_id', p.id, req.uid);
+  res.json({ post: canSeeUser(req.uid, p.user_id) ? serializePost(req.uid, p) : null });
+});
+// muallif hamkorni olib tashlaydi yoki hamkor o'zi chiqadi
+r.delete('/:id/collabs/:userId', (req, res) => {
+  const p = q.get('SELECT * FROM posts WHERE id=?', int(req.params.id));
+  const uid = int(req.params.userId);
+  if (!p || (p.user_id !== req.uid && uid !== req.uid)) fail(404, 'post_not_found');
+  q.run('DELETE FROM post_collabs WHERE post_id=? AND user_id=?', p.id, uid);
+  refreshInviteCards('collab_invite', 'post_id', p.id, uid);
   res.json({ ok: true });
 });
 

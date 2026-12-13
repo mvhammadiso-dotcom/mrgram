@@ -744,6 +744,9 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
   final _caption = TextEditingController();
   final _location = TextEditingController();
   List<User> _tagged = [];
+
+  /// hamkor mualliflar: chatga taklif boradi, tasdiqlasa post ularning profilida ham chiqadi
+  List<User> _collabs = [];
   bool _hideLikes = false;
   bool _commentsOff = false;
   bool _busy = false;
@@ -777,6 +780,7 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
         'caption': _caption.text.trim(),
         'location': _location.text.trim(),
         'tagged': _tagged.map((u) => u.username).toList(),
+        if (_collabs.isNotEmpty) 'collabs': _collabs.map((u) => u.username).toList(),
         'likesHidden': _hideLikes,
         'commentsOff': _commentsOff,
         if (draft) 'draft': true else if (_publishAt != null) 'publishAt': _publishAt,
@@ -904,6 +908,19 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
                   onTap: () async {
                     final r = await push<List<User>>(context, SearchPeopleScreen(multi: true, title: context.t('tag_people'), initial: _tagged));
                     if (r != null) setState(() => _tagged = r);
+                  },
+                ),
+                ListTile(
+                  leading: Icon(Icons.group_add_outlined, color: context.fg),
+                  title: Text(context.t('invite_collab'), style: TextStyle(color: context.fg)),
+                  subtitle: Text(
+                    _collabs.isEmpty ? context.t('collab_hint') : _collabs.map((u) => '@${u.username}').join(', '),
+                    style: TextStyle(color: context.fgMuted, fontSize: 12.5),
+                  ),
+                  trailing: Icon(Icons.chevron_right_rounded, color: context.fgMuted),
+                  onTap: () async {
+                    final r = await push<List<User>>(context, SearchPeopleScreen(multi: true, title: context.t('invite_collab'), initial: _collabs));
+                    if (r != null) setState(() => _collabs = r.take(5).toList());
                   },
                 ),
                 SwitchListTile(

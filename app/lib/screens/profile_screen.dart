@@ -8,6 +8,7 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
+import '../ui/notes.dart';
 import 'accounts_sheet.dart';
 import 'chat_screen.dart';
 import 'create_screen.dart';
@@ -34,6 +35,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
   List<Post>? _posts;
   List<Post>? _reels;
   List<Post>? _tagged;
+
+  /// profilning "Repostlar" bo'limi
+  List<Post>? _reposts;
   List<Highlight> _highlights = [];
   int _seenVersion = -1;
 
@@ -83,7 +87,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _error = null;
         if (!u.canSee) _posts = null;
         if (_tab != 1) _reels = null;
-        if (_tab != 2) _tagged = null;
+        if (_tab != 2) _reposts = null;
+        if (_tab != 3) _tagged = null;
       });
       if (u.canSee) {
         final res = await Future.wait([Api.instance.get('/users/${u.username}/posts'), Api.instance.get('/stories/highlights/${u.id}')]);
@@ -105,7 +110,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (i == 1 && (_reels == null || force)) {
       final r = await Api.instance.get('/users/${u.username}/reels');
       if (mounted) setState(() => _reels = (r['posts'] as List).cast<Json>().map(Post.fromJson).toList());
-    } else if (i == 2 && (_tagged == null || force)) {
+    } else if (i == 2 && (_reposts == null || force)) {
+      final r = await Api.instance.get('/users/${u.username}/reposts');
+      if (mounted) setState(() => _reposts = (r['posts'] as List).cast<Json>().map(Post.fromJson).toList());
+    } else if (i == 3 && (_tagged == null || force)) {
       final r = await Api.instance.get('/users/${u.username}/tagged');
       if (mounted) setState(() => _tagged = (r['posts'] as List).cast<Json>().map(Post.fromJson).toList());
     }
@@ -314,9 +322,41 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _addStory() => openCreate(context, initialMode: CreateMode.story).then((_) => _load());
 
+  /// Avatar ustidagi zametka pufagi (o'zimda — bo'sh bo'lsa "Zametka…" — bosilsa yozish oynasi)
+  bool _hasBubble(User u) => u.note != null || _isMe;
+
+  Future<void> _tapNote(User u) async {
+    final n = u.note;
+    if (n == null) {
+      final created = await openNoteEditor(context);
+      if (created != null && mounted) setState(() => u.note = created);
+      return;
+    }
+    await showNoteSheet(context, n, onChanged: _load);
+  }
+
   Widget _avatar(User u) {
     final ring = u.story != 'none';
-    final av = Avatar(user: u, size: 80, onTap: ring ? _openStory : (_isMe ? _addStory : null));
+    final av = Avatar(user: u, size: 80, openStory: false, onTap: ring ? _openStory : (_isMe ? _addStory : null));
+    if (!_hasBubble(u)) return _avatarCore(u, av);
+    // pufak avatar ustida (bosiladigan joyi ham Stack ichida bo'lishi uchun avatar pastga suriladi)
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Padding(padding: const EdgeInsets.only(top: 40), child: _avatarCore(u, av)),
+        Positioned(
+          left: 0,
+          top: 0,
+          child: GestureDetector(
+            onTap: () => _tapNote(u),
+            child: NoteBubble(note: u.note, text: u.note == null ? '' : null, maxWidth: 98),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _avatarCore(User u, Widget av) {
     if (!_isMe) return av;
     // o'z profilida: story qo'shish uchun "+" belgisi
     return Stack(
@@ -507,7 +547,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   List<Widget> _grid() {
     final list = switch (_tab) {
       1 => _reels,
-      2 => _tagged,
+      2 => _reposts,
+      3 => _tagged,
       _ => _posts,
     };
     if (list == null) return const [SliverToBoxAdapter(child: Loader())];
@@ -517,8 +558,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
           child: Padding(
             padding: const EdgeInsets.only(top: 30),
             child: EmptyState(
-              icon: _tab == 2 ? Icons.person_pin_outlined : Icons.photo_camera_outlined,
-              title: context.t(_isMe && _tab == 0 ? 'share_first' : 'no_posts'),
+              icon: switch (_tab) {
+                2 => Icons.repeat_rounded,
+                3 => Icons.person_pin_outlined,
+                _ => Icons.photo_camera_outlined,
+              },
+              title: context.t(_isMe && _tab == 0 ? 'share_first' : (_tab == 2 ? 'no_reposts' : 'no_posts')),
               action: _isMe && _tab == 0 ? GlassButton(label: context.t('new_post'), expand: false, onTap: () => openCreate(context)) : null,
             ),
           ),
@@ -582,7 +627,7 @@ class _TabsDelegate extends SliverPersistentHeaderDelegate {
 
   @override
   Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) {
-    final icons = [Icons.grid_on_rounded, Icons.smart_display_outlined, Icons.person_pin_outlined];
+    final icons = [Icons.grid_on_rounded, Icons.smart_display_outlined, Icons.repeat_rounded, Icons.person_pin_outlined];
     final pinned = shrinkOffset > 0 || overlapsContent;
     final bar = Container(
       padding: EdgeInsets.only(top: topPad * (pinned ? 1 : 0)),
@@ -590,14 +635,14 @@ class _TabsDelegate extends SliverPersistentHeaderDelegate {
       alignment: Alignment.bottomCenter,
       child: LayoutBuilder(
         builder: (context, c) {
-          final w = c.maxWidth / 3;
+          final w = c.maxWidth / icons.length;
           return SizedBox(
             height: 44,
             child: Stack(
               children: [
                 Row(
                   children: [
-                    for (var i = 0; i < 3; i++)
+                    for (var i = 0; i < icons.length; i++)
                       Expanded(
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,

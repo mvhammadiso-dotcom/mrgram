@@ -4,7 +4,7 @@ const path = require('node:path');
 const express = require('express');
 const { q, tx } = require('../db');
 const {
-  now, fail, auth, userMini, miniById, isBlockedEither, presence, push, serializePost, canSeeUser, allows, int, str,
+  now, fail, auth, userMini, miniById, storyMini, isBlockedEither, presence, push, serializePost, canSeeUser, allows, int, str,
 } = require('../core');
 const { pushMessage, pushClear } = require('../push');
 const gifs = require('./gifs');
@@ -51,18 +51,40 @@ function serializeMessage(viewer, m) {
     const rm = q.get('SELECT * FROM messages WHERE id=? AND deleted=0', m.reply_to);
     if (rm) reply = { id: rm.id, userId: rm.user_id, text: rm.deleted ? '' : rm.text, kind: rm.kind, deleted: !!rm.deleted };
   }
+  const meta = m.deleted || !m.meta ? null : JSON.parse(m.meta);
+  // bir/ikki/besh marta ko'riladigan media: manzil ro'yxatda berilmaydi — faqat /open orqali
+  let limited = null;
+  if (!m.deleted && m.view_limit > 0) {
+    if (m.user_id === viewer) {
+      const opened = q.get('SELECT COUNT(*) AS c FROM message_views WHERE message_id=? AND count>0', m.id).c;
+      limited = { viewLimit: m.view_limit, viewsLeft: 0, opened };
+    } else {
+      const v = q.get('SELECT count FROM message_views WHERE message_id=? AND user_id=?', m.id, viewer);
+      limited = { viewLimit: m.view_limit, viewsLeft: Math.max(0, m.view_limit - (v ? v.count : 0)), opened: v && v.count > 0 ? 1 : 0 };
+    }
+  }
+  // hamkorlik taklifi: taklif qilingan odamning javobi (kutilmoqda / qabul qildi / rad etdi)
+  let collabStatus;
+  if (!m.deleted && meta && meta.uid && (m.kind === 'collab_invite' || m.kind === 'story_collab')) {
+    const row = m.kind === 'collab_invite'
+      ? q.get('SELECT status FROM post_collabs WHERE post_id=? AND user_id=?', m.post_id || 0, meta.uid)
+      : q.get('SELECT status FROM story_collabs WHERE story_id=? AND user_id=?', m.story_id || 0, meta.uid);
+    collabStatus = row ? row.status : 'declined';
+  }
   return {
     id: m.id,
     conversationId: m.conv_id,
     userId: m.user_id,
     kind: m.deleted ? 'deleted' : m.kind,
     text: m.deleted ? '' : m.text,
-    mediaUrl: m.deleted ? '' : m.media_url,
+    mediaUrl: m.deleted || limited ? '' : m.media_url,
+    ...(limited || {}),
+    ...(collabStatus ? { collabStatus } : {}),
     post,
     storyId: m.story_id,
     reply,
     reactions,
-    meta: m.deleted || !m.meta ? null : JSON.parse(m.meta),
+    meta,
     edited: !m.deleted && !!m.edited_at,
     forwarded: !m.deleted && !!m.forwarded,
     createdAt: m.created_at,
@@ -87,7 +109,7 @@ function serializeConversation(viewer, c) {
     id: c.id,
     isGroup: !!c.is_group,
     title: c.title,
-    members: others.map((x) => ({ ...miniById(x.user_id), ...presence(viewer, x.user_id), lastRead: readOf(x) })),
+    members: others.map((x) => ({ ...storyMini(viewer, x.user_id), ...presence(viewer, x.user_id), lastRead: readOf(x) })),
     lastMessage: last ? serializeMessage(viewer, last) : null,
     unread,
     muted: !!(me && me.muted),
@@ -118,10 +140,10 @@ function sendMessageInternal(uid, convId, m) {
   }
   const t = now();
   const info = q.run(
-    `INSERT INTO messages(conv_id,user_id,kind,text,media_url,post_id,story_id,reply_to,forwarded,created_at,meta)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO messages(conv_id,user_id,kind,text,media_url,post_id,story_id,reply_to,forwarded,created_at,meta,view_limit)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
     convId, uid, m.kind || 'text', m.text || '', m.media_url || '', m.post_id || null, m.story_id || null,
-    m.reply_to || null, m.forwarded ? 1 : 0, t, m.meta || '',
+    m.reply_to || null, m.forwarded ? 1 : 0, t, m.meta || '', m.view_limit || 0,
   );
   q.run('UPDATE conversations SET updated_at=? WHERE id=?', t, convId);
   q.run('UPDATE conv_members SET last_read=? WHERE conv_id=? AND user_id=?', Number(info.lastInsertRowid), convId, uid);
@@ -168,7 +190,7 @@ const FORWARDABLE = ['text', 'image', 'video', 'voice', 'post', 'file', 'locatio
 r.post('/forward', (req, res) => {
   const m = q.get('SELECT * FROM messages WHERE id=?', int(req.body.messageId));
   if (!m || !isMember(m.conv_id, req.uid)) fail(404, 'message_not_found');
-  if (m.deleted || !FORWARDABLE.includes(m.kind)) fail(400, 'cannot_forward');
+  if (m.deleted || !FORWARDABLE.includes(m.kind) || m.view_limit > 0) fail(400, 'cannot_forward');
   if (m.post_id) {
     const p = q.get('SELECT user_id FROM posts WHERE id=?', m.post_id);
     if (!p || !canSeeUser(req.uid, p.user_id)) fail(404, 'post_not_found');
@@ -306,6 +328,12 @@ r.post('/:id/messages', (req, res) => {
     const lat = Number(m.lat), lng = Number(m.lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) fail(400, 'bad_location');
     meta = JSON.stringify({ lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6, label: str(m.label, 120) });
+  } else if (kind === 'voice') {
+    // davomiylik (ms) va to'lqin shakli (0..100, ko'pi bilan 48 ta ustun)
+    const m = b.meta || {};
+    const dur = Math.min(15 * 60 * 1000, Math.max(0, int(m.dur, 0)));
+    const wave = (Array.isArray(m.wave) ? m.wave : []).slice(0, 48).map((x) => Math.min(100, Math.max(0, int(x, 0))));
+    meta = JSON.stringify({ dur, wave });
   } else if (kind === 'gif') {
     // GIF kutubxonaga yoziladi (yuboruvchining "So'nggi"siga, foydalanish soni oshadi)
     const m = b.meta || {};
@@ -323,7 +351,32 @@ r.post('/:id/messages', (req, res) => {
     const rm = q.get('SELECT id FROM messages WHERE id=? AND conv_id=?', int(b.replyTo), c.id);
     replyTo = rm ? rm.id : null;
   }
-  res.json({ message: sendMessageInternal(req.uid, c.id, { kind, text, media_url: kind === 'location' ? '' : media, post_id: postId, reply_to: replyTo, meta }) });
+  // rasm/video: 1, 2 yoki 5 marta ko'riladigan (0 — doimiy, yuklab olsa bo'ladi)
+  const viewLimit = ['image', 'video'].includes(kind) && [1, 2, 5].includes(int(b.viewLimit, 0)) ? int(b.viewLimit, 0) : 0;
+  res.json({
+    message: sendMessageInternal(req.uid, c.id, {
+      kind, text, media_url: kind === 'location' ? '' : media, post_id: postId, reply_to: replyTo, meta, view_limit: viewLimit,
+    }),
+  });
+});
+
+// Cheklangan media'ni ochish: har ochilishda bitta ko'rish ishlatiladi; tugasa — boshqa ochilmaydi
+r.post('/:id/messages/:mid/open', (req, res) => {
+  const c = loadConv(req.uid, req.params.id);
+  const m = q.get('SELECT * FROM messages WHERE id=? AND conv_id=? AND deleted=0', int(req.params.mid), c.id);
+  if (!m) fail(404, 'message_not_found');
+  if (!m.view_limit) return res.json({ mediaUrl: m.media_url, viewsLeft: null });
+  if (m.user_id === req.uid) fail(403, 'view_limited');
+  const v = q.get('SELECT count FROM message_views WHERE message_id=? AND user_id=?', m.id, req.uid);
+  const used = v ? v.count : 0;
+  if (used >= m.view_limit) fail(410, 'view_expired');
+  q.run(
+    `INSERT INTO message_views(message_id,user_id,count,at) VALUES(?,?,1,?)
+     ON CONFLICT(message_id,user_id) DO UPDATE SET count=count+1, at=excluded.at`,
+    m.id, req.uid, now(),
+  );
+  for (const mem of members(c.id)) push(mem.user_id, 'message_update', { message: serializeMessage(mem.user_id, m) });
+  res.json({ mediaUrl: m.media_url, viewsLeft: m.view_limit - used - 1 });
 });
 
 r.post('/:id/read', (req, res) => {
@@ -392,5 +445,6 @@ function typing(uid, convId) {
 module.exports = r;
 module.exports.directConversation = directConversation;
 module.exports.sendMessageInternal = sendMessageInternal;
+module.exports.serializeMessage = serializeMessage;
 module.exports.typing = typing;
 module.exports.userMini = userMini;

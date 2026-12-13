@@ -3,7 +3,7 @@ const express = require('express');
 const { q } = require('../db');
 const {
   now, fail, auth, userFull, userMini, userById, followStatus, canSeeUser, isBlockedEither,
-  serializePost, notify, unnotify, push, int,
+  serializePost, notify, unnotify, push, int, storyMini,
 } = require('../core');
 
 const r = express.Router();
@@ -15,7 +15,7 @@ function byUsername(username) {
   return u;
 }
 function listWithStatus(viewer, rows) {
-  return rows.map((u) => ({ ...userMini(u), followStatus: viewer === u.id ? 'self' : followStatus(viewer, u.id) }));
+  return rows.map((u) => ({ ...storyMini(viewer, u), followStatus: viewer === u.id ? 'self' : followStatus(viewer, u.id) }));
 }
 
 // Kontaktlardan do'stlarni topish: telefon raqamlari (oxirgi 9 raqam) va emaillar bo'yicha.
@@ -121,20 +121,34 @@ r.get('/:username', (req, res) => {
   if (u.id !== req.uid && q.get('SELECT 1 FROM blocks WHERE blocker_id=? AND blocked_id=?', u.id, req.uid)) {
     fail(404, 'user_not_found');
   }
-  res.json({ user: userFull(req.uid, u) });
+  // faol zametka (o'zaro obunachilarga ko'rinadi) — profil rasmi ustida pufakcha
+  res.json({ user: { ...userFull(req.uid, u), note: require('./notes').noteOf(req.uid, u.id) } });
 });
 
 function userPostsQuery(req, res, where) {
   const u = byUsername(req.params.username);
   if (!canSeeUser(req.uid, u.id)) return res.json({ posts: [], private: true });
   const before = int(req.query.before, 0) || Number.MAX_SAFE_INTEGER;
+  // hamkorlikdagi (tasdiqlangan) postlar ham profilda chiqadi
   const rows = q.all(
-    `SELECT * FROM posts WHERE user_id=? AND archived=0 AND id<? ${where}
-     ORDER BY pinned DESC, id DESC LIMIT 30`,
-    u.id, before,
-  );
+    `SELECT * FROM posts WHERE (user_id=? OR id IN (SELECT post_id FROM post_collabs WHERE user_id=? AND status='accepted'))
+       AND archived=0 AND id<? ${where}
+     ORDER BY (user_id=? AND pinned=1) DESC, id DESC LIMIT 30`,
+    u.id, u.id, before, u.id,
+  ).filter((p) => p.user_id === u.id || canSeeUser(req.uid, p.user_id));
   res.json({ posts: rows.map((p) => serializePost(req.uid, p)) });
 }
+// Repostlar bo'limi
+r.get('/:username/reposts', (req, res) => {
+  const u = byUsername(req.params.username);
+  if (!canSeeUser(req.uid, u.id)) return res.json({ posts: [], private: true });
+  const rows = q.all(
+    `SELECT p.* FROM reposts r JOIN posts p ON p.id=r.post_id
+     WHERE r.user_id=? AND p.archived=0 ORDER BY r.created_at DESC LIMIT 60`,
+    u.id,
+  ).filter((p) => canSeeUser(req.uid, p.user_id));
+  res.json({ posts: rows.map((p) => serializePost(req.uid, p)) });
+});
 r.get('/:username/posts', (req, res) => userPostsQuery(req, res, ''));
 r.get('/:username/reels', (req, res) => userPostsQuery(req, res, "AND type='reel'"));
 r.get('/:username/tagged', (req, res) => {

@@ -26,6 +26,9 @@ class StoryComposeScreen extends StatefulWidget {
 class _StoryComposeScreenState extends State<StoryComposeScreen> {
   late Picked _picked = widget.media;
   final _layers = <StoryLayer>[];
+
+  /// hamkor mualliflar: tasdiqlashsa story ularda ham chiqadi
+  List<User> _collabs = const [];
   _Mode _mode = _Mode.none;
   bool _busy = false;
   Size _canvas = Size.zero;
@@ -34,6 +37,10 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
   final _text = TextEditingController();
   final _textFocus = FocusNode();
   StoryLayer? _editing;
+
+  /// matnda "@ni..." yozilayotganda — mos odamlar (bosilsa nik to'ldiriladi va belgilanadi)
+  List<User> _suggest = const [];
+  int _suggestReq = 0;
   String _textColor = '#FFFFFF';
   int _textBg = 0, _textFont = 0, _textAlign = 0;
 
@@ -72,6 +79,7 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
         'closeFriends': closeFriends,
         'thumb': ?thumb,
         if (_layers.isNotEmpty) 'layers': _layers.map((l) => l.toJson()).toList(),
+        if (_collabs.isNotEmpty) 'collabs': _collabs.map((u) => u.username).toList(),
       });
       if (!mounted) return;
       AppScope.read(context).bumpFeed();
@@ -96,7 +104,39 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _textFocus.requestFocus());
   }
 
+  /// Kursor oldidagi so'z "@..." bo'lsa — odamlarni qidirish
+  Future<void> _onTextChanged() async {
+    final sel = _text.selection.baseOffset;
+    final before = sel < 0 ? _text.text : _text.text.substring(0, sel.clamp(0, _text.text.length));
+    final m = RegExp(r'@([A-Za-z0-9._]{1,30})$').firstMatch(before);
+    final req = ++_suggestReq;
+    if (m == null) {
+      if (_suggest.isNotEmpty) setState(() => _suggest = const []);
+      return;
+    }
+    try {
+      final r = await Api.instance.get('/search', {'q': '@${m.group(1)}'});
+      final list = ((r['users'] as List?) ?? const []).cast<Json>().map(User.fromJson).where((u) => u.followStatus != 'self').take(8).toList();
+      if (mounted && req == _suggestReq) setState(() => _suggest = list);
+    } catch (_) {}
+  }
+
+  void _completeMention(User u) {
+    final sel = _text.selection.baseOffset < 0 ? _text.text.length : _text.selection.baseOffset;
+    final before = _text.text.substring(0, sel);
+    final after = _text.text.substring(sel);
+    final start = before.lastIndexOf('@');
+    if (start < 0) return;
+    final next = '${before.substring(0, start)}@${u.username} ';
+    _text.value = TextEditingValue(
+      text: '$next$after',
+      selection: TextSelection.collapsed(offset: next.length),
+    );
+    setState(() => _suggest = const []);
+  }
+
   void _commitText() {
+    _suggest = const [];
     final t = _text.text.trim();
     final l = _editing;
     if (l != null && t.isEmpty) {
@@ -160,6 +200,7 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
             alignment: WrapAlignment.center,
             children: [
               _stickerChip(ctx, 'mention', Icons.alternate_email_rounded, ctx.t('st_mention')),
+              _stickerChip(ctx, 'collab', Icons.group_add_outlined, ctx.t('collaborators')),
               _stickerChip(ctx, 'link', Icons.link_rounded, ctx.t('st_link')),
               if (!hasPoll) _stickerChip(ctx, 'poll', Icons.poll_outlined, ctx.t('st_poll')),
               if (!hasQ) _stickerChip(ctx, 'question', Icons.help_outline_rounded, ctx.t('st_question')),
@@ -173,6 +214,8 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
       case 'mention':
         final u = await push<User>(context, const SearchPeopleScreen());
         if (u != null) setState(() => _layers.add(StoryLayer.mention(u.username)));
+      case 'collab':
+        await _pickCollabs();
       case 'link':
         final v = await _form([context.t('link_url'), context.t('link_label')], hints: ['https://', context.t('optional')]);
         if (v == null) return;
@@ -202,6 +245,11 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
         if (v == null || v[0].trim().isEmpty) return;
         setState(() => _layers.add(StoryLayer.question(v[0].trim())));
     }
+  }
+
+  Future<void> _pickCollabs() async {
+    final r = await push<List<User>>(context, SearchPeopleScreen(multi: true, title: context.t('invite_collab'), initial: _collabs));
+    if (r != null && mounted) setState(() => _collabs = r.take(5).toList());
   }
 
   Widget _stickerChip(BuildContext ctx, String id, IconData icon, String label) => GestureDetector(
@@ -371,10 +419,16 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
   Widget _media() {
     final m = _picked;
     final img = m.isVideo ? m.thumb : m.bytes;
+    // asl shakl va o'lchamda (kesilmaydi); atrofi — shu rasmning xira nusxasi
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (img != null) Image.memory(img, fit: BoxFit.cover, gaplessPlayback: true) else const ColoredBox(color: Color(0xFF111111)),
+        if (img != null) ...[
+          Image.memory(img, cacheWidth: 24, fit: BoxFit.cover, filterQuality: FilterQuality.medium, gaplessPlayback: true),
+          const ColoredBox(color: Color(0x47000000)),
+          Image.memory(img, fit: BoxFit.contain, gaplessPlayback: true),
+        ] else
+          const ColoredBox(color: Color(0xFF111111)),
         if (m.isVideo) const Center(child: Icon(Icons.play_circle_outline_rounded, color: Colors.white70, size: 72)),
       ],
     );
@@ -484,6 +538,33 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
             child: Row(
               children: [
                 _round(Icons.arrow_back_ios_new_rounded, () => Navigator.pop(context)),
+                if (_collabs.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: GestureDetector(
+                      onTap: _pickCollabs,
+                      child: MediaGlass(
+                        radius: 18,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.group_rounded, size: 16, color: Colors.white),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                _collabs.map((u) => u.username).join(', '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
                 const Spacer(),
                 if (!_picked.isVideo) ...[_round(Icons.tune_rounded, _editPhoto), const SizedBox(width: 8)],
                 _round(Icons.text_fields_rounded, () => _startText()),
@@ -684,13 +765,48 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
                             cursorColor: fg,
                             style: storyFont(_textFont, color: fg, size: 28 * (scale == 0 ? 1 : scale)),
                             decoration: const InputDecoration(border: InputBorder.none, counterText: '', isDense: true, contentPadding: EdgeInsets.zero),
-                            onChanged: (_) => setState(() {}),
+                            onChanged: (_) {
+                              setState(() {});
+                              _onTextChanged();
+                            },
                           ),
                         ),
                       ),
                     ),
                   ),
                 ),
+                if (_suggest.isNotEmpty)
+                  SizedBox(
+                    height: 46,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      children: [
+                        for (final u in _suggest)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: GestureDetector(
+                              onTap: () => _completeMention(u),
+                              child: MediaGlass(
+                                radius: 20,
+                                padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Avatar(user: u, size: 28, ring: 'none'),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      u.username,
+                                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
                 Padding(padding: const EdgeInsets.only(bottom: 10), child: _palette(preview.color, (c) => setState(() => _textColor = toHex(c)))),
               ],
             ),

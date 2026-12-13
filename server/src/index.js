@@ -57,6 +57,7 @@ app.use('/api/gifs', json, require('./routes/gifs'));
 app.use('/api/admin', json, require('./routes/admin'));
 app.use('/api/verify', json, require('./routes/verify'));
 app.use('/api/support', json, require('./routes/support'));
+app.use('/api/notes', json, require('./routes/notes'));
 app.use('/api/app', require('./routes/app'));
 app.use('/api', (req, res, next) => (req.path === '/media' ? next() : json(req, res, next)), require('./routes/misc'));
 

@@ -41,6 +41,9 @@ class StoryLayer {
   int get align => (j['align'] as num?)?.toInt() ?? 0;
   set align(int v) => j['align'] = v;
   String get username => '${j['username'] ?? ''}';
+
+  /// matndagi @nik bilan belgilanganlar (server tekshirib qo'yadi)
+  List<String> get mentions => ((j['mentions'] as List?) ?? const []).map((e) => '$e').toList();
   String get url => '${j['url'] ?? ''}';
   String get label => '${j['label'] ?? ''}';
   String get q => '${j['q'] ?? ''}';
@@ -165,6 +168,8 @@ class PlacedLayer extends StatelessWidget {
   }
 }
 
+final _mentionRe = RegExp(r'@[A-Za-z0-9._]{2,30}');
+
 /// Matn qatlami
 class StoryTextLayer extends StatelessWidget {
   const StoryTextLayer({super.key, required this.layer});
@@ -183,7 +188,25 @@ class StoryTextLayer extends StatelessWidget {
     final style = storyFont(layer.font, color: fg).copyWith(
       shadows: layer.bg == 0 ? const [Shadow(color: Color(0x66000000), blurRadius: 6, offset: Offset(0, 1))] : null,
     );
-    final text = Text(layer.text, textAlign: align, style: style);
+    // @nik — tagiga chizilgan (bosilsa o'sha odam profili)
+    final spans = <TextSpan>[];
+    var last = 0;
+    for (final m in _mentionRe.allMatches(layer.text)) {
+      if (m.start > last) spans.add(TextSpan(text: layer.text.substring(last, m.start)));
+      spans.add(
+        TextSpan(
+          text: m.group(0),
+          style: TextStyle(decoration: TextDecoration.underline, decorationColor: fg, decorationThickness: 2),
+        ),
+      );
+      last = m.end;
+    }
+    if (last < layer.text.length) spans.add(TextSpan(text: layer.text.substring(last)));
+    final text = Text.rich(
+      TextSpan(children: spans),
+      textAlign: align,
+      style: style,
+    );
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 300),
       child: layer.bg == 0
@@ -486,12 +509,25 @@ class StrokesPainter extends CustomPainter {
 
 /// Ko'rish rejimi: barcha qatlamlar (story ko'rish ekranida)
 class StoryLayersView extends StatelessWidget {
-  const StoryLayersView({super.key, required this.layers, required this.canvas, this.onVote, this.onQuestion, this.onMention, this.onLink, this.answers});
+  const StoryLayersView({
+    super.key,
+    required this.layers,
+    required this.canvas,
+    this.onVote,
+    this.onQuestion,
+    this.onMention,
+    this.onMentions,
+    this.onLink,
+    this.answers,
+  });
   final List<StoryLayer> layers;
   final Size canvas;
   final ValueChanged<int>? onVote;
   final VoidCallback? onQuestion;
   final ValueChanged<String>? onMention;
+
+  /// matnda bir nechta odam belgilangan — ro'yxat (story to'xtab turadi)
+  final ValueChanged<List<String>>? onMentions;
   final ValueChanged<String>? onLink;
   final int? answers;
 
@@ -511,6 +547,10 @@ class StoryLayersView extends StatelessWidget {
               layer: l,
               canvas: canvas,
               child: switch (l.t) {
+                'text' when l.mentions.isNotEmpty && onMention != null => GestureDetector(
+                  onTap: () => l.mentions.length == 1 || onMentions == null ? onMention!(l.mentions.first) : onMentions!(l.mentions),
+                  child: StoryTextLayer(layer: l),
+                ),
                 'text' => IgnorePointer(child: StoryTextLayer(layer: l)),
                 'mention' => GestureDetector(
                   onTap: onMention == null ? null : () => onMention!(l.username),

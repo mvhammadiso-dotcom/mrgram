@@ -140,10 +140,13 @@ final liquidGlassOn = ValueNotifier<bool>(true);
 
 /// Shu ostidagi shishalar doim oddiy: kamera yoki video ustida har kadrda qayta hisoblanmasin
 class PlainGlassScope extends InheritedWidget {
-  const PlainGlassScope({super.key, required super.child});
-  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<PlainGlassScope>() != null;
+  const PlainGlassScope({super.key, required super.child, this.plain = true});
+
+  /// false — bu qism ichida yana haqiqiy liquid glass (yuqoridagi oddiy shisha bekor qilinadi)
+  final bool plain;
+  static bool of(BuildContext context) => context.dependOnInheritedWidgetOfExactType<PlainGlassScope>()?.plain ?? false;
   @override
-  bool updateShouldNotify(PlainGlassScope oldWidget) => false;
+  bool updateShouldNotify(PlainGlassScope oldWidget) => oldWidget.plain != plain;
 }
 
 /// Shader faqat Impeller'da ishlaydi (Android/iOS). Webda oddiy xira shisha qoladi.

@@ -334,7 +334,7 @@ class _StoryBubble extends StatelessWidget {
             Stack(
               clipBehavior: Clip.none,
               children: [
-                Avatar(user: user, size: 62, ring: ring, closeFriends: closeFriends, reserveRing: true),
+                Avatar(user: user, size: 62, ring: ring, closeFriends: closeFriends, reserveRing: true, openStory: false),
                 if (add)
                   Positioned(
                     right: 2,

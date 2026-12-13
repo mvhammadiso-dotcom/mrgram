@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'app_state.dart';
+import 'i18n_more.dart';
 
 /// Tarjimalar. Yangi til qo'shish uchun: _t ga yangi ustun qo'shing va kLanguages ga yozing.
 const kLanguages = {'uz': "O'zbekcha", 'ru': 'Русский', 'en': 'English'};
@@ -981,7 +982,7 @@ const Map<String, List<String>> _t = {
 };
 
 String tr(String lang, String key, [Map<String, String>? args]) {
-  final row = _t[key];
+  final row = _t[key] ?? kMoreStrings[key];
   if (row == null) return key;
   final i = switch (lang) {
     'ru' => 1,

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../ui/liquid_glass.dart';
 import 'api.dart';
 import 'models.dart';
+import 'story_seen.dart';
 import 'notifier.dart';
 import 'push.dart';
 import 'realtime.dart';
@@ -234,6 +235,8 @@ class AppState extends ChangeNotifier {
   }
 
   void _afterLogin() {
+    // boshqa akkaunt — ko'rilgan story'lar ro'yxati boshqa
+    StorySeen.clear();
     Realtime.instance.connect();
     // haqiqiy push (Firebase): ilova yopiq bo'lsa ham bildirishnoma keladi — telefondagi barcha akkauntlarga
     Push.register(lang, others: _otherTokens).ignore();

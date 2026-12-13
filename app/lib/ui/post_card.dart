@@ -8,10 +8,11 @@ import '../core/models.dart';
 import '../screens/comments_sheet.dart';
 import '../screens/create_screen.dart';
 import '../screens/post_screen.dart';
+import '../screens/search_people_screen.dart';
 import '../screens/share_sheet.dart';
-import '../screens/story_viewer.dart';
 import 'common.dart';
 import 'glass.dart';
+import 'post_social.dart';
 import 'media_viewer.dart';
 
 /// Lentadagi post: sarlavha, karusel, amallar, izoh
@@ -130,9 +131,16 @@ class _PostCardState extends State<PostCard> {
   void _menu() {
     final me = AppScope.read(context).me!;
     final mine = p.user.id == me.id;
+    final collab = p.acceptedCollabs.any((u) => u.id == me.id);
     showActions(context, [
       if (mine) ...[
         SheetAction(context.t('edit'), Icons.edit_outlined, _edit),
+        SheetAction(
+          context.t('invite_collab'),
+          Icons.group_add_outlined,
+          _inviteCollabs,
+          subtitle: p.collabs.isEmpty ? null : p.collabs.map((u) => '@${u.username}${u.collabStatus == 'pending' ? ' …' : ''}').join(', '),
+        ),
         SheetAction(context.t(p.pinned ? 'unpin' : 'pin'), Icons.push_pin_outlined, () => _patch({'pinned': !p.pinned})),
         SheetAction(context.t(p.archived ? 'unarchive' : 'archive_post'), Icons.archive_outlined, () => _patch({'archived': !p.archived})),
         SheetAction(context.t(p.likesHidden ? 'likes' : 'hide_likes'), Icons.favorite_border_rounded, () => _patch({'likesHidden': !p.likesHidden})),
@@ -154,8 +162,31 @@ class _PostCardState extends State<PostCard> {
           if (mounted) toast(context, context.t('reported'));
         }, danger: true),
       ],
+      if (collab) SheetAction(context.t('leave_collab'), Icons.group_remove_outlined, () => _leaveCollab(me.id), danger: true),
       if (mine) SheetAction(context.t('delete'), Icons.delete_outline_rounded, _delete, danger: true),
     ]);
+  }
+
+  Future<void> _inviteCollabs() async {
+    final r = await push<List<User>>(context, SearchPeopleScreen(multi: true, title: context.t('invite_collab')));
+    if (r == null || r.isEmpty || !mounted) return;
+    try {
+      final res = await Api.instance.post('/posts/${p.id}/collabs', {'usernames': r.take(5).map((u) => u.username).toList()});
+      if (!mounted) return;
+      setState(() => p.apply(Post.fromJson(res['post'] as Json)));
+      toast(context, context.t('collab_pending'));
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    }
+  }
+
+  Future<void> _leaveCollab(int myId) async {
+    try {
+      await Api.instance.delete('/posts/${p.id}/collabs/$myId');
+      if (mounted) setState(() => p.collabs = p.collabs.where((u) => u.id != myId).toList());
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    }
   }
 
   Future<void> _patch(Map<String, dynamic> body) async {
@@ -206,14 +237,6 @@ class _PostCardState extends State<PostCard> {
     ),
   );
 
-  void _openStory() async {
-    final r = await Api.instance.get('/stories/user/${p.user.id}');
-    final stories = (r['stories'] as List).cast<Json>().map(Story.fromJson).toList();
-    if (!mounted || stories.isEmpty) return;
-    await openStories(context, [StoryGroup(user: p.user, stories: stories)], 0);
-    if (mounted) setState(() => p.user.story = 'seen');
-  }
-
   @override
   Widget build(BuildContext context) {
     // juda baland rasm/video ekranni to'ldirib yubormasligi uchun 4:5 dan balandroq qilinmaydi
@@ -223,16 +246,22 @@ class _PostCardState extends State<PostCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // ---- obuna bo'lganlarimdan kimlar repost qilgan ----
+          if (p.repostedBy.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 2, 14, 4),
+              child: RepostedBy(post: p, onMedia: false),
+            ),
           // ---- sarlavha ----
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 4, 0, 6),
             child: Row(
               children: [
-                Avatar(user: p.user, size: 32, onTap: () => p.user.story != 'none' ? _openStory() : openProfile(context, p.user.username)),
+                Avatar(user: p.user, size: 32, onTap: () => openProfile(context, p.user.username)),
                 const SizedBox(width: 10),
                 Expanded(
                   child: GestureDetector(
-                    onTap: () => openProfile(context, p.user.username),
+                    onTap: () => openAuthors(context, p),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -240,7 +269,7 @@ class _PostCardState extends State<PostCard> {
                           children: [
                             Flexible(
                               child: Text(
-                                p.user.username,
+                                postAuthors(context, p),
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14, color: context.fg),
                               ),
@@ -333,6 +362,15 @@ class _PostCardState extends State<PostCard> {
                 if (!p.commentsOff) ...[
                   GlassIconButton(icon: Icons.mode_comment_outlined, size: 24, onTap: _comments),
                   if (p.commentCount > 0) _count(compactNum(p.commentCount), _comments),
+                ],
+                if (p.user.followStatus != 'self') ...[
+                  GlassIconButton(
+                    icon: Icons.repeat_rounded,
+                    size: 24,
+                    color: p.reposted ? const Color(0xFF00B8FF) : null,
+                    onTap: () => toggleRepost(context, p, onChanged: () => mounted ? setState(() {}) : null),
+                  ),
+                  if (p.repostCount > 0) _count(compactNum(p.repostCount), () => showReposters(context, p)),
                 ],
                 GlassIconButton(icon: Icons.near_me_outlined, size: 24, onTap: () => showShareSheet(context, p)),
                 const Spacer(),

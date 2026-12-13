@@ -7,7 +7,7 @@ const express = require('express');
 const { q, MEDIA_DIR } = require('../db');
 const { uploadMedia } = require('../storage');
 const pushes = require('../push');
-const { now, fail, auth, userMini, followStatus, serializeNotification, int, str } = require('../core');
+const { now, fail, auth, userMini, storyMini, followStatus, serializeNotification, int, str } = require('../core');
 
 const r = express.Router();
 
@@ -149,7 +149,7 @@ r.get('/search', (req, res) => {
        AND u.id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id=?)
      ORDER BY (LOWER(u.username)=?) DESC, (LOWER(u.username) LIKE ?) DESC, fc DESC LIMIT 30`,
     like, like, req.uid, term, `${term}%`,
-  ).map((u) => ({ ...userMini(u), followStatus: u.id === req.uid ? 'self' : followStatus(req.uid, u.id), followerCount: u.fc }));
+  ).map((u) => ({ ...storyMini(req.uid, u), followStatus: u.id === req.uid ? 'self' : followStatus(req.uid, u.id), followerCount: u.fc }));
   const tags = raw.startsWith('@') ? [] : q.all(
     'SELECT tag, COUNT(*) AS count FROM post_tags WHERE tag LIKE ? GROUP BY tag ORDER BY count DESC LIMIT 20', `${term}%`,
   );

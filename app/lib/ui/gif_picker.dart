@@ -63,7 +63,7 @@ Future<void> saveGif(BuildContext context, String url, Json? meta) async {
 }
 
 /// GIF tanlash oynasi. Natija: {url, w, h} yoki null (bekor qilindi).
-Future<Json?> pickGif(BuildContext context) => showGlassSheet<Json>(context, (ctx) => const _GifSheet(), full: true);
+Future<Json?> pickGif(BuildContext context) => showGlassSheet<Json>(context, (ctx) => const _GifSheet(), full: true, plain: true);
 
 class _GifSheet extends StatefulWidget {
   const _GifSheet();
@@ -201,7 +201,7 @@ class _GifSheetState extends State<_GifSheet> {
       }
     }
     if (!mounted) return;
-    final res = await showGlassSheet<_AddResult>(context, (ctx) => _AddSheet(bytes: bytes, video: ext == 'mp4', name: f.name));
+    final res = await showGlassSheet<_AddResult>(context, (ctx) => _AddSheet(bytes: bytes, video: ext == 'mp4', name: f.name), plain: true);
     if (res == null || !mounted) return;
     setState(() => _adding = true);
     try {

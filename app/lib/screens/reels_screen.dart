@@ -12,6 +12,7 @@ import '../ui/glass.dart';
 import 'comments_sheet.dart';
 import 'create_screen.dart';
 import 'share_sheet.dart';
+import '../ui/post_social.dart';
 
 /// Vertikal videolar lentasi.
 ///  - [tabIndex] berilsa — asosiy oynadagi Reels bo'limi (tavsiyalar, pastga tortib yangilash)
@@ -690,6 +691,12 @@ class _ReelItemState extends State<_ReelItem> with SingleTickerProviderStateMixi
                         compactNum(p.commentCount),
                         () => showComments(context, p).then((_) => setState(() {})),
                       ),
+                    if (p.user.followStatus != 'self')
+                      _action(
+                        Glyph3D(Icons.repeat_rounded, size: 29, color: p.reposted ? const Color(0xFF00E5B0) : Colors.white),
+                        p.repostCount > 0 ? compactNum(p.repostCount) : null,
+                        () => toggleRepost(context, p, onChanged: () => mounted ? setState(() {}) : null),
+                      ),
                     _action(
                       const Glyph3D(Icons.near_me_outlined, size: 28, color: Colors.white),
                       compactNum(p.shareCount),
@@ -710,15 +717,21 @@ class _ReelItemState extends State<_ReelItem> with SingleTickerProviderStateMixi
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // obuna bo'lganlarimdan kimlar repost qilgan
+                    if (p.repostedBy.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: RepostedBy(post: p),
+                      ),
                     Row(
                       children: [
                         Avatar(user: p.user, size: 32, onTap: () => openProfile(context, p.user.username)),
                         const SizedBox(width: 8),
                         Flexible(
                           child: GestureDetector(
-                            onTap: () => openProfile(context, p.user.username),
+                            onTap: () => openAuthors(context, p),
                             child: Text(
-                              p.user.username,
+                              postAuthors(context, p),
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14, shadows: [Shadow(blurRadius: 8)]),
                             ),

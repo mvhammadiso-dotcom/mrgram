@@ -1,3 +1,4 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -7,12 +8,32 @@ import '../core/api.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
+import '../core/story_seen.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
 import '../ui/story_layers.dart';
 import 'post_screen.dart';
 import 'profile_screen.dart';
 import 'reels_screen.dart';
+
+/// Bitta odamning faol story'larini ochish (avatar bosilganda). Story qolmagan bo'lsa — [orElse] (odatda profil).
+Future<void> openUserStories(BuildContext context, User u, {VoidCallback? orElse}) async {
+  try {
+    final r = await Api.instance.get('/stories/user/${u.id}');
+    final stories = ((r['stories'] as List?) ?? const []).cast<Json>().map(Story.fromJson).toList();
+    if (!context.mounted) return;
+    if (stories.isEmpty) {
+      u.story = 'none';
+      StorySeen.version.value++;
+      orElse?.call();
+      return;
+    }
+    final user = r['user'] is Map ? User.fromJson((r['user'] as Map).cast<String, dynamic>()) : u;
+    await openStories(context, [StoryGroup(user: user, stories: stories)], 0);
+  } catch (_) {
+    if (context.mounted) orElse?.call();
+  }
+}
 
 Future<void> openStories(BuildContext context, List<StoryGroup> groups, int start) {
   return Navigator.of(context, rootNavigator: true).push(
@@ -160,6 +181,39 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
   bool _sheet = false;
 
   /// Biror ish davomida story to'xtab turadi
+  bool _adding = false;
+
+  /// Meni belgilagan story'ni o'z story'imga qo'shish (asl muallif "asosiy" bo'lib qoladi)
+  Future<void> _addToMyStory() async {
+    if (_adding) return;
+    setState(() => _adding = true);
+    try {
+      await Api.instance.post('/stories', {'fromStory': _story.id});
+      if (!mounted) return;
+      AppScope.read(context).bumpFeed();
+      toast(context, context.t('added_to_story'));
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    } finally {
+      if (mounted) setState(() => _adding = false);
+    }
+  }
+
+  /// Asl story (belgilangan odam o'z story'siga qo'shgan bo'lsa — kim belgilagani)
+  Future<void> _openOrigin() => _paused(() async {
+    final o = _story.origin;
+    if (o == null) return;
+    try {
+      final r = await Api.instance.get('/stories/${o.id}');
+      if (!mounted) return;
+      await openStories(context, [
+        StoryGroup(user: User.fromJson(r['user'] as Json), stories: [Story.fromJson(r['story'] as Json)]),
+      ], 0);
+    } catch (_) {
+      if (mounted) toast(context, context.t('story_unavailable'));
+    }
+  });
+
   Future<void> _paused(Future<void> Function() f) async {
     setState(() {
       _holding = true;
@@ -281,6 +335,7 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
     _video?.dispose();
     _video = null;
     final s = _story;
+    StorySeen.mark(widget.group.user.id, s.id);
     if (!s.seen && !_mine) {
       s.seen = true;
       Api.instance.post('/stories/${s.id}/view').ignore();
@@ -512,10 +567,12 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
                 builder: (context, canvas) => Stack(
                   fit: StackFit.expand,
                   children: [
+                    // media asl shakli va o'lchamida (kesilmaydi); bo'sh joy — xiralashgan nusxa bilan to'ladi
+                    if ((s.isVideo ? s.thumb : s.url).isNotEmpty) StoryBackdrop(url: s.isVideo ? s.thumb : s.url),
                     s.isVideo
                         ? (_video != null && _video!.value.isInitialized
                               ? FittedBox(
-                                  fit: BoxFit.cover,
+                                  fit: BoxFit.contain,
                                   child: SizedBox(
                                     width: _video!.value.size.width,
                                     height: _video!.value.size.height,
@@ -523,7 +580,7 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
                                   ),
                                 )
                               : const Center(child: CircularProgressIndicator(color: Colors.white)))
-                        : NetImage(s.url, fit: BoxFit.cover),
+                        : NetImage(s.url, fit: BoxFit.contain),
                     if (s.layers.isNotEmpty)
                       AnimatedOpacity(
                         opacity: _holding && !_sheet ? 0 : 1,
@@ -536,6 +593,16 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
                           onQuestion: _mine ? _showAnswers : _answer,
                           onMention: (u) =>
                               _paused(() => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => ProfileScreen(username: u)))),
+                          onMentions: (list) => _paused(
+                            () => showActions(context, [
+                              for (final u in list)
+                                SheetAction(
+                                  '@$u',
+                                  Icons.person_outline_rounded,
+                                  () => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => ProfileScreen(username: u))),
+                                ),
+                            ]),
+                          ),
                           onLink: (url) => _paused(() => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)),
                         ),
                       ),
@@ -619,7 +686,10 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
                               children: [
                                 Flexible(
                                   child: Text(
-                                    g.title ?? g.user.username,
+                                    g.title ??
+                                        (s.collabs.isEmpty
+                                            ? g.user.username
+                                            : '${g.user.username} ${context.t('and_word')} ${s.collabs.length == 1 ? s.collabs.first.username : '${s.collabs.length}'}'),
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 8)]),
                                   ),
@@ -639,6 +709,35 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
                                 ],
                               ],
                             ),
+                            // boshqaning story'sidan qo'shilgan (belgilangan): ism ostida asl muallif — bosilsa asl story
+                            if (s.origin?.user != null && s.origin!.user!.id != g.user.id && s.origin!.kind == 'mention')
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _openOrigin,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 1, bottom: 2),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.repeat_rounded, size: 14, color: Colors.white, shadows: [Shadow(blurRadius: 8)]),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          context.t('story_of', {'u': s.origin!.user!.username}),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                            shadows: [Shadow(blurRadius: 8)],
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             // ulashilgan reels: ism ostida "▶ To'liq reelni ko'rish"
                             if (s.post != null)
                               GestureDetector(
@@ -776,6 +875,44 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
               ),
             ),
           ),
+        // ---- meni belgilashgan: "Story'ingizga qo'shish" ----
+        if (s.mentionsMe && !_mine)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 78 + MediaQuery.of(context).padding.bottom,
+            child: AnimatedOpacity(
+              opacity: _holding || _typing ? 0 : 1,
+              duration: const Duration(milliseconds: 150),
+              child: Center(
+                child: GestureDetector(
+                  onTap: _addToMyStory,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(22),
+                      boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 14, offset: Offset(0, 4))],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_adding)
+                          const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.black))
+                        else
+                          const Icon(Icons.add_circle_outline_rounded, color: Colors.black, size: 20),
+                        const SizedBox(width: 8),
+                        Text(
+                          context.t('add_to_your_story'),
+                          style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w700, fontSize: 14.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         // ---- pastki panel ----
         Positioned(
           left: 0,
@@ -876,4 +1013,25 @@ class _BubbleTail extends CustomPainter {
 
   @override
   bool shouldRepaint(_BubbleTail old) => false;
+}
+
+/// Story ortidagi xira fon: shu rasmning juda kichik nusxasi kattalashtiriladi (arzon "blur")
+class StoryBackdrop extends StatelessWidget {
+  const StoryBackdrop({super.key, required this.url});
+  final String url;
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      CachedNetworkImage(
+        imageUrl: Api.instance.media(url),
+        memCacheWidth: 24,
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.medium,
+        fadeInDuration: Duration.zero,
+        errorWidget: (_, _, _) => const SizedBox.shrink(),
+      ),
+      const ColoredBox(color: Color(0x47000000)),
+    ],
+  );
 }

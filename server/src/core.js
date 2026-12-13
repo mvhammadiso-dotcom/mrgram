@@ -151,6 +151,24 @@ function hasActiveStory(viewer, ownerId) {
   return unseen ? 'unseen' : 'seen';
 }
 
+/** Story halqasi uchun: holati va eng oxirgi story id'si (ilova ko'rib bo'lgach halqani darhol o'chiradi) */
+function storyOf(viewer, ownerId) {
+  const state = hasActiveStory(viewer, ownerId);
+  if (state === 'none') return { story: 'none', storyMax: 0 };
+  const m = q.get(
+    `SELECT MAX(id) AS m FROM stories WHERE user_id=? AND expires_at>? AND
+      (close_friends=0 OR user_id=? OR EXISTS(SELECT 1 FROM close_friends WHERE user_id=stories.user_id AND friend_id=?))`,
+    ownerId, now(), viewer, viewer,
+  );
+  return { story: state, storyMax: (m && m.m) || 0 };
+}
+/** Avatar ko'rinadigan har joy uchun: qisqa ma'lumot + story halqasi */
+function storyMini(viewer, idOrUser) {
+  const u = typeof idOrUser === 'object' ? idOrUser : userById(idOrUser);
+  if (!u) return null;
+  return { ...userMini(u), ...(viewer ? storyOf(viewer, u.id) : {}) };
+}
+
 function mutedFlags(viewer, uid) {
   const m = viewer !== uid ? q.get('SELECT posts, stories FROM mutes WHERE user_id=? AND muted_id=?', viewer, uid) : null;
   return { mutedPosts: !!(m && m.posts), mutedStories: !!(m && m.stories) };
@@ -186,7 +204,7 @@ function userFull(viewer, u) {
     closeFriend: !!q.get('SELECT 1 FROM close_friends WHERE user_id=? AND friend_id=?', viewer, u.id),
     ...mutedFlags(viewer, u.id),
     canSee: canSeeUser(viewer, u.id),
-    story: hasActiveStory(viewer, u.id),
+    ...storyOf(viewer, u.id),
     mutual,
   };
 }
@@ -215,12 +233,31 @@ function serializePost(viewer, p) {
     'SELECT u.* FROM post_user_tags t JOIN users u ON u.id=t.user_id WHERE t.post_id=?', p.id,
   ).map(userMini);
   const owner = userById(p.user_id);
+  // repostlar: soni, men repost qilganmanmi, va obuna bo'lganlarimdan kimlar repost qilgan (avatarlari)
+  const rp = q.get(
+    'SELECT (SELECT COUNT(*) FROM reposts WHERE post_id=?) AS n, EXISTS(SELECT 1 FROM reposts WHERE post_id=? AND user_id=?) AS mine',
+    p.id, p.id, viewer || 0,
+  );
+  const repostedBy = viewer
+    ? q.all(
+      `SELECT u.* FROM reposts r JOIN users u ON u.id=r.user_id WHERE r.post_id=? AND
+         (r.user_id=? OR r.user_id IN (SELECT followee_id FROM follows WHERE follower_id=? AND status='accepted'))
+       ORDER BY r.created_at DESC LIMIT 3`,
+      p.id, viewer, viewer,
+    ).map((u) => storyMini(viewer, u))
+    : [];
+  // hamkorlar: tasdiqlaganlar hammaga ko'rinadi, kutilayotganlar — muallifga va taklif qilinganning o'ziga
+  const collabs = q.all(
+    `SELECT u.*, c.status AS cstatus FROM post_collabs c JOIN users u ON u.id=c.user_id
+     WHERE c.post_id=? AND (c.status='accepted' OR ?=? OR c.user_id=?) ORDER BY c.created_at`,
+    p.id, viewer || 0, p.user_id, viewer || 0,
+  ).map((u) => ({ ...storyMini(viewer, u), status: u.cstatus }));
   return {
     id: p.id,
     type: p.type,
     user: {
       ...userMini(owner),
-      story: hasActiveStory(viewer, owner.id),
+      ...(viewer ? storyOf(viewer, owner.id) : { story: 'none' }),
       followStatus: viewer === owner.id ? 'self' : viewer ? followStatus(viewer, owner.id) : 'none',
     },
     caption: p.caption,
@@ -236,6 +273,10 @@ function serializePost(viewer, p) {
     saved: !!c.saved,
     likedBy: userMini(likedBy),
     tagged,
+    repostCount: rp.n,
+    reposted: !!rp.mine,
+    repostedBy,
+    collabs,
     commentsOff: !!p.comments_off,
     likesHidden: !!p.likes_hidden,
     archived: !!p.archived,
@@ -255,7 +296,7 @@ function serializeComment(viewer, c) {
     id: c.id,
     postId: c.post_id,
     parentId: c.parent_id,
-    user: miniById(c.user_id),
+    user: storyMini(viewer, c.user_id),
     text: c.text,
     likeCount: r.likes,
     liked: !!r.liked,
@@ -369,7 +410,7 @@ function serializeNotification(viewer, n) {
   return {
     id: n.id,
     type: n.type,
-    actor: { ...miniById(n.actor_id), followStatus: followStatus(viewer, n.actor_id) },
+    actor: { ...storyMini(viewer, n.actor_id), followStatus: followStatus(viewer, n.actor_id) },
     postId: n.post_id,
     commentId: n.comment_id,
     text: n.text,
@@ -409,7 +450,7 @@ function phoneFromLogin(s) {
 
 module.exports = {
   now, HttpError, fail, hashPassword, checkPassword, createSession, userIdByToken, auth,
-  isBlockedEither, followStatus, canSeeUser, allowedBy, allows, POLICIES, userMini, userById, miniById, userFull, hasActiveStory,
+  isBlockedEither, followStatus, canSeeUser, allowedBy, allows, POLICIES, userMini, userById, miniById, userFull, hasActiveStory, storyOf, storyMini,
   serializePost, serializeComment, serializeNotification, extractTags, extractMentions, parseWords, matchesHidden,
   addSocket, removeSocket, isOnline, presence, push, notify, unnotify, int, str, normPhone, phoneFromLogin, deviceOf,
 };

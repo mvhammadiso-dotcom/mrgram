@@ -9,6 +9,7 @@ import '../core/models.dart';
 import '../core/realtime.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
+import '../ui/notes.dart';
 import 'chat_screen.dart';
 import 'search_people_screen.dart';
 import 'staff_screens.dart';
@@ -28,6 +29,10 @@ class _InboxScreenState extends State<InboxScreen> {
 
   /// Support: shikoyatlar va ularga javoblar (bo'lsa — ro'yxat tepasida)
   List<Json> _support = const [];
+
+  /// 24 soatlik zametkalar (chatlar tepasidagi qator)
+  Note? _myNote;
+  List<Note> _notes = const [];
   int _supportUnread = 0;
   final _q = TextEditingController();
   final _qFocus = FocusNode();
@@ -142,8 +147,20 @@ class _InboxScreenState extends State<InboxScreen> {
 
   void _openSupport() => push(context, SupportScreen(tickets: _support)).then((_) => _loadSupport());
 
+  Future<void> _loadNotes() async {
+    try {
+      final r = await Api.instance.get('/notes');
+      if (!mounted) return;
+      setState(() {
+        _myNote = r['mine'] is Map ? Note.fromJson((r['mine'] as Map).cast<String, dynamic>()) : null;
+        _notes = ((r['notes'] as List?) ?? const []).cast<Json>().map(Note.fromJson).toList();
+      });
+    } catch (_) {}
+  }
+
   Future<void> _load() async {
     _loadSupport();
+    _loadNotes();
     try {
       final r = await Api.instance.get('/dm');
       if (mounted) setState(() => _convs = (r['conversations'] as List).cast<Json>().map(Conversation.fromJson).toList());
@@ -158,8 +175,15 @@ class _InboxScreenState extends State<InboxScreen> {
     final me = AppScope.read(context).me!;
     final prefix = c.isGroup && m.userId != me.id ? '${c.members.firstWhere((u) => u.id == m.userId, orElse: () => User(id: 0, username: '')).username}: ' : '';
     final body = switch (m.kind) {
+      'image' ||
+      'video' when m.viewLimit > 0 => '◌ ${context.t(m.kind == 'video' ? 'once_video' : 'once_photo')} · ${context.t('view_n', {'n': '${m.viewLimit}'})}',
       'image' => context.t('sent_photo'),
       'video' => context.t('sent_video'),
+      'voice' => '🎤 ${context.t('voice_msg')}',
+      'note_reply' => '${context.t(m.userId == me.id ? 'note_you_replied' : 'note_replied')}: ${m.text}',
+      'story_mention' => context.t('mentioned_you_story'),
+      'collab_invite' => context.t('collab_post_invite'),
+      'story_collab' => context.t('collab_story_invite'),
       'post' => context.t('sent_post'),
       'file' => '📎 ${m.meta?['name'] ?? context.t('file')}',
       'location' => '📍 ${context.t('location')}',
@@ -288,7 +312,19 @@ class _InboxScreenState extends State<InboxScreen> {
                       );
                     }
                     final support = _tab == _Tab.all && q.isEmpty && _support.isNotEmpty;
-                    final row = online.isEmpty ? const SizedBox(height: 4) : _OnlineRow(convs: online, onOpen: _open);
+                    if (_tab != _Tab.all || q.isNotEmpty) {
+                      return support ? _SupportTile(tickets: _support, unread: _supportUnread, onTap: _openSupport) : const SizedBox(height: 4);
+                    }
+                    final row = NotesRow(
+                      mine: _myNote,
+                      notes: _notes,
+                      online: [for (final c in online) c.members.first],
+                      onChanged: _loadNotes,
+                      onOpenUser: (u) {
+                        final c = online.where((c) => c.members.first.id == u.id).firstOrNull;
+                        if (c != null) _open(c);
+                      },
+                    );
                     if (!support) return row;
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -401,50 +437,6 @@ class _FilterPill extends StatelessWidget {
   }
 }
 
-/// Hozir onlayn bo'lganlar qatori
-class _OnlineRow extends StatelessWidget {
-  const _OnlineRow({required this.convs, required this.onOpen});
-  final List<Conversation> convs;
-  final ValueChanged<Conversation> onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 96,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        children: [
-          for (final c in convs)
-            GestureDetector(
-              onTap: () => onOpen(c),
-              child: SizedBox(
-                width: 76,
-                child: Column(
-                  children: [
-                    Stack(
-                      children: [
-                        Avatar(user: c.members.first, size: 60, ring: 'none'),
-                        const Positioned(right: 2, bottom: 2, child: _OnlineDot()),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      c.members.first.username,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: context.fg),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 /// Bitta suhbat qatori
 class _ConvTile extends StatelessWidget {
   const _ConvTile({required this.c, required this.typing, required this.preview, required this.onTap, required this.onLongPress});
@@ -554,7 +546,7 @@ class _ConvAvatar extends StatelessWidget {
     final u = c.members.isNotEmpty ? c.members.first : null;
     return Stack(
       children: [
-        Avatar(user: u, size: 56, ring: 'none'),
+        Avatar(user: u, size: 56),
         if (u?.online ?? false) const Positioned(right: 0, bottom: 0, child: _OnlineDot()),
       ],
     );

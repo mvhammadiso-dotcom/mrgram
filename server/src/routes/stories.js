@@ -1,7 +1,7 @@
 'use strict';
 const express = require('express');
 const { q } = require('../db');
-const { now, fail, auth, userMini, canSeeUser, allows, miniById, notify, int, str } = require('../core');
+const { now, fail, auth, userMini, canSeeUser, allows, miniById, notify, int, str, extractMentions, isBlockedEither, storyMini } = require('../core');
 const { sendMessageInternal, directConversation } = require('./dm');
 
 const r = express.Router();
@@ -39,7 +39,16 @@ function cleanLayers(raw, author) {
       case 'text': {
         const text = str(l.text, 300);
         if (!text.trim()) break;
-        out.push({ t: 'text', text, color: color(l.color), bg: Math.abs(int(l.bg)) % 3, font: Math.abs(int(l.font)) % 4, align: Math.abs(int(l.align)) % 3, ...pos });
+        // matn ichidagi @nik — shu odam belgilanadi (ruxsat bergan bo'lsa)
+        const mentions = [];
+        for (const un of extractMentions(text).slice(0, 10)) {
+          const u = q.get('SELECT id, username FROM users WHERE username=?', un);
+          if (u && (author === undefined || u.id === author || allows(u.id, 'mention', author))) mentions.push(u.username);
+        }
+        out.push({
+          t: 'text', text, color: color(l.color), bg: Math.abs(int(l.bg)) % 3, font: Math.abs(int(l.font)) % 4, align: Math.abs(int(l.align)) % 3,
+          ...(mentions.length ? { mentions } : {}), ...pos,
+        });
         break;
       }
       case 'draw': {
@@ -81,6 +90,19 @@ function cleanLayers(raw, author) {
   return out;
 }
 
+/** Story'da belgilangan foydalanuvchi nomlari (@mention stikeri va matndagi @nik) */
+function mentionedIn(layers) {
+  const out = new Set();
+  for (const l of layers) {
+    if (l.t === 'mention' && l.username) out.add(l.username);
+    if (l.t === 'text' && Array.isArray(l.mentions)) for (const u of l.mentions) out.add(u);
+  }
+  return [...out];
+}
+function layersOf(s) {
+  try { return s.layers ? JSON.parse(s.layers) : []; } catch { return []; }
+}
+
 function serializeStory(viewer, s) {
   const out = {
     id: s.id,
@@ -116,6 +138,24 @@ function serializeStory(viewer, s) {
   if (s.post_id) {
     const p = q.get('SELECT id, type, user_id FROM posts WHERE id=?', s.post_id);
     if (p && canSeeUser(viewer, p.user_id)) out.post = { id: p.id, type: p.type, user: miniById(p.user_id) };
+  }
+  // asl story (hamkorlik yoki belgilangan story'ni o'ziga qo'shgan): asosiy story o'sha
+  if (s.origin_id) {
+    const o = q.get('SELECT id, user_id FROM stories WHERE id=?', s.origin_id);
+    if (o) out.origin = { id: o.id, kind: s.origin_kind || 'mention', user: miniById(o.user_id) };
+  }
+  // hamkorlar: asl muallif va tasdiqlaganlar (story egasidan boshqalari)
+  const root = s.origin_kind === 'collab' && s.origin_id ? q.get('SELECT id, user_id FROM stories WHERE id=?', s.origin_id) : s;
+  if (root) {
+    const ids = q.all("SELECT user_id FROM story_collabs WHERE story_id=? AND status='accepted'", root.id).map((x) => x.user_id);
+    if (root.user_id !== s.user_id) ids.unshift(root.user_id);
+    const collabs = ids.filter((id) => id !== s.user_id).map((id) => miniById(id)).filter(Boolean);
+    if (collabs.length) out.collabs = collabs;
+  }
+  // meni belgilagan — "O'z story'ingizga qo'shish" tugmasi
+  if (viewer && s.user_id !== viewer) {
+    const me = q.get('SELECT username FROM users WHERE id=?', viewer);
+    if (me && mentionedIn(layersOf(s)).includes(me.username)) out.mentionsMe = true;
   }
   if (s.user_id === viewer) {
     out.viewCount = q.get('SELECT COUNT(*) AS c FROM story_views WHERE story_id=? AND user_id<>?', s.id, viewer).c;
@@ -166,7 +206,7 @@ r.get('/archive', (req, res) => {
 r.get('/user/:id', (req, res) => {
   const oid = int(req.params.id);
   if (!canSeeUser(req.uid, oid)) fail(403, 'private');
-  res.json({ user: miniById(oid), stories: visibleStoriesOf(req.uid, oid).map((s) => serializeStory(req.uid, s)) });
+  res.json({ user: storyMini(req.uid, oid), stories: visibleStoriesOf(req.uid, oid).map((s) => serializeStory(req.uid, s)) });
 });
 
 // Bitta story (chatdagi story javobi bosilganda): muddati o'tgan bo'lsa — faqat egasiga
@@ -184,8 +224,23 @@ r.post('/', (req, res) => {
   let kind = req.body.kind === 'video' ? 'video' : 'image';
   let thumb = typeof req.body.thumb === 'string' && req.body.thumb.startsWith('/media/') ? req.body.thumb.slice(0, 300) : '';
   let postId = null;
-  // post/reel'ni story'ga ulashish: media postning o'zidan olinadi
-  if (req.body.postId) {
+  let origin = null;
+  let layersIn = req.body.layers;
+  // meni belgilagan story'ni o'z story'mga qo'shish: asl story — asosiy (media va qatlamlar o'zgarmaydi)
+  if (req.body.fromStory) {
+    const o = q.get('SELECT * FROM stories WHERE id=?', int(req.body.fromStory));
+    if (!o || !canSeeUser(req.uid, o.user_id) || o.expires_at < now()) fail(404, 'story_not_found');
+    const me = q.get('SELECT username FROM users WHERE id=?', req.uid);
+    const mentioned = mentionedIn(layersOf(o)).includes(me.username);
+    const collab = q.get("SELECT 1 FROM story_collabs WHERE story_id=? AND user_id=? AND status='accepted'", o.id, req.uid);
+    if (!mentioned && !collab) fail(403, 'not_mentioned');
+    url = o.url;
+    kind = o.kind;
+    thumb = o.thumb || '';
+    postId = o.post_id;
+    origin = o.origin_kind === 'collab' && o.origin_id ? o.origin_id : o.id;
+    if (!Array.isArray(layersIn) || !layersIn.length) layersIn = layersOf(o);
+  } else if (req.body.postId) {
     const p = q.get('SELECT id, user_id FROM posts WHERE id=?', int(req.body.postId));
     if (!p || !canSeeUser(req.uid, p.user_id)) fail(404, 'post_not_found');
     const m = q.get('SELECT url, kind, thumb FROM post_media WHERE post_id=? ORDER BY idx LIMIT 1', p.id);
@@ -196,21 +251,77 @@ r.post('/', (req, res) => {
     postId = p.id;
   }
   if (!url.startsWith('/media/')) fail(400, 'bad_media');
-  const layers = cleanLayers(req.body.layers, req.uid);
+  const layers = cleanLayers(layersIn, req.uid);
   const t = now();
   const info = q.run(
-    'INSERT INTO stories(user_id,url,kind,caption,close_friends,created_at,expires_at,thumb,post_id,layers) VALUES(?,?,?,?,?,?,?,?,?,?)',
+    `INSERT INTO stories(user_id,url,kind,caption,close_friends,created_at,expires_at,thumb,post_id,layers,origin_id,origin_kind)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
     req.uid, url, kind, str(req.body.caption, 300), req.body.closeFriends ? 1 : 0, t, t + DAY, thumb, postId,
-    layers.length ? JSON.stringify(layers) : '',
+    layers.length ? JSON.stringify(layers) : '', origin, origin ? 'mention' : '',
   );
   const s = q.get('SELECT * FROM stories WHERE id=?', info.lastInsertRowid);
-  // story'da eslatilganlarga bildirishnoma
-  for (const l of layers) {
-    if (l.t !== 'mention') continue;
-    const u = q.get('SELECT id FROM users WHERE username=?', l.username);
-    if (u && canSeeUser(u.id, req.uid)) notify(u.id, req.uid, 'story_mention', { text: String(s.id) });
+  const preview = kind === 'video' ? thumb || url : url;
+  // story'da belgilanganlarga: bildirishnoma va chatga story kartasi ("O'z story'ingizga qo'shish")
+  if (!origin) {
+    for (const un of mentionedIn(layers)) {
+      const u = q.get('SELECT id FROM users WHERE username=?', un);
+      if (!u || u.id === req.uid || !canSeeUser(u.id, req.uid) || isBlockedEither(u.id, req.uid)) continue;
+      notify(u.id, req.uid, 'story_mention', { text: String(s.id) });
+      if (!s.close_friends) {
+        try {
+          sendMessageInternal(req.uid, directConversation(req.uid, u.id).id, { kind: 'story_mention', text: '', story_id: s.id, media_url: preview });
+        } catch (e) {
+          if (!(e && e.status)) throw e;
+        }
+      }
+    }
+  }
+  // hamkorlar: taklif kartasi chatga boradi, tasdiqlasa — story ularning story'sida ham chiqadi
+  for (const un of [...new Set((Array.isArray(req.body.collabs) ? req.body.collabs : []).map((x) => String(x).toLowerCase().slice(0, 40)))].slice(0, 5)) {
+    const u = q.get('SELECT id FROM users WHERE username=?', un);
+    if (!u || u.id === req.uid || isBlockedEither(u.id, req.uid) || !allows(u.id, 'mention', req.uid)) continue;
+    q.run("INSERT OR IGNORE INTO story_collabs(story_id,user_id,status,created_at) VALUES(?,?,'pending',?)", s.id, u.id, t);
+    try {
+      sendMessageInternal(req.uid, directConversation(req.uid, u.id).id, {
+        kind: 'story_collab', text: '', story_id: s.id, media_url: preview, meta: JSON.stringify({ uid: u.id }),
+      });
+    } catch (e) {
+      if (!(e && e.status)) throw e;
+    }
+    notify(u.id, req.uid, 'story_collab', { text: String(s.id) });
   }
   res.json({ story: serializeStory(req.uid, s) });
+});
+
+// Hamkorlik taklifiga javob: qabul qilsa — story uning story'sida ham chiqadi (asl story bilan bog'liq)
+r.post('/:id/collab/:action(accept|decline)', (req, res) => {
+  const s = q.get('SELECT * FROM stories WHERE id=?', int(req.params.id));
+  const row = s && q.get('SELECT * FROM story_collabs WHERE story_id=? AND user_id=?', s.id, req.uid);
+  if (!s || !row) fail(404, 'invite_not_found');
+  let story = null;
+  if (req.params.action === 'accept') {
+    if (s.expires_at < now()) fail(410, 'story_expired');
+    if (row.status !== 'accepted') {
+      q.run("UPDATE story_collabs SET status='accepted' WHERE story_id=? AND user_id=?", s.id, req.uid);
+      const info = q.run(
+        `INSERT INTO stories(user_id,url,kind,caption,close_friends,created_at,expires_at,thumb,post_id,layers,origin_id,origin_kind)
+         VALUES(?,?,?,?,0,?,?,?,?,?,?,'collab')`,
+        req.uid, s.url, s.kind, s.caption, now(), s.expires_at, s.thumb || '', s.post_id, s.layers || '', s.id,
+      );
+      story = serializeStory(req.uid, q.get('SELECT * FROM stories WHERE id=?', info.lastInsertRowid));
+      notify(s.user_id, req.uid, 'collab_accept', { text: String(s.id) });
+    }
+  } else {
+    q.run("UPDATE story_collabs SET status='declined' WHERE story_id=? AND user_id=?", s.id, req.uid);
+  }
+  const { serializeMessage } = require('./dm');
+  const { push } = require('../core');
+  for (const m of q.all("SELECT * FROM messages WHERE kind='story_collab' AND story_id=? AND deleted=0", s.id)) {
+    for (const mem of q.all('SELECT user_id FROM conv_members WHERE conv_id=?', m.conv_id)) {
+      push(mem.user_id, 'message_update', { message: serializeMessage(mem.user_id, m) });
+    }
+  }
+  res.json({ ok: true, story });
 });
 
 function loadStory(viewer, id) {
@@ -311,6 +422,8 @@ r.delete('/:id', (req, res) => {
   const s = q.get('SELECT * FROM stories WHERE id=? AND user_id=?', int(req.params.id), req.uid);
   if (!s) fail(404, 'story_not_found');
   q.run('DELETE FROM stories WHERE id=?', s.id);
+  // hamkorlarga qo'shilgan nusxalar ham o'chadi
+  q.run("DELETE FROM stories WHERE origin_id=? AND origin_kind='collab'", s.id);
   res.json({ ok: true });
 });
 
