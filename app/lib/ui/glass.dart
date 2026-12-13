@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/physics.dart' show SpringDescription, SpringSimulation;
+import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageTransitionsBuilder;
 import 'package:material_ui/material_ui.dart';
 
@@ -931,6 +932,8 @@ class _LiquidPressState extends State<LiquidPress> with SingleTickerProviderStat
 
   @override
   Widget build(BuildContext context) {
+    // Daraxt tuzilishi doim bir xil: bosilganda ichidagi tugma (shishasi bilan) qayta yaratilmaydi —
+    // faqat o'lcham matritsasi va yorug' dog' o'zgaradi. Shu sababli bosish darhol seziladi.
     return Listener(
       onPointerDown: _down,
       onPointerMove: _move,
@@ -941,25 +944,18 @@ class _LiquidPressState extends State<LiquidPress> with SingleTickerProviderStat
         child: widget.child,
         builder: (context, child) {
           final v = _c.value;
-          if (v.abs() < 0.002) return child!;
+          final active = v.abs() >= 0.002;
           final g = widget.grow;
-          final sx = 1 + g * v + 0.035 * v * _pull.dx.abs();
-          final sy = 1 + g * v + 0.035 * v * _pull.dy.abs();
-          return Transform.translate(
-            offset: Offset(_pull.dx * 2.2 * v, _pull.dy * 2.2 * v),
-            child: Transform(
-              alignment: Alignment.center,
-              transform: Matrix4.diagonal3Values(sx, sy, 1),
-              child: !widget.glow
-                  ? child
-                  : Stack(
-                      children: [
-                        child!,
-                        Positioned.fill(
-                          child: IgnorePointer(child: CustomPaint(painter: _PressGlow(_touch, v.clamp(0.0, 1.0), widget.radius, context.isDark))),
-                        ),
-                      ],
-                    ),
+          final sx = active ? 1 + g * v + 0.035 * v * _pull.dx.abs() : 1.0;
+          final sy = active ? 1 + g * v + 0.035 * v * _pull.dy.abs() : 1.0;
+          final m = Matrix4.translationValues(active ? _pull.dx * 2.2 * v : 0, active ? _pull.dy * 2.2 * v : 0, 0)
+            ..multiply(Matrix4.diagonal3Values(sx, sy, 1));
+          return Transform(
+            alignment: Alignment.center,
+            transform: m,
+            child: CustomPaint(
+              foregroundPainter: widget.glow ? _PressGlow(_touch, active ? v.clamp(0.0, 1.0) : 0, widget.radius, context.isDark) : null,
+              child: child,
             ),
           );
         },
@@ -1094,8 +1090,6 @@ class GlassButton extends StatefulWidget {
 }
 
 class _GlassButtonState extends State<GlassButton> {
-  bool _down = false;
-
   @override
   Widget build(BuildContext context) {
     final w = widget;
@@ -1135,16 +1129,13 @@ class _GlassButtonState extends State<GlassButton> {
       excludeSemantics: true,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTapDown: enabled ? (_) => setState(() => _down = true) : null,
-        onTapCancel: () => setState(() => _down = false),
-        onTapUp: (_) => setState(() => _down = false),
         onTap: enabled ? w.onTap : null,
         child: LiquidPress(
           enabled: enabled,
           grow: w.expand ? 0.035 : 0.08,
-          child: AnimatedOpacity(
-            opacity: w.onTap == null ? 0.45 : (_down ? 0.92 : 1),
-            duration: const Duration(milliseconds: 120),
+          // bosilganda shaffoflik qatlami qo'shilmaydi (qimmat) — bo'rtish effekti yetarli
+          child: Opacity(
+            opacity: w.onTap == null ? 0.45 : 1,
             child: solid ? GlassPill(radius: w.height / 2, child: body) : Glass(radius: w.height / 2, shadow: false, strength: 1.3, child: body),
           ),
         ),
@@ -1171,7 +1162,9 @@ class GlassField extends StatelessWidget {
     this.radius = 14,
     this.textInputAction,
     this.autofill,
+    this.inputFormatters,
   });
+  final List<TextInputFormatter>? inputFormatters;
   final TextInputAction? textInputAction;
   final Iterable<String>? autofill;
   final TextEditingController controller;
@@ -1212,6 +1205,7 @@ class GlassField extends StatelessWidget {
               onSubmitted: onSubmitted,
               textInputAction: textInputAction,
               autofillHints: autofill,
+              inputFormatters: inputFormatters,
               style: TextStyle(color: context.fg, fontSize: 15),
               decoration: InputDecoration(
                 hintText: hint,

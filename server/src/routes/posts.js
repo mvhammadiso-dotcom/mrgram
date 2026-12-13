@@ -92,12 +92,13 @@ r.get('/reels', (req, res) => {
      LEFT JOIN post_views pv ON pv.post_id=p.id AND pv.user_id=?
      WHERE p.archived=0 AND u.banned=0
        AND (p.type='reel' OR EXISTS (SELECT 1 FROM post_media m WHERE m.post_id=p.id AND m.idx=0 AND m.kind='video'))
-       AND (u.is_private=0 OR p.user_id=? OR p.user_id IN (SELECT followee_id FROM follows WHERE follower_id=? AND status='accepted'))
+       AND (u.is_private=0 OR p.user_id=? OR p.user_id IN (SELECT followee_id FROM follows WHERE follower_id=? AND status='accepted')
+            OR p.user_id IN (SELECT follower_id FROM follows WHERE followee_id=? AND status='accepted'))
        AND p.user_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=?)
        AND p.user_id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id=?)
        AND p.user_id NOT IN (SELECT muted_id FROM mutes WHERE user_id=? AND posts=1)
      ORDER BY p.id DESC LIMIT 600`,
-    v, v, v, v, v, v,
+    v, v, v, v, v, v, v,
   );
   if (!cands.length) return res.json({ posts: [], more: false });
 

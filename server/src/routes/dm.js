@@ -4,7 +4,7 @@ const path = require('node:path');
 const express = require('express');
 const { q, tx } = require('../db');
 const {
-  now, fail, auth, userMini, miniById, isBlockedEither, presence, push, serializePost, canSeeUser, int, str,
+  now, fail, auth, userMini, miniById, isBlockedEither, presence, push, serializePost, canSeeUser, allows, int, str,
 } = require('../core');
 const { pushMessage, pushClear } = require('../push');
 const gifs = require('./gifs');
@@ -12,7 +12,7 @@ const gifs = require('./gifs');
 const r = express.Router();
 
 function members(convId) {
-  return q.all('SELECT user_id, last_read, muted, hidden_before FROM conv_members WHERE conv_id=?', convId);
+  return q.all('SELECT user_id, last_read, muted, hidden_before, folder, status FROM conv_members WHERE conv_id=?', convId);
 }
 function isMember(convId, uid) {
   return !!q.get('SELECT 1 FROM conv_members WHERE conv_id=? AND user_id=?', convId, uid);
@@ -80,17 +80,22 @@ function serializeConversation(viewer, c) {
     'SELECT COUNT(*) AS c FROM messages WHERE conv_id=? AND id>? AND deleted=0 AND user_id<>?',
     c.id, Math.max(me ? me.last_read : 0, hidden), viewer,
   ).c;
-  // boshqalar o'qigan oxirgi xabar ("Ko'rildi")
-  const seenBy = others.length ? Math.min(...others.map((x) => x.last_read)) : 0;
+  // boshqalar o'qigan oxirgi xabar ("Ko'rildi"); so'rovni hali qabul qilmagan odam o'qigani ko'rinmaydi
+  const readOf = (x) => (x.status === 'request' ? 0 : x.last_read);
+  const seenBy = others.length ? Math.min(...others.map(readOf)) : 0;
   return {
     id: c.id,
     isGroup: !!c.is_group,
     title: c.title,
-    members: others.map((x) => ({ ...miniById(x.user_id), ...presence(viewer, x.user_id), lastRead: x.last_read })),
+    members: others.map((x) => ({ ...miniById(x.user_id), ...presence(viewer, x.user_id), lastRead: readOf(x) })),
     lastMessage: last ? serializeMessage(viewer, last) : null,
     unread,
     muted: !!(me && me.muted),
     seenUpTo: seenBy,
+    // "General" papkasi; xabar so'rovi (men hali qabul qilmaganman) va javob kutilmoqda (u hali qabul qilmagan)
+    folder: me && me.folder === 'general' ? 'general' : 'primary',
+    request: !!(me && me.status === 'request'),
+    pending: !c.is_group && others.some((x) => x.status === 'request'),
     updatedAt: c.updated_at,
   };
 }
@@ -98,8 +103,19 @@ function serializeConversation(viewer, c) {
 function sendMessageInternal(uid, convId, m) {
   const c = q.get('SELECT * FROM conversations WHERE id=?', convId);
   if (!c || !isMember(convId, uid)) fail(404, 'conversation_not_found');
-  const others = members(convId).filter((x) => x.user_id !== uid);
-  if (!c.is_group && others.length === 1 && isBlockedEither(uid, others[0].user_id)) fail(403, 'blocked');
+  const all = members(convId);
+  const others = all.filter((x) => x.user_id !== uid);
+  if (!c.is_group && others.length === 1 && m.kind !== 'system') {
+    const other = others[0];
+    if (isBlockedEither(uid, other.user_id)) fail(403, 'blocked');
+    // so'rovni qabul qilmaguncha javob yozib bo'lmaydi
+    if (all.find((x) => x.user_id === uid).status === 'request') fail(403, 'request_pending');
+    // birinchi xabar: "kim yoza oladi" sozlamasi ruxsat bermasa — suhbat unda "So'rovlar"ga tushadi
+    if (!q.get('SELECT 1 FROM messages WHERE conv_id=? LIMIT 1', convId) && !allows(other.user_id, 'dm', uid)) {
+      q.run("UPDATE conv_members SET status='request' WHERE conv_id=? AND user_id=?", convId, other.user_id);
+      other.status = 'request';
+    }
+  }
   const t = now();
   const info = q.run(
     `INSERT INTO messages(conv_id,user_id,kind,text,media_url,post_id,story_id,reply_to,forwarded,created_at,meta)
@@ -114,7 +130,9 @@ function sendMessageInternal(uid, convId, m) {
   for (const mem of members(convId)) {
     push(mem.user_id, 'message', { message: serializeMessage(mem.user_id, row), conversation: serializeConversation(mem.user_id, c) });
     // ilova yopiq bo'lsa ham telefonga (o'chirib qo'yilgan suhbatlardan emas)
-    if (mem.user_id !== uid && !mem.muted && row.kind !== 'system') pushMessage(mem.user_id, c, row, sender);
+    if (mem.user_id !== uid && !mem.muted && row.kind !== 'system') {
+      pushMessage(mem.user_id, c, row, sender, { request: mem.status === 'request' });
+    }
   }
   return serializeMessage(uid, row);
 }
@@ -130,7 +148,11 @@ r.get('/', (req, res) => {
     req.uid,
   );
   const conversations = rows.map((c) => serializeConversation(req.uid, c));
-  res.json({ conversations, unreadTotal: conversations.filter((c) => c.unread > 0).length });
+  res.json({
+    conversations,
+    unreadTotal: conversations.filter((c) => c.unread > 0 && !c.request).length,
+    requests: conversations.filter((c) => c.request).length,
+  });
 });
 
 // Foydalanuvchi bilan shaxsiy chatni ochish
@@ -175,9 +197,11 @@ r.post('/forward', (req, res) => {
 
 // Guruh yaratish
 r.post('/group', (req, res) => {
-  const ids = [...new Set((Array.isArray(req.body.userIds) ? req.body.userIds : []).map((x) => int(x)))]
+  const wanted = [...new Set((Array.isArray(req.body.userIds) ? req.body.userIds : []).map((x) => int(x)))]
     .filter((id) => id !== req.uid && miniById(id) && !isBlockedEither(req.uid, id));
-  if (ids.length < 2) fail(400, 'need_two_members');
+  // "Meni kim guruhga qo'sha oladi" sozlamasi
+  const ids = wanted.filter((id) => allows(id, 'group', req.uid));
+  if (ids.length < 2) fail(wanted.length >= 2 ? 403 : 400, wanted.length >= 2 ? 'group_privacy' : 'need_two_members');
   const c = tx(() => {
     const t = now();
     const info = q.run('INSERT INTO conversations(is_group,title,created_by,updated_at,created_at) VALUES(1,?,?,?,?)',
@@ -187,7 +211,7 @@ r.post('/group', (req, res) => {
     return q.get('SELECT * FROM conversations WHERE id=?', id);
   });
   sendMessageInternal(req.uid, c.id, { kind: 'system', text: 'group_created' });
-  res.json({ conversation: serializeConversation(req.uid, c) });
+  res.json({ conversation: serializeConversation(req.uid, c), skipped: wanted.filter((id) => !ids.includes(id)) });
 });
 
 function loadConv(uid, id) {
@@ -205,6 +229,10 @@ r.patch('/:id', (req, res) => {
   const c = loadConv(req.uid, req.params.id);
   if (req.body.title !== undefined && c.is_group) q.run('UPDATE conversations SET title=? WHERE id=?', str(req.body.title, 60), c.id);
   if (req.body.muted !== undefined) q.run('UPDATE conv_members SET muted=? WHERE conv_id=? AND user_id=?', req.body.muted ? 1 : 0, c.id, req.uid);
+  if (req.body.folder !== undefined) {
+    if (!['primary', 'general'].includes(req.body.folder)) fail(400, 'bad_folder');
+    q.run('UPDATE conv_members SET folder=? WHERE conv_id=? AND user_id=?', req.body.folder, c.id, req.uid);
+  }
   res.json({ conversation: serializeConversation(req.uid, q.get('SELECT * FROM conversations WHERE id=?', c.id)) });
 });
 
@@ -212,8 +240,24 @@ r.patch('/:id', (req, res) => {
 r.post('/:id/members', (req, res) => {
   const c = loadConv(req.uid, req.params.id);
   if (!c.is_group) fail(400, 'not_group');
-  for (const id of (req.body.userIds || []).map((x) => int(x))) {
-    if (miniById(id) && !isBlockedEither(req.uid, id)) q.run('INSERT OR IGNORE INTO conv_members(conv_id,user_id) VALUES(?,?)', c.id, id);
+  const skipped = [];
+  for (const id of (Array.isArray(req.body.userIds) ? req.body.userIds : []).map((x) => int(x))) {
+    if (!miniById(id) || isBlockedEither(req.uid, id) || isMember(c.id, id)) continue;
+    if (!allows(id, 'group', req.uid)) { skipped.push(id); continue; }
+    q.run('INSERT OR IGNORE INTO conv_members(conv_id,user_id) VALUES(?,?)', c.id, id);
+  }
+  res.json({ conversation: serializeConversation(req.uid, c), skipped });
+});
+
+// Xabar so'rovini qabul qilish — endi javob yozish mumkin, "Ko'rildi" ham ko'rinadi
+r.post('/:id/accept', (req, res) => {
+  const c = loadConv(req.uid, req.params.id);
+  const me = q.get('SELECT status, last_read FROM conv_members WHERE conv_id=? AND user_id=?', c.id, req.uid);
+  if (me.status === 'request') {
+    q.run("UPDATE conv_members SET status='accepted' WHERE conv_id=? AND user_id=?", c.id, req.uid);
+    for (const mem of members(c.id)) {
+      if (mem.user_id !== req.uid) push(mem.user_id, 'read', { conversationId: c.id, userId: req.uid, lastRead: me.last_read });
+    }
   }
   res.json({ conversation: serializeConversation(req.uid, c) });
 });
@@ -289,6 +333,8 @@ r.post('/:id/read', (req, res) => {
   q.run('UPDATE conv_members SET last_read=? WHERE conv_id=? AND user_id=?', last, c.id, req.uid);
   // o'qilmagan xabar bor edi — telefonlardagi shu suhbat bildirishnomasi olib tashlanadi
   if (prev && prev.last_read < last) pushClear(req.uid, c.id);
+  const mine = q.get('SELECT status FROM conv_members WHERE conv_id=? AND user_id=?', c.id, req.uid);
+  if (mine && mine.status === 'request') return res.json({ ok: true }); // so'rov: yuboruvchi "Ko'rildi"ni ko'rmaydi
   for (const mem of members(c.id)) {
     if (mem.user_id !== req.uid) push(mem.user_id, 'read', { conversationId: c.id, userId: req.uid, lastRead: last });
   }
@@ -338,7 +384,8 @@ r.delete('/:id/messages/:mid', (req, res) => {
 /** WebSocket orqali "yozmoqda..." signali */
 function typing(uid, convId) {
   const id = int(convId);
-  if (!isMember(id, uid)) return;
+  const me = q.get('SELECT status FROM conv_members WHERE conv_id=? AND user_id=?', id, uid);
+  if (!me || me.status === 'request') return;
   for (const mem of members(id)) if (mem.user_id !== uid) push(mem.user_id, 'typing', { conversationId: id, userId: uid });
 }
 

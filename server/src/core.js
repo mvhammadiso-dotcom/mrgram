@@ -97,8 +97,29 @@ function canSeeUser(viewer, owner) {
   const u = q.get('SELECT is_private FROM users WHERE id=?', owner);
   if (!u) return false;
   if (!u.is_private) return true;
-  return followStatus(viewer, owner) === 'accepted';
+  // yopiq akkaunt: u tasdiqlagan obunachilar va uning o'zi obuna bo'lganlar ko'radi
+  return followStatus(viewer, owner) === 'accepted' || followStatus(owner, viewer) === 'accepted';
 }
+
+/**
+ * Maxfiylik sozlamasi bo'yicha ruxsat (kim yoza oladi, guruhga qo'sha oladi, story'da belgilay oladi):
+ * 'everyone' — hamma; 'followers' — menga obuna bo'lganlar (va men obuna bo'lganlar); 'following' — men obuna bo'lganlar.
+ */
+const POLICIES = ['following', 'followers', 'everyone'];
+function allowedBy(policy, owner, actor) {
+  if (owner === actor) return true;
+  if (isBlockedEither(owner, actor)) return false;
+  const p = POLICIES.includes(policy) ? policy : 'everyone';
+  if (p === 'everyone') return true;
+  if (followStatus(owner, actor) === 'accepted') return true;
+  return p === 'followers' && followStatus(actor, owner) === 'accepted';
+}
+function policyOf(uid, kind) {
+  const col = { dm: 'dm_policy', group: 'group_policy', mention: 'mention_policy' }[kind];
+  const u = q.get(`SELECT ${col} AS p FROM users WHERE id=?`, uid);
+  return u ? u.p : 'everyone';
+}
+const allows = (owner, kind, actor) => allowedBy(policyOf(owner, kind), owner, actor);
 
 // ---------- serializatsiya ----------
 function userMini(u) {
@@ -388,7 +409,7 @@ function phoneFromLogin(s) {
 
 module.exports = {
   now, HttpError, fail, hashPassword, checkPassword, createSession, userIdByToken, auth,
-  isBlockedEither, followStatus, canSeeUser, userMini, userById, miniById, userFull, hasActiveStory,
+  isBlockedEither, followStatus, canSeeUser, allowedBy, allows, POLICIES, userMini, userById, miniById, userFull, hasActiveStory,
   serializePost, serializeComment, serializeNotification, extractTags, extractMentions, parseWords, matchesHidden,
   addSocket, removeSocket, isOnline, presence, push, notify, unnotify, int, str, normPhone, phoneFromLogin, deviceOf,
 };

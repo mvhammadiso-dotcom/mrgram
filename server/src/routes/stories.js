@@ -1,7 +1,7 @@
 'use strict';
 const express = require('express');
 const { q } = require('../db');
-const { now, fail, auth, userMini, canSeeUser, miniById, notify, int, str } = require('../core');
+const { now, fail, auth, userMini, canSeeUser, allows, miniById, notify, int, str } = require('../core');
 const { sendMessageInternal, directConversation } = require('./dm');
 
 const r = express.Router();
@@ -27,7 +27,7 @@ const num = (v, lo, hi, d = 0) => {
 const COLOR_RE = /^#[0-9a-fA-F]{6,8}$/;
 const color = (v, d = '#FFFFFF') => (typeof v === 'string' && COLOR_RE.test(v) ? v : d);
 /** Mijozdan kelgan qatlamlarni tekshirib, xavfsiz ko'rinishga keltirish */
-function cleanLayers(raw) {
+function cleanLayers(raw, author) {
   if (!Array.isArray(raw)) return [];
   const out = [];
   let pts = 0;
@@ -51,7 +51,8 @@ function cleanLayers(raw) {
       }
       case 'mention': {
         const u = q.get('SELECT id, username FROM users WHERE username=?', String(l.username || '').toLowerCase().slice(0, 40));
-        if (u) out.push({ t: 'mention', username: u.username, ...pos });
+        // kim belgilay olishini foydalanuvchi o'zi tanlaydi (sozlamalar -> Chatlar)
+        if (u && (author === undefined || allows(u.id, 'mention', author))) out.push({ t: 'mention', username: u.username, ...pos });
         break;
       }
       case 'link': {
@@ -168,6 +169,16 @@ r.get('/user/:id', (req, res) => {
   res.json({ user: miniById(oid), stories: visibleStoriesOf(req.uid, oid).map((s) => serializeStory(req.uid, s)) });
 });
 
+// Bitta story (chatdagi story javobi bosilganda): muddati o'tgan bo'lsa — faqat egasiga
+r.get('/:id(\\d+)', (req, res) => {
+  const s = q.get('SELECT * FROM stories WHERE id=?', int(req.params.id));
+  if (!s || !canSeeUser(req.uid, s.user_id)) fail(404, 'story_not_found');
+  const own = s.user_id === req.uid;
+  const row = visibleStoriesOf(req.uid, s.user_id, own).find((x) => x.id === s.id);
+  if (!row) fail(404, 'story_not_found');
+  res.json({ user: miniById(s.user_id), story: serializeStory(req.uid, row) });
+});
+
 r.post('/', (req, res) => {
   let url = str(req.body.url, 300);
   let kind = req.body.kind === 'video' ? 'video' : 'image';
@@ -185,7 +196,7 @@ r.post('/', (req, res) => {
     postId = p.id;
   }
   if (!url.startsWith('/media/')) fail(400, 'bad_media');
-  const layers = cleanLayers(req.body.layers);
+  const layers = cleanLayers(req.body.layers, req.uid);
   const t = now();
   const info = q.run(
     'INSERT INTO stories(user_id,url,kind,caption,close_friends,created_at,expires_at,thumb,post_id,layers) VALUES(?,?,?,?,?,?,?,?,?,?)',

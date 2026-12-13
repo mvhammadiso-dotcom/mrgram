@@ -13,6 +13,7 @@ import '../ui/chat_attachments.dart';
 import '../ui/gif_picker.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
+import 'story_viewer.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({super.key, required this.conversation});
@@ -484,6 +485,78 @@ class _ChatScreenState extends State<ChatScreen> {
 
   User? _member(int id) => _conv.members.where((u) => u.id == id).firstOrNull;
 
+  /// Xabar so'rovi: qabul qilmaguncha javob yozib bo'lmaydi
+  Future<void> _acceptRequest() async {
+    try {
+      final r = await Api.instance.post('/dm/${_conv.id}/accept');
+      if (mounted) setState(() => _conv = Conversation.fromJson(r['conversation'] as Json));
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    }
+  }
+
+  Future<void> _deleteRequest() async {
+    final ok = await confirmDialog(context, context.t('delete_request_q'), context.t('delete'), context.t('cancel'));
+    if (!ok) return;
+    await Api.instance.delete('/dm/${_conv.id}').catchError((_) => <String, dynamic>{});
+    if (mounted) Navigator.pop(context);
+  }
+
+  Future<void> _blockRequest(User u) async {
+    final ok = await confirmDialog(context, context.t('block_q', {'u': u.username}), context.t('block'), context.t('cancel'));
+    if (!ok) return;
+    await Api.instance.post('/users/${u.username}/block').catchError((_) => <String, dynamic>{});
+    await Api.instance.delete('/dm/${_conv.id}').catchError((_) => <String, dynamic>{});
+    if (mounted) Navigator.pop(context);
+  }
+
+  Widget _requestBar(User? other) {
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+        child: Glass(
+          radius: 26,
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                context.t('request_title', {'u': other?.username ?? _conv.displayTitle}),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: context.fg),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                context.t('request_hint'),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: context.fgMuted),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  if (other != null) ...[
+                    Expanded(
+                      child: GlassButton(label: context.t('block'), primary: false, danger: true, height: 38, onTap: () => _blockRequest(other)),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Expanded(
+                    child: GlassButton(label: context.t('delete'), primary: false, height: 38, onTap: _deleteRequest),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: GlassButton(label: context.t('accept'), height: 38, onTap: _acceptRequest),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final me = AppScope.read(context).me!;
@@ -594,129 +667,141 @@ class _ChatScreenState extends State<ChatScreen> {
                     },
                   ),
           ),
-          // ---- yozish paneli ----
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_editing != null)
-                    Glass(
-                      radius: 16,
-                      margin: const EdgeInsets.only(bottom: 6),
-                      padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
-                      child: Row(
-                        children: [
-                          Icon(Icons.edit_outlined, size: 18, color: context.fg),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  context.t('editing_message'),
-                                  style: TextStyle(color: context.fg, fontSize: 12.5, fontWeight: FontWeight.w700),
-                                ),
-                                Text(
-                                  _editing!.text,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(color: context.fgMuted, fontSize: 13),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            icon: Icon(Icons.close_rounded, size: 18, color: context.fgMuted),
-                            onPressed: _cancelEdit,
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (_replyTo != null)
-                    Glass(
-                      radius: 16,
-                      margin: const EdgeInsets.only(bottom: 6),
-                      padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
-                      child: Row(
-                        children: [
-                          Icon(Icons.reply_rounded, size: 18, color: context.fg),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              kindLabel(context, _replyTo!.kind, _replyTo!.text, _replyTo!.meta),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(color: context.fg),
-                            ),
-                          ),
-                          IconButton(
-                            visualDensity: VisualDensity.compact,
-                            icon: Icon(Icons.close_rounded, size: 18, color: context.fgMuted),
-                            onPressed: () => setState(() => _replyTo = null),
-                          ),
-                        ],
-                      ),
-                    ),
-                  Glass(
-                    radius: 28,
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        GestureDetector(
-                          onTap: () => _sendMedia(ImageSource.camera),
-                          child: Container(
-                            margin: const EdgeInsets.all(4),
-                            width: 38,
-                            height: 38,
-                            child: GlassPill(circle: true, shadow: false, child: Icon(Icons.photo_camera_rounded, color: context.onPill, size: 20)),
-                          ),
-                        ),
-                        Expanded(
-                          child: TextField(
-                            controller: _input,
-                            minLines: 1,
-                            maxLines: 5,
-                            style: TextStyle(color: context.fg),
-                            textCapitalization: TextCapitalization.sentences,
-                            decoration: InputDecoration(
-                              hintText: context.t('type_message'),
-                              hintStyle: TextStyle(color: context.fgMuted),
-                              border: InputBorder.none,
-                              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
-                              isDense: true,
-                            ),
-                          ),
-                        ),
-                        if (_sending)
-                          const Padding(
-                            padding: EdgeInsets.all(12),
-                            child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-                          )
-                        else if (_input.text.trim().isEmpty) ...[
-                          GlassIconButton(icon: Icons.add_circle_outline_rounded, onTap: _attach),
-                          GlassIconButton(icon: Icons.photo_outlined, onTap: () => _sendMedia(ImageSource.gallery)),
-                        ] else if (_editing != null)
-                          IconButton(
-                            onPressed: _saveEdit,
-                            icon: Icon(Icons.check_circle_rounded, color: context.fg, size: 30),
-                          )
-                        else
-                          TextButton(
-                            onPressed: () => _send(),
-                            child: Text(context.t('send'), style: const TextStyle(fontWeight: FontWeight.w800)),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
+          if (_conv.pending)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 2, 24, 4),
+              child: Text(
+                context.t('pending_hint', {'u': other?.username ?? ''}),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: context.fgMuted),
               ),
             ),
-          ),
+          // ---- yozish paneli (xabar so'rovida — qabul qilish paneli) ----
+          if (_conv.request)
+            _requestBar(other)
+          else
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 4, 10, 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_editing != null)
+                      Glass(
+                        radius: 16,
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+                        child: Row(
+                          children: [
+                            Icon(Icons.edit_outlined, size: 18, color: context.fg),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    context.t('editing_message'),
+                                    style: TextStyle(color: context.fg, fontSize: 12.5, fontWeight: FontWeight.w700),
+                                  ),
+                                  Text(
+                                    _editing!.text,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(color: context.fgMuted, fontSize: 13),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(Icons.close_rounded, size: 18, color: context.fgMuted),
+                              onPressed: _cancelEdit,
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (_replyTo != null)
+                      Glass(
+                        radius: 16,
+                        margin: const EdgeInsets.only(bottom: 6),
+                        padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+                        child: Row(
+                          children: [
+                            Icon(Icons.reply_rounded, size: 18, color: context.fg),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                kindLabel(context, _replyTo!.kind, _replyTo!.text, _replyTo!.meta),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(color: context.fg),
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(Icons.close_rounded, size: 18, color: context.fgMuted),
+                              onPressed: () => setState(() => _replyTo = null),
+                            ),
+                          ],
+                        ),
+                      ),
+                    Glass(
+                      radius: 28,
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          GestureDetector(
+                            onTap: () => _sendMedia(ImageSource.camera),
+                            child: Container(
+                              margin: const EdgeInsets.all(4),
+                              width: 38,
+                              height: 38,
+                              child: GlassPill(circle: true, shadow: false, child: Icon(Icons.photo_camera_rounded, color: context.onPill, size: 20)),
+                            ),
+                          ),
+                          Expanded(
+                            child: TextField(
+                              controller: _input,
+                              minLines: 1,
+                              maxLines: 5,
+                              style: TextStyle(color: context.fg),
+                              textCapitalization: TextCapitalization.sentences,
+                              decoration: InputDecoration(
+                                hintText: context.t('type_message'),
+                                hintStyle: TextStyle(color: context.fgMuted),
+                                border: InputBorder.none,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
+                                isDense: true,
+                              ),
+                            ),
+                          ),
+                          if (_sending)
+                            const Padding(
+                              padding: EdgeInsets.all(12),
+                              child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                            )
+                          else if (_input.text.trim().isEmpty) ...[
+                            GlassIconButton(icon: Icons.add_circle_outline_rounded, onTap: _attach),
+                            GlassIconButton(icon: Icons.photo_outlined, onTap: () => _sendMedia(ImageSource.gallery)),
+                          ] else if (_editing != null)
+                            IconButton(
+                              onPressed: _saveEdit,
+                              icon: Icon(Icons.check_circle_rounded, color: context.fg, size: 30),
+                            )
+                          else
+                            TextButton(
+                              onPressed: () => _send(),
+                              child: Text(context.t('send'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -957,6 +1042,19 @@ class _Bubble extends StatefulWidget {
 class _BubbleState extends State<_Bubble> {
   double _dx = 0;
 
+  /// Story javobidagi rasm bosilsa — o'sha story ochiladi (24 soat o'tgan bo'lsa — faqat egasiga, arxivdan)
+  Future<void> _openStory(BuildContext context, int? id) async {
+    if (id == null) return toast(context, context.t('story_unavailable'));
+    try {
+      final r = await Api.instance.get('/stories/$id');
+      if (!context.mounted) return;
+      final group = StoryGroup(user: User.fromJson(r['user'] as Json), stories: [Story.fromJson(r['story'] as Json)]);
+      await openStories(context, [group], 0);
+    } catch (_) {
+      if (context.mounted) toast(context, context.t('story_unavailable'));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final m = widget.m;
@@ -1126,28 +1224,31 @@ class _BubbleState extends State<_Bubble> {
             Text(context.t('replied_story'), style: TextStyle(fontSize: 12, color: context.fgMuted)),
             const SizedBox(height: 4),
             if (m.mediaUrl.isNotEmpty)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                // video story'ning eski javoblarida rasm o'rniga video manzili saqlangan — birinchi kadri ko'rsatiladi
-                child: SizedBox(
-                  width: 120,
-                  height: 200,
-                  child: RegExp(r'\.(mp4|mov|m4v|webm|3gp)$', caseSensitive: false).hasMatch(m.mediaUrl)
-                      ? Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            VideoThumb(url: m.mediaUrl),
-                            const Center(
-                              child: Icon(
-                                Icons.play_arrow_rounded,
-                                size: 40,
-                                color: Colors.white,
-                                shadows: [Shadow(color: Colors.black54, blurRadius: 10)],
+              GestureDetector(
+                onTap: () => _openStory(context, m.storyId),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  // video story'ning eski javoblarida rasm o'rniga video manzili saqlangan — birinchi kadri ko'rsatiladi
+                  child: SizedBox(
+                    width: 120,
+                    height: 200,
+                    child: RegExp(r'\.(mp4|mov|m4v|webm|3gp)$', caseSensitive: false).hasMatch(m.mediaUrl)
+                        ? Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              VideoThumb(url: m.mediaUrl),
+                              const Center(
+                                child: Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 40,
+                                  color: Colors.white,
+                                  shadows: [Shadow(color: Colors.black54, blurRadius: 10)],
+                                ),
                               ),
-                            ),
-                          ],
-                        )
-                      : NetImage(m.mediaUrl),
+                            ],
+                          )
+                        : NetImage(m.mediaUrl),
+                  ),
                 ),
               ),
             const SizedBox(height: 4),

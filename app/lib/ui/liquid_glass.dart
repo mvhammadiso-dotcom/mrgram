@@ -46,10 +46,13 @@ class LiquidGlassStyle {
 
   /// Suzuvchi panellar: pastki menyu, tugmalar, oynalar
   static LiquidGlassStyle panel(bool dark, {double strength = 1}) => dark
+      // qora (AMOLED) fonda ham shisha ko'rinsin: yengil oq tus, yorug' ichki qirra va yaltiroq chet
       ? LiquidGlassStyle(
-          tint: Colors.black.withValues(alpha: (0.20 * strength).clamp(0.0, 0.9)),
-          innerShadow: Colors.white.withValues(alpha: 0.10),
-          specularOpacity: 0.85,
+          tint: Colors.white.withValues(alpha: (0.075 * strength).clamp(0.0, 0.3)),
+          innerShadow: Colors.white.withValues(alpha: 0.16),
+          innerShadowBlur: 9,
+          specularOpacity: 1,
+          rimWidth: 1.4,
         )
       : LiquidGlassStyle(
           tint: Colors.white.withValues(alpha: (0.30 * strength).clamp(0.0, 0.95)),
@@ -61,13 +64,14 @@ class LiquidGlassStyle {
   static LiquidGlassStyle button(bool dark, {double strength = 1}) {
     final s = panel(dark, strength: strength);
     return LiquidGlassStyle(
-      glassThickness: 20,
+      glassThickness: 22,
       bezelWidth: 12,
-      blur: 0,
-      tint: s.tint,
+      blur: 0.9,
+      tint: dark ? Colors.white.withValues(alpha: (0.10 * strength).clamp(0.0, 0.35)) : s.tint,
       innerShadow: s.innerShadow,
       innerShadowBlur: 7,
       specularOpacity: s.specularOpacity,
+      rimWidth: s.rimWidth,
     );
   }
 
@@ -234,7 +238,12 @@ class RenderLiquidGlass extends RenderProxyBox {
 
   void _checkMoved() {
     if (!attached || _paintedTransform == null) return;
-    if (getTransformTo(null) != _paintedTransform || _insideLayerEffect() != _paintedFallback) markNeedsPaint();
+    // har kadrda arzon tekshiruv: joy o'zgardimi. Daraxt bo'ylab yurish faqat effekt tugashini kutayotganda.
+    if (getTransformTo(null) != _paintedTransform) {
+      markNeedsPaint();
+    } else if (_paintedFallback && !_insideLayerEffect()) {
+      markNeedsPaint();
+    }
   }
 
   /// Shaffoflik animatsiyasi (oyna paydo bo'lishi) yoki niqob ichida shader orqa fonni

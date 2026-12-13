@@ -113,6 +113,7 @@ class SettingsScreen extends StatelessWidget {
                 s.setMe(User.fromJson(r['user'] as Json));
               },
             ),
+            _tile(context, Icons.chat_bubble_outline_rounded, context.t('chats'), () => push(context, const ChatPrivacyScreen())),
             _tile(context, Icons.person_add_alt_outlined, context.t('follow_requests'), () => push(context, const RequestsScreen())),
             _tile(context, Icons.stars_rounded, context.t('close_friends'), () => push(context, const CloseFriendsScreen())),
             _tile(
@@ -607,6 +608,105 @@ class CloseFriendsScreen extends StatelessWidget {
 }
 
 /// Yashirin so'zlar: shu so'zlar bor izohlar postlarimda boshqalarga ko'rinmaydi
+/// Sozlamalar → Chatlar: kim yoza oladi, guruhga qo'sha oladi, story'da belgilay oladi
+class ChatPrivacyScreen extends StatefulWidget {
+  const ChatPrivacyScreen({super.key});
+  @override
+  State<ChatPrivacyScreen> createState() => _ChatPrivacyScreenState();
+}
+
+class _ChatPrivacyScreenState extends State<ChatPrivacyScreen> {
+  String? _busy;
+
+  Future<void> _set(String key, String value) async {
+    if (_busy != null) return;
+    final s = AppScope.read(context);
+    setState(() => _busy = key);
+    try {
+      final r = await Api.instance.patch('/auth/me', {key: value});
+      s.setMe(User.fromJson(r['user'] as Json));
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    } finally {
+      if (mounted) setState(() => _busy = null);
+    }
+  }
+
+  Widget _group(BuildContext context, String key, String title, String hint, String value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
+          child: Text(
+            title,
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: context.fg),
+          ),
+        ),
+        Glass(
+          margin: const EdgeInsets.symmetric(horizontal: 12),
+          radius: 18,
+          shadow: false,
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Column(
+            children: [
+              for (final p in const ['following', 'followers', 'everyone'])
+                ListTile(
+                  dense: true,
+                  title: Text(
+                    context.t('pol_$p'),
+                    style: TextStyle(color: context.fg, fontSize: 15, fontWeight: FontWeight.w500),
+                  ),
+                  trailing: _busy == key && value != p
+                      ? null
+                      : Icon(
+                          value == p ? Icons.radio_button_checked_rounded : Icons.radio_button_off_rounded,
+                          color: value == p ? context.fg : context.fgMuted,
+                        ),
+                  onTap: value == p ? null : () => _set(key, p),
+                ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(22, 6, 22, 0),
+          child: Text(hint, style: TextStyle(color: context.fgMuted, fontSize: 12.5, height: 1.3)),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final me = AppScope.of(context).me!;
+    return Scaffold(
+      extendBodyBehindAppBar: true,
+      appBar: GlassTopBar(title: context.t('chats')),
+      body: ListView(
+        padding: EdgeInsets.only(top: topInset(context), bottom: bottomInset(context) + 20),
+        children: [
+          _group(context, 'dmPolicy', context.t('who_can_message'), context.t('chats_dm_hint'), me.dmPolicy),
+          _group(context, 'groupPolicy', context.t('who_can_group'), context.t('chats_group_hint'), me.groupPolicy),
+          _group(context, 'mentionPolicy', context.t('who_can_mention'), context.t('chats_mention_hint'), me.mentionPolicy),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 18, 22, 0),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.lock_outline_rounded, size: 16, color: context.fgMuted),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(context.t('chats_private_note'), style: TextStyle(color: context.fgMuted, fontSize: 12.5, height: 1.3)),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class HiddenWordsScreen extends StatefulWidget {
   const HiddenWordsScreen({super.key});
   @override

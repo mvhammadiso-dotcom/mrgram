@@ -220,7 +220,7 @@ function pushNotification(userId, n, actor) {
   });
 }
 
-function pushMessage(userId, conv, msg, sender) {
+function pushMessage(userId, conv, msg, sender, opts = {}) {
   const name = sender ? sender.username : '';
   const title = conv.title || name || 'mrgram';
   const prefix = conv.is_group && name ? `${name}: ` : '';
@@ -237,8 +237,9 @@ function pushMessage(userId, conv, msg, sender) {
       senderId: sender ? sender.id : '',
       avatar: absUrl(sender && sender.avatar),
       msgId: msg.id,
-      // javob yozish faqat oddiy suhbatlarda (kanal/tizim xabarlarida emas)
-      reply: 1,
+      // javob yozish faqat oddiy suhbatlarda; xabar so'rovida — qabul qilinmaguncha yo'q
+      reply: opts.request ? 0 : 1,
+      request: opts.request ? 1 : 0,
     },
   });
 }

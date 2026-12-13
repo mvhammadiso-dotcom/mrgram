@@ -42,9 +42,11 @@ test('ro\'yxatdan o\'tish va kirish', async () => {
   }
   const dup = await api('POST', '/api/auth/register', null, { username: 'ALIJON', email: 'x@test.uz', phone: ph(), password: 'secret12' });
   assert.equal(dup.error, 'username_taken');
-  // telefon majburiy, takrorlanmaydi; SMS yuborilmaydi
-  const noPhone = await api('POST', '/api/auth/register', null, { username: 'phoneless', email: 'np@test.uz', password: 'secret12' });
-  assert.equal(noPhone.error, 'phone_required');
+  // telefon ixtiyoriy (tashlab ketish mumkin), lekin takrorlanmaydi; SMS yuborilmaydi
+  const noPhone = await api('POST', '/api/auth/register', null, { username: '@phoneless', email: 'np@test.uz', password: 'secret12' });
+  assert.equal(noPhone.status, 200, JSON.stringify(noPhone));
+  assert.equal(noPhone.user.username, 'phoneless', '"@" olib tashlanadi');
+  assert.equal(noPhone.user.phone, '');
   const dupPhone = await api('POST', '/api/auth/register', null, { username: 'samephone', email: 'sp@test.uz', phone: '99 000 00 01', password: 'secret12' });
   assert.equal(dupPhone.error, 'phone_taken');
   // telefon raqami bilan kirish (turli yozilishda)
@@ -167,6 +169,10 @@ test('DM: real vaqt, o\'qildi, reaksiya, guruh', async () => {
   await api('DELETE', `/api/dm/${conv.conversation.id}/messages/${m.message.id}`, ali.token);
   const msgs = await api('GET', `/api/dm/${conv.conversation.id}/messages`, vali.token);
   assert.equal(msgs.messages.find((x) => x.id === m.message.id), undefined, "o'chirilgan xabar umuman ko'rinmaydi");
+  // gani yopiq akkaunt: guruhga faqat u obuna bo'lganlar qo'sha oladi
+  const denied = await api('POST', '/api/dm/group', ali.token, { userIds: [vali.user.id, gani.user.id] });
+  assert.equal(denied.error, 'group_privacy');
+  assert.equal((await api('PATCH', '/api/auth/me', gani.token, { groupPolicy: 'everyone' })).user.groupPolicy, 'everyone');
   const g = await api('POST', '/api/dm/group', ali.token, { userIds: [vali.user.id, gani.user.id], title: 'Do\'stlar' });
   assert.equal(g.conversation.members.length, 2);
 
@@ -336,13 +342,13 @@ test('kontaktlardan topish va video muqova (thumb)', async () => {
   assert.equal(r.status, 404);
 });
 
-test('email kod bilan tasdiqlash, parolni tiklash va 6 belgili nom', async () => {
+test('email kod bilan tasdiqlash, parolni tiklash va 5 belgili nom', async () => {
   const mail = require('../src/mail');
   const sent = [];
   mail.setTransport(async (m) => { sent.push(m); });
   try {
-    let r = await api('POST', '/api/auth/register', null, { username: 'qisqa', email: 'q@test.uz', phone: ph(), password: 'secret12' });
-    assert.equal(r.error, 'bad_username', '5 belgili nom qabul qilinmaydi');
+    let r = await api('POST', '/api/auth/register', null, { username: 'qisq', email: 'q@test.uz', phone: ph(), password: 'secret12' });
+    assert.equal(r.error, 'bad_username', '4 belgili nom qabul qilinmaydi');
     r = await api('POST', '/api/auth/register', null, { username: 'emailuser', email: 'Mail@Test.uz', phone: '+998 99 777 77 77', password: 'secret12', lang: 'uz' });
     assert.equal(r.status, 200, JSON.stringify(r));
     assert.equal(r.verify, true);
@@ -361,7 +367,7 @@ test('email kod bilan tasdiqlash, parolni tiklash va 6 belgili nom', async () =>
     r = await api('POST', '/api/auth/register/verify', null, { email: 'mail@test.uz', code });
     assert.equal(r.error, 'code_expired', 'kod bir marta ishlaydi');
 
-    // foydalanuvchi o'z nomini 6 belgidan qisqa qila olmaydi
+    // foydalanuvchi o'z nomini 5 belgidan qisqa qila olmaydi
     const tok = r.token;
     const me = await api('POST', '/api/auth/login', null, { login: 'emailuser', password: 'secret12' });
     r = await api('PATCH', '/api/auth/me', me.token, { username: 'abc' });
@@ -806,5 +812,133 @@ test("push jadvali: eski bazadagi bitta-akkaunt jadvali yangisiga o'tkaziladi", 
     assert.deepEqual(rows, [{ token: 'fcm-1', user_id: 1, session: 's1', lang: 'ru', native: 1 }]);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("chat so'rovlari: kim yoza oladi, qabul qilish, General papkasi", async () => {
+  const mk = async (name) => {
+    const r = await api('POST', '/api/auth/register', null, { username: `${name}_req`, email: `${name}r@test.uz`, phone: ph(), password: 'secret12' });
+    assert.equal(r.status, 200, JSON.stringify(r));
+    return r;
+  };
+  const a = await mk('anvar'), b = await mk('botir'), c = await mk('cobir');
+  // standart: hamma yoza oladi
+  assert.equal(b.user.dmPolicy, 'everyone');
+  // yopiq akkauntga o'tilsa hammasi "men obuna bo'lganlar"ga o'tadi
+  const priv = await api('PATCH', '/api/auth/me', b.token, { isPrivate: true });
+  assert.deepEqual([priv.user.dmPolicy, priv.user.groupPolicy, priv.user.mentionPolicy], ['following', 'following', 'following']);
+  assert.equal((await api('PATCH', '/api/auth/me', b.token, { dmPolicy: 'hech kim' })).error, 'bad_policy');
+
+  // a -> b: b a'ga obuna emas — so'rov
+  const conv = (await api('POST', `/api/dm/direct/${b.user.id}`, a.token)).conversation;
+  await api('POST', `/api/dm/${conv.id}/messages`, a.token, { text: 'Salom' });
+  await api('POST', `/api/dm/${conv.id}/messages`, a.token, { text: 'yana' });
+  let bl = await api('GET', '/api/dm', b.token);
+  let bc = bl.conversations.find((x) => x.id === conv.id);
+  assert.equal(bc.request, true);
+  assert.equal(bl.requests, 1);
+  assert.equal(bl.unreadTotal, 0, "so'rovlar o'qilmaganlar soniga qo'shilmaydi");
+  assert.equal((await api('GET', `/api/dm/${conv.id}`, a.token)).conversation.pending, true);
+  // qabul qilmaguncha javob yozib bo'lmaydi, o'qisa ham "Ko'rildi" chiqmaydi
+  assert.equal((await api('POST', `/api/dm/${conv.id}/messages`, b.token, { text: 'javob' })).error, 'request_pending');
+  await api('POST', `/api/dm/${conv.id}/read`, b.token);
+  assert.equal((await api('GET', `/api/dm/${conv.id}`, a.token)).conversation.seenUpTo, 0);
+  // qabul qilindi
+  const acc = await api('POST', `/api/dm/${conv.id}/accept`, b.token);
+  assert.equal(acc.conversation.request, false);
+  const after = (await api('GET', `/api/dm/${conv.id}`, a.token)).conversation;
+  assert.equal(after.pending, false);
+  assert.ok(after.seenUpTo > 0);
+  assert.equal((await api('POST', `/api/dm/${conv.id}/messages`, b.token, { text: 'javob' })).status, 200);
+
+  // b obuna bo'lgan odam to'g'ridan-to'g'ri yoza oladi
+  await api('POST', `/api/users/${c.user.username}/follow`, b.token);
+  const cb = (await api('POST', `/api/dm/direct/${b.user.id}`, c.token)).conversation;
+  await api('POST', `/api/dm/${cb.id}/messages`, c.token, { text: 'Salom' });
+  bc = (await api('GET', '/api/dm', b.token)).conversations.find((x) => x.id === cb.id);
+  assert.equal(bc.request, false);
+  // birinchi bo'lib yozgan tomon so'rovga tushmaydi (b chatni o'zi ochib yozsa)
+  const ba = (await api('POST', `/api/dm/direct/${c.user.id}`, b.token)).conversation;
+  assert.equal(ba.id, cb.id);
+
+  // General papkasi
+  assert.equal((await api('PATCH', `/api/dm/${cb.id}`, b.token, { folder: 'general' })).conversation.folder, 'general');
+  assert.equal((await api('PATCH', `/api/dm/${cb.id}`, b.token, { folder: 'x' })).error, 'bad_folder');
+  assert.equal((await api('GET', `/api/dm/${cb.id}`, c.token)).conversation.folder, 'primary', 'papka faqat o\'zi uchun');
+
+  // story'da belgilash: b a'ga obuna emas — a uni belgilay olmaydi; c'ni esa b o'zi kuzatadi
+  const up = await api('POST', '/api/media', a.token, Buffer.from('89504e470d0a1a0a', 'hex'), { 'Content-Type': 'image/png' });
+  const layers = [{ t: 'mention', username: b.user.username }];
+  const sa = (await api('POST', '/api/stories', a.token, { url: up.url, kind: 'image', layers })).story;
+  assert.deepEqual(sa.layers || [], [], "ruxsat yo'q — belgi olib tashlanadi");
+  const up2 = await api('POST', '/api/media', c.token, Buffer.from('89504e470d0a1a0a', 'hex'), { 'Content-Type': 'image/png' });
+  const sc = (await api('POST', '/api/stories', c.token, { url: up2.url, kind: 'image', layers })).story;
+  assert.equal(sc.layers.length, 1);
+
+  // guruhga qo'shish: b faqat o'zi obuna bo'lganlarga ruxsat beradi
+  const g = await api('POST', '/api/dm/group', a.token, { userIds: [b.user.id, c.user.id] });
+  assert.equal(g.error, 'group_privacy');
+  // yopiq akkaunt videolari: u obuna bo'lgan odam ham ko'radi
+  assert.equal((await api('GET', `/api/users/${b.user.username}`, c.token)).user.canSee, true);
+  assert.equal((await api('GET', `/api/users/${b.user.username}`, a.token)).user.canSee, false);
+});
+
+test("ro'yxatdan o'tish bosqichlari: nom tavsiyalari, tug'ilgan kun, davlat, Google", async () => {
+  // band nom — tavsiyalar (hammasi bo'sh va qoidaga mos)
+  let r = await api('GET', '/api/auth/username?u=@alijon');
+  assert.equal(r.available, false);
+  assert.ok(r.suggestions.length >= 3);
+  assert.ok(r.suggestions.includes('alijon.001'));
+  for (const s of r.suggestions) assert.match(s, /^[a-z0-9._]{5,30}$/);
+  r = await api('GET', '/api/auth/username?u=yangi_nom_77');
+  assert.deepEqual([r.available, r.suggestions.length], [true, 0]);
+  assert.equal((await api('GET', '/api/auth/username?u=abc')).valid, false);
+
+  const base = { email: 'bday@test.uz', password: 'secret12', name: 'B' };
+  const y = new Date().getFullYear();
+  r = await api('POST', '/api/auth/register', null, { ...base, username: 'bdayuser', birthday: `${y - 5}-01-01` });
+  assert.equal(r.error, 'too_young');
+  r = await api('POST', '/api/auth/register', null, { ...base, username: 'bdayuser', birthday: '2001-02-30' });
+  assert.equal(r.error, 'bad_birthday');
+  r = await api('POST', '/api/auth/register', null, { ...base, username: 'bdayuser', birthday: '2001-02-28', country: 'uz', phone: '+998 97 111 22 33' });
+  assert.equal(r.status, 200, JSON.stringify(r));
+  assert.deepEqual([r.user.birthday, r.user.country, r.user.phone, r.user.name], ['2001-02-28', 'UZ', '998971112233', 'B']);
+
+  // Google: sozlanmagan bo'lsa — o'chirilgan
+  assert.equal((await api('GET', '/api/auth/options')).google, '');
+  assert.equal((await api('POST', '/api/auth/google', null, { idToken: 'a.b.c' })).error, 'google_disabled');
+  process.env.GOOGLE_CLIENT_ID = 'test-client.apps.googleusercontent.com';
+  const realFetch = globalThis.fetch;
+  let info = null;
+  globalThis.fetch = async (url, opts) => {
+    if (String(url).startsWith('https://oauth2.googleapis.com/tokeninfo')) {
+      return { ok: !!info, json: async () => info };
+    }
+    return realFetch(url, opts);
+  };
+  try {
+    const exp = String(Math.floor(Date.now() / 1000) + 600);
+    info = { aud: 'boshqa-ilova', iss: 'accounts.google.com', exp, sub: '42', email: 'g@test.uz', email_verified: 'true', name: 'Gulnoza' };
+    assert.equal((await api('POST', '/api/auth/google', null, { idToken: 'a.b.c' })).error, 'bad_google_token', 'boshqa ilova tokeni');
+    info = { ...info, aud: process.env.GOOGLE_CLIENT_ID };
+    // yangi odam: qolgan maydonlar so'raladi, email kodi so'ralmaydi
+    r = await api('POST', '/api/auth/google', null, { idToken: 'a.b.c' });
+    assert.deepEqual([r.needProfile, r.email, r.name], [true, 'g@test.uz', 'Gulnoza']);
+    r = await api('POST', '/api/auth/google', null, { idToken: 'a.b.c', username: 'gulnoza', birthday: '1999-05-05' });
+    assert.equal(r.status, 200, JSON.stringify(r));
+    assert.ok(r.token);
+    assert.deepEqual([r.user.username, r.user.email, r.user.name], ['gulnoza', 'g@test.uz', 'Gulnoza']);
+    // keyingi safar — darhol kiradi
+    r = await api('POST', '/api/auth/google', null, { idToken: 'a.b.c' });
+    assert.equal(r.user.username, 'gulnoza');
+    // mavjud email bilan Google — o'sha akkauntga bog'lanadi
+    info = { ...info, sub: '43', email: 'bday@test.uz' };
+    r = await api('POST', '/api/auth/google', null, { idToken: 'a.b.c' });
+    assert.equal(r.user.username, 'bdayuser');
+    info = null;
+    assert.equal((await api('POST', '/api/auth/google', null, { idToken: 'a.b.c' })).error, 'bad_google_token');
+  } finally {
+    globalThis.fetch = realFetch;
+    delete process.env.GOOGLE_CLIENT_ID;
   }
 });

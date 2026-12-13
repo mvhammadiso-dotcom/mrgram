@@ -19,9 +19,15 @@ class InboxScreen extends StatefulWidget {
   State<InboxScreen> createState() => _InboxScreenState();
 }
 
+/// Xabarlar filtri: hammasi, General papkasi, guruhlar, o'qilmaganlar, so'rovlar
+enum _Tab { all, general, groups, unread, requests }
+
 class _InboxScreenState extends State<InboxScreen> {
   List<Conversation>? _convs;
   final _q = TextEditingController();
+  final _qFocus = FocusNode();
+  bool _searching = false;
+  _Tab _tab = _Tab.all;
   final Map<int, DateTime> _typing = {};
   late final StreamSubscription<RtEvent> _sub;
   Timer? _tick;
@@ -48,16 +54,65 @@ class _InboxScreenState extends State<InboxScreen> {
   void dispose() {
     _sub.cancel();
     _tick?.cancel();
+    _q.dispose();
+    _qFocus.dispose();
     super.dispose();
   }
 
+  void _toggleSearch() {
+    setState(() {
+      _searching = !_searching;
+      if (!_searching) _q.clear();
+    });
+    if (_searching) _qFocus.requestFocus();
+  }
+
+  Future<void> _patch(Conversation c, Json body) async {
+    try {
+      final r = await Api.instance.patch('/dm/${c.id}', body);
+      final n = Conversation.fromJson(r['conversation'] as Json);
+      if (mounted) setState(() => _convs = [for (final x in _convs ?? <Conversation>[]) x.id == n.id ? n : x]);
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    }
+  }
+
+  bool _inTab(Conversation c, _Tab t) => switch (t) {
+    _Tab.all => !c.request,
+    _Tab.general => !c.request && c.folder == 'general',
+    _Tab.groups => !c.request && c.isGroup,
+    _Tab.unread => !c.request && c.unread > 0,
+    _Tab.requests => c.request,
+  };
+
   /// Chatni bosib turish: ovozsiz qilish / o'chirish (faqat o'zi uchun)
   void _convMenu(Conversation c) {
+    if (c.request) {
+      showActions(context, [
+        SheetAction(context.t('accept'), Icons.check_circle_outline_rounded, () async {
+          await Api.instance.post('/dm/${c.id}/accept').catchError((_) => <String, dynamic>{});
+          _load();
+        }),
+        SheetAction(context.t('delete'), Icons.delete_outline_rounded, () async {
+          setState(() => _convs?.removeWhere((x) => x.id == c.id));
+          await Api.instance.delete('/dm/${c.id}').catchError((_) => <String, dynamic>{});
+          _load();
+        }, danger: true),
+      ], title: c.displayTitle);
+      return;
+    }
+    final general = c.folder == 'general';
     showActions(context, [
-      SheetAction(context.t(c.muted ? 'unmute' : 'mute'), c.muted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined, () async {
-        await Api.instance.patch('/dm/${c.id}', {'muted': !c.muted});
-        _load();
-      }),
+      SheetAction(
+        context.t(general ? 'move_primary' : 'move_general'),
+        general ? Icons.inbox_outlined : Icons.drive_file_move_outline,
+        () => _patch(c, {'folder': general ? 'primary' : 'general'}),
+      ),
+      SheetAction(
+        context.t(c.muted ? 'unmute' : 'mute'),
+        c.muted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined,
+        () => _patch(c, {'muted': !c.muted}),
+      ),
       SheetAction(context.t('delete_chat'), Icons.delete_outline_rounded, () async {
         final ok = await confirmDialog(context, context.t('delete_chat_me_q'), context.t('delete'), context.t('cancel'));
         if (!ok) return;
@@ -129,6 +184,8 @@ class _InboxScreenState extends State<InboxScreen> {
       if (ok != true) return;
       try {
         final r = await Api.instance.post('/dm/group', {'userIds': users.map((u) => u.id).toList(), 'title': title.text.trim()});
+        final skipped = (r['skipped'] as List?)?.length ?? 0;
+        if (skipped > 0 && mounted) toast(context, context.t('group_skipped', {'n': '$skipped'}));
         if (mounted) pushFull(context, ChatScreen(conversation: Conversation.fromJson(r['conversation'] as Json))).then((_) => _load());
       } catch (e) {
         if (mounted) toast(context, context.err(e));
@@ -148,144 +205,280 @@ class _InboxScreenState extends State<InboxScreen> {
   @override
   Widget build(BuildContext context) {
     final me = AppScope.read(context).me!;
+    final all = _convs ?? const <Conversation>[];
     final q = _q.text.trim().toLowerCase();
-    final list = (_convs ?? []).where((c) => q.isEmpty || c.displayTitle.toLowerCase().contains(q)).toList();
-    final online = (_convs ?? []).where((c) => !c.isGroup && c.members.isNotEmpty && c.members.first.online).toList();
+    final list = all
+        .where((c) => _inTab(c, _tab))
+        .where((c) => q.isEmpty || c.displayTitle.toLowerCase().contains(q) || c.members.any((u) => u.username.toLowerCase().contains(q)))
+        .toList();
+    final online = _tab == _Tab.all && q.isEmpty
+        ? all.where((c) => !c.request && !c.isGroup && c.members.isNotEmpty && c.members.first.online).toList()
+        : const <Conversation>[];
+    final requests = all.where((c) => c.request).length;
+    final unread = all.where((c) => !c.request && c.unread > 0).length;
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: GlassTopBar(
-        title: me.username,
-        actions: [
-          GlassIconButton(icon: Icons.group_add_outlined, onTap: () => _newMessage(group: true)),
-          GlassIconButton(icon: Icons.edit_square, onTap: _newMessage),
-        ],
+        title: _searching ? null : me.username,
+        titleWidget: _searching
+            ? SizedBox(
+                width: double.infinity,
+                child: TextField(
+                  controller: _q,
+                  focusNode: _qFocus,
+                  onChanged: (_) => setState(() {}),
+                  textInputAction: TextInputAction.search,
+                  style: TextStyle(color: context.fg, fontSize: 16),
+                  decoration: InputDecoration(
+                    icon: Icon(Icons.search_rounded, color: context.fgMuted, size: 22),
+                    hintText: context.t('search'),
+                    hintStyle: TextStyle(color: context.fgMuted),
+                    border: InputBorder.none,
+                    isDense: true,
+                  ),
+                ),
+              )
+            : null,
+        actions: _searching
+            ? [GlassIconButton(icon: Icons.close_rounded, onTap: _toggleSearch)]
+            : [
+                GlassIconButton(icon: Icons.search_rounded, onTap: _toggleSearch),
+                GlassIconButton(icon: Icons.group_add_outlined, onTap: () => _newMessage(group: true)),
+                GlassIconButton(icon: Icons.edit_square, onTap: _newMessage),
+              ],
       ),
       body: _convs == null
           ? const Loader()
           : RefreshIndicator(
               edgeOffset: topInset(context),
               onRefresh: _load,
-              child: ListView(
+              child: ListView.builder(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.only(top: topInset(context), bottom: bottomInset(context)),
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                    child: GlassField(
-                      controller: _q,
-                      radius: 22,
-                      hint: context.t('search'),
-                      prefix: Icon(Icons.search_rounded, color: context.fgMuted),
-                      onChanged: (_) => setState(() {}),
-                    ),
-                  ),
-                  if (online.isNotEmpty)
-                    SizedBox(
-                      height: 96,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        children: [
-                          for (final c in online)
-                            GestureDetector(
-                              onTap: () => pushFull(context, ChatScreen(conversation: c)).then((_) => _load()),
-                              child: SizedBox(
-                                width: 76,
-                                child: Column(
-                                  children: [
-                                    Stack(
-                                      children: [
-                                        Avatar(user: c.members.first, size: 60, ring: 'none'),
-                                        const Positioned(right: 2, bottom: 2, child: _OnlineDot()),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      c.members.first.username,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(fontSize: 12, color: context.fg),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 6, 20, 6),
-                    child: Text(
-                      context.t('messages'),
-                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: context.fg),
-                    ),
-                  ),
-                  if (list.isEmpty)
-                    Padding(
+                itemCount: 2 + (list.isEmpty ? 1 : list.length),
+                itemBuilder: (context, i) {
+                  if (i == 0) {
+                    return _Filters(tab: _tab, unread: unread, requests: requests, onTab: (t) => setState(() => _tab = t));
+                  }
+                  if (i == 1) {
+                    if (_tab == _Tab.requests) {
+                      return Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                        child: Text(context.t('requests_hint'), style: TextStyle(fontSize: 12.5, color: context.fgMuted)),
+                      );
+                    }
+                    return online.isEmpty ? const SizedBox(height: 4) : _OnlineRow(convs: online, onOpen: _open);
+                  }
+                  if (list.isEmpty) {
+                    return Padding(
                       padding: const EdgeInsets.only(top: 40),
-                      child: EmptyState(
-                        icon: Icons.near_me_outlined,
-                        title: context.t('no_messages'),
-                        action: GlassButton(label: context.t('new_message'), expand: false, onTap: _newMessage),
-                      ),
-                    ),
-                  for (final c in list)
-                    InkWell(
-                      onTap: () => pushFull(context, ChatScreen(conversation: c)).then((_) => _load()),
-                      onLongPress: () => _convMenu(c),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        child: Row(
-                          children: [
-                            _ConvAvatar(c: c),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    c.displayTitle,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontWeight: c.unread > 0 ? FontWeight.w800 : FontWeight.w600, color: context.fg),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Row(
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          _typing.containsKey(c.id) ? context.t('typing') : _preview(c),
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: c.unread > 0 ? context.fg : context.fgMuted,
-                                            fontStyle: _typing.containsKey(c.id) ? FontStyle.italic : null,
-                                            fontWeight: c.unread > 0 ? FontWeight.w700 : FontWeight.w400,
-                                          ),
-                                        ),
-                                      ),
-                                      if (c.lastMessage != null)
-                                        Text(' · ${timeAgo(context, c.lastMessage!.createdAt)}', style: TextStyle(color: context.fgMuted)),
-                                    ],
-                                  ),
-                                ],
-                              ),
+                      child: _tab == _Tab.requests
+                          ? EmptyState(icon: Icons.mark_chat_unread_outlined, title: context.t('no_requests'))
+                          : EmptyState(
+                              icon: Icons.near_me_outlined,
+                              title: context.t('no_messages'),
+                              action: _tab == _Tab.all && q.isEmpty ? GlassButton(label: context.t('new_message'), expand: false, onTap: _newMessage) : null,
                             ),
-                            if (c.muted) Icon(Icons.notifications_off_outlined, size: 16, color: context.fgMuted),
-                            if (c.unread > 0)
-                              Container(
-                                margin: const EdgeInsets.only(left: 8),
-                                width: 10,
-                                height: 10,
-                                decoration: BoxDecoration(color: context.fg, shape: BoxShape.circle),
-                              ),
-                          ],
+                    );
+                  }
+                  final c = list[i - 2];
+                  return _ConvTile(c: c, typing: _typing.containsKey(c.id), preview: _preview(c), onTap: () => _open(c), onLongPress: () => _convMenu(c));
+                },
+              ),
+            ),
+    );
+  }
+
+  void _open(Conversation c) => pushFull(context, ChatScreen(conversation: c)).then((_) => _load());
+}
+
+/// Filtr tablari: Hammasi | General | Guruhlar | O'qilmaganlar | So'rovlar
+class _Filters extends StatelessWidget {
+  const _Filters({required this.tab, required this.unread, required this.requests, required this.onTab});
+  final _Tab tab;
+  final int unread;
+  final int requests;
+  final ValueChanged<_Tab> onTab;
+
+  @override
+  Widget build(BuildContext context) {
+    final items = <(_Tab, String, int)>[
+      (_Tab.all, context.t('f_all'), 0),
+      (_Tab.general, context.t('f_general'), 0),
+      (_Tab.groups, context.t('f_groups'), 0),
+      (_Tab.unread, context.t('f_unread'), unread),
+      (_Tab.requests, context.t('f_requests'), requests),
+    ];
+    return SizedBox(
+      height: 46,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+        children: [
+          for (final (t, label, n) in items)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onTab(t),
+                child: LiquidPress(
+                  grow: 0.08,
+                  child: _FilterPill(label: label, count: n, selected: t == tab),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FilterPill extends StatelessWidget {
+  const _FilterPill({required this.label, required this.count, required this.selected});
+  final String label;
+  final int count;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = selected ? context.onPill : context.fg;
+    final text = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: TextStyle(fontSize: 13.5, fontWeight: selected ? FontWeight.w700 : FontWeight.w600, color: color),
+        ),
+        if (count > 0) ...[
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+            constraints: const BoxConstraints(minWidth: 18),
+            decoration: BoxDecoration(color: Brand.like, borderRadius: BorderRadius.circular(9)),
+            child: Text(
+              count > 99 ? '99+' : '$count',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ],
+    );
+    const pad = EdgeInsets.symmetric(horizontal: 14);
+    final child = SizedBox(height: 34, child: Center(widthFactor: 1, child: text));
+    return selected
+        ? GlassPill(radius: 17, padding: pad, shadow: false, child: child)
+        : Glass(radius: 17, shadow: false, strength: 1.25, padding: pad, child: child);
+  }
+}
+
+/// Hozir onlayn bo'lganlar qatori
+class _OnlineRow extends StatelessWidget {
+  const _OnlineRow({required this.convs, required this.onOpen});
+  final List<Conversation> convs;
+  final ValueChanged<Conversation> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 96,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        children: [
+          for (final c in convs)
+            GestureDetector(
+              onTap: () => onOpen(c),
+              child: SizedBox(
+                width: 76,
+                child: Column(
+                  children: [
+                    Stack(
+                      children: [
+                        Avatar(user: c.members.first, size: 60, ring: 'none'),
+                        const Positioned(right: 2, bottom: 2, child: _OnlineDot()),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      c.members.first.username,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: context.fg),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Bitta suhbat qatori
+class _ConvTile extends StatelessWidget {
+  const _ConvTile({required this.c, required this.typing, required this.preview, required this.onTap, required this.onLongPress});
+  final Conversation c;
+  final bool typing;
+  final String preview;
+  final VoidCallback onTap;
+  final VoidCallback onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final bold = c.unread > 0;
+    return InkWell(
+      onTap: onTap,
+      onLongPress: onLongPress,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: Row(
+          children: [
+            _ConvAvatar(c: c),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    c.displayTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontWeight: bold ? FontWeight.w800 : FontWeight.w600, color: context.fg),
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          typing ? context.t('typing') : preview,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: bold ? context.fg : context.fgMuted,
+                            fontStyle: typing ? FontStyle.italic : null,
+                            fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+                          ),
                         ),
                       ),
-                    ),
+                      if (c.lastMessage != null) Text(' · ${timeAgo(context, c.lastMessage!.createdAt)}', style: TextStyle(color: context.fgMuted)),
+                    ],
+                  ),
                 ],
               ),
             ),
+            if (c.muted) Icon(Icons.notifications_off_outlined, size: 16, color: context.fgMuted),
+            if (bold)
+              Container(
+                margin: const EdgeInsets.only(left: 8),
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(color: context.fg, shape: BoxShape.circle),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

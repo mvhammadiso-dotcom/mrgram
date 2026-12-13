@@ -36,6 +36,9 @@ class User {
     this.mutedPosts = false,
     this.mutedStories = false,
     this.hiddenWords = const [],
+    this.dmPolicy = 'everyone',
+    this.groupPolicy = 'everyone',
+    this.mentionPolicy = 'everyone',
   });
 
   final int id;
@@ -79,6 +82,11 @@ class User {
   /// O'z profili: izohlarda yashiriladigan so'zlar
   List<String> hiddenWords;
 
+  /// O'z profili: kim yoza oladi / guruhga qo'sha oladi / story'da belgilay oladi (following, followers, everyone)
+  String dmPolicy;
+  String groupPolicy;
+  String mentionPolicy;
+
   String get displayName => name.isNotEmpty ? name : username;
 
   factory User.fromJson(Json j) => User(
@@ -110,6 +118,9 @@ class User {
     mutedPosts: _b(j['mutedPosts']),
     mutedStories: _b(j['mutedStories']),
     hiddenWords: j['hiddenWords'] is List ? (j['hiddenWords'] as List).map((e) => '$e').toList() : const [],
+    dmPolicy: j['dmPolicy'] == null ? 'everyone' : _s(j['dmPolicy']),
+    groupPolicy: j['groupPolicy'] == null ? 'everyone' : _s(j['groupPolicy']),
+    mentionPolicy: j['mentionPolicy'] == null ? 'everyone' : _s(j['mentionPolicy']),
   );
 }
 
@@ -442,6 +453,9 @@ class Conversation {
     required this.muted,
     required this.seenUpTo,
     required this.updatedAt,
+    this.folder = 'primary',
+    this.request = false,
+    this.pending = false,
   });
   final int id;
   final bool isGroup;
@@ -452,6 +466,15 @@ class Conversation {
   final bool muted;
   final int seenUpTo;
   final int updatedAt;
+
+  /// 'primary' yoki 'general' (bosib turib "General"ga o'tkazilgan)
+  final String folder;
+
+  /// xabar so'rovi: men hali qabul qilmaganman — javob yozib bo'lmaydi
+  final bool request;
+
+  /// men yozdim, u hali so'rovni qabul qilmagan
+  final bool pending;
 
   String get displayTitle {
     if (title.isNotEmpty) return title;
@@ -469,5 +492,8 @@ class Conversation {
     muted: _b(j['muted']),
     seenUpTo: _i(j['seenUpTo']),
     updatedAt: _i(j['updatedAt']),
+    folder: _s(j['folder']).isEmpty ? 'primary' : _s(j['folder']),
+    request: _b(j['request']),
+    pending: _b(j['pending']),
   );
 }

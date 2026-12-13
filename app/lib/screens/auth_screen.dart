@@ -1,14 +1,18 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
+import '../ui/common.dart';
 import '../ui/glass.dart';
+import 'signup_screen.dart';
 
-enum _Mode { login, register, verify, forgot, reset }
+enum _Mode { login, forgot, reset }
 
 /// Kirish / ro'yxatdan o'tish. [addAccount] — qurilmaga yana bitta akkaunt qo'shish (orqaga tugmasi bilan).
 class AuthScreen extends StatefulWidget {
@@ -30,21 +34,61 @@ class _AuthScreenState extends State<AuthScreen> {
   Timer? _timer;
 
   final _login = TextEditingController();
-  final _username = TextEditingController();
-  final _name = TextEditingController();
   final _email = TextEditingController();
-  final _phone = TextEditingController();
   final _pass = TextEditingController();
   final _code = TextEditingController();
+
+  /// Google orqali kirish (server GOOGLE_CLIENT_ID berilgan bo'lsa; hozircha faqat telefon ilovasida)
+  String _googleId = '';
+  static bool _googleReady = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!kIsWeb) {
+      Api.instance
+          .get('/auth/options')
+          .then((r) {
+            if (mounted) setState(() => _googleId = '${r['google'] ?? ''}');
+          })
+          .catchError((_) {});
+    }
+  }
 
   @override
   void dispose() {
     _timer?.cancel();
-    for (final c in [_login, _username, _name, _email, _phone, _pass, _code]) {
+    for (final c in [_login, _email, _pass, _code]) {
       c.dispose();
     }
     super.dispose();
   }
+
+  Future<void> _google() => _run(() async {
+    final g = GoogleSignIn.instance;
+    if (!_googleReady) {
+      await g.initialize(serverClientId: _googleId.split(',').first.trim());
+      _googleReady = true;
+    }
+    final GoogleSignInAccount acc;
+    try {
+      acc = await g.authenticate();
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) return;
+      rethrow;
+    }
+    final idToken = acc.authentication.idToken;
+    if (idToken == null) throw ApiException(401, 'bad_google_token');
+    final r = await Api.instance.post('/auth/google', {'idToken': idToken});
+    if (r['needProfile'] == true) {
+      if (!mounted) return;
+      await push(context, SignupScreen(googleToken: idToken, googleEmail: '${r['email']}', googleName: '${r['name'] ?? ''}'));
+      // ro'yxatdan o'tishni oxirigacha qilmasa — keyingi safar boshqa Google akkaunt tanlash mumkin bo'lsin
+      await g.signOut().catchError((_) {});
+    } else {
+      await _finish(r);
+    }
+  });
 
   void _go(_Mode m) => setState(() {
     _mode = m;
@@ -97,33 +141,9 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   Future<void> _submit() => _run(() async {
-    final s = AppScope.read(context);
     switch (_mode) {
       case _Mode.login:
         final r = await Api.instance.post('/auth/login', {'login': _login.text.trim(), 'password': _pass.text});
-        await _finish(r);
-      case _Mode.register:
-        final un = _username.text.trim().toLowerCase();
-        if (un.length < 6) throw ApiException(400, 'bad_username');
-        if (_phone.text.replaceAll(RegExp(r'\D'), '').isEmpty) throw ApiException(400, 'phone_required');
-        final r = await Api.instance.post('/auth/register', {
-          'username': un,
-          'name': _name.text.trim(),
-          'email': _email.text.trim(),
-          'phone': _phone.text.trim(),
-          'password': _pass.text,
-          'lang': s.lang,
-        });
-        if (r['verify'] == true) {
-          _pendingEmail = '${r['email']}';
-          _code.clear();
-          _go(_Mode.verify);
-          _startCooldown();
-        } else {
-          await _finish(r);
-        }
-      case _Mode.verify:
-        final r = await Api.instance.post('/auth/register/verify', {'email': _pendingEmail, 'code': _code.text.trim()});
         await _finish(r);
       case _Mode.forgot:
         final r = await Api.instance.post('/auth/password/forgot', {'email': _email.text.trim()});
@@ -139,7 +159,7 @@ class _AuthScreenState extends State<AuthScreen> {
   });
 
   Future<void> _resend() => _run(() async {
-    await Api.instance.post('/auth/code/resend', {'email': _pendingEmail, 'purpose': _mode == _Mode.reset ? 'reset' : 'signup'});
+    await Api.instance.post('/auth/code/resend', {'email': _pendingEmail, 'purpose': 'reset'});
     _startCooldown();
     if (mounted) setState(() => _info = context.t('code_resent'));
   });
@@ -165,9 +185,6 @@ class _AuthScreenState extends State<AuthScreen> {
     maxLength: 6,
     autofocus: true,
     autofill: const [AutofillHints.oneTimeCode],
-    onChanged: (v) {
-      if (v.trim().length == 6 && _mode == _Mode.verify && !_loading) _submit();
-    },
     onSubmitted: (_) => _submit(),
     prefix: Icon(Icons.pin_outlined, size: 19, color: context.fgMuted),
   );
@@ -187,53 +204,6 @@ class _AuthScreenState extends State<AuthScreen> {
           gap,
           _passField(),
         ];
-      case _Mode.register:
-        final short = _username.text.isNotEmpty && _username.text.trim().length < 6;
-        return [
-          GlassField(
-            controller: _email,
-            hint: context.t('email'),
-            keyboard: TextInputType.emailAddress,
-            autofill: const [AutofillHints.email],
-            textInputAction: TextInputAction.next,
-            prefix: Icon(Icons.mail_outline_rounded, size: 19, color: context.fgMuted),
-          ),
-          gap,
-          // telefon: SMS yuborilmaydi — kirish va kontaktlardan topish uchun
-          GlassField(
-            controller: _phone,
-            hint: '${context.t('phone')} (+998 90 123 45 67)',
-            keyboard: TextInputType.phone,
-            autofill: const [AutofillHints.telephoneNumber],
-            textInputAction: TextInputAction.next,
-            prefix: Icon(Icons.phone_outlined, size: 19, color: context.fgMuted),
-          ),
-          gap,
-          GlassField(
-            controller: _name,
-            hint: context.t('full_name'),
-            autofill: const [AutofillHints.name],
-            textInputAction: TextInputAction.next,
-            prefix: Icon(Icons.badge_outlined, size: 19, color: context.fgMuted),
-          ),
-          gap,
-          GlassField(
-            controller: _username,
-            hint: context.t('username'),
-            maxLength: 30,
-            autofill: const [AutofillHints.newUsername],
-            textInputAction: TextInputAction.next,
-            onChanged: (_) => setState(() {}),
-            prefix: Icon(Icons.alternate_email_rounded, size: 19, color: context.fgMuted),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(6, 4, 6, 6),
-            child: Text(context.t('username_rule'), style: TextStyle(fontSize: 12, color: short ? Brand.like : context.fgMuted)),
-          ),
-          _passField(),
-        ];
-      case _Mode.verify:
-        return [_codeField()];
       case _Mode.forgot:
         return [
           GlassField(
@@ -251,7 +221,6 @@ class _AuthScreenState extends State<AuthScreen> {
   }
 
   void _back() {
-    if (_mode == _Mode.verify) return _go(_Mode.register);
     if (_mode == _Mode.forgot || _mode == _Mode.reset) return _go(_Mode.login);
     Navigator.of(context).maybePop();
   }
@@ -259,24 +228,20 @@ class _AuthScreenState extends State<AuthScreen> {
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
-    final codeStep = _mode == _Mode.verify || _mode == _Mode.reset;
-    final title = switch (_mode) {
-      _Mode.verify => context.t('verify_email'),
-      _Mode.forgot || _Mode.reset => context.t('reset_password'),
-      _ => '',
-    };
+    final codeStep = _mode == _Mode.reset;
+    final title = _mode == _Mode.login ? '' : context.t('reset_password');
     final sub = switch (_mode) {
-      _Mode.verify || _Mode.reset => context.t('code_sent_to', {'email': _pendingEmail}),
+      _Mode.reset => context.t('code_sent_to', {'email': _pendingEmail}),
       _Mode.forgot => context.t('reset_hint'),
       _ => context.t('tagline'),
     };
     final button = switch (_mode) {
       _Mode.login => context.t('login'),
-      _Mode.register => context.t('register'),
-      _Mode.verify || _Mode.reset => context.t('confirm'),
+      _Mode.reset => context.t('confirm'),
       _Mode.forgot => context.t('send_code'),
     };
-    final canBack = widget.addAccount || (_mode != _Mode.login && _mode != _Mode.register);
+    final canBack = widget.addAccount || _mode != _Mode.login;
+    final google = _googleId.isNotEmpty && !kIsWeb && GoogleSignIn.instance.supportsAuthenticate();
     return Scaffold(
       resizeToAvoidBottomInset: true,
       body: SafeArea(
@@ -383,26 +348,29 @@ class _AuthScreenState extends State<AuthScreen> {
                               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: _cooldown > 0 ? context.fgMuted : context.fg),
                             ),
                           ),
-                        if (_mode == _Mode.login || _mode == _Mode.register) ...[
-                          const SizedBox(height: 14),
+                        if (_mode == _Mode.login) ...[
+                          if (google) ...[
+                            const SizedBox(height: 10),
+                            GlassButton(
+                              label: context.t('continue_google'),
+                              icon: Icons.g_mobiledata_rounded,
+                              primary: false,
+                              onTap: _loading ? null : _google,
+                            ),
+                          ],
+                          const SizedBox(height: 18),
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
                             children: [
-                              Flexible(
-                                child: Text(
-                                  context.t(_mode == _Mode.register ? 'have_account' : 'no_account'),
-                                  style: TextStyle(color: context.fgMuted, fontSize: 13.5),
-                                ),
+                              Expanded(child: Divider(color: context.fg.withValues(alpha: 0.15))),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
+                                child: Text(context.t('or'), style: TextStyle(color: context.fgMuted, fontSize: 12.5)),
                               ),
-                              TextButton(
-                                onPressed: () => _go(_mode == _Mode.register ? _Mode.login : _Mode.register),
-                                child: Text(
-                                  context.t(_mode == _Mode.register ? 'login' : 'register'),
-                                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: context.fg),
-                                ),
-                              ),
+                              Expanded(child: Divider(color: context.fg.withValues(alpha: 0.15))),
                             ],
                           ),
+                          const SizedBox(height: 12),
+                          GlassButton(label: context.t('create_account'), primary: false, onTap: _loading ? null : () => push(context, const SignupScreen())),
                         ],
                       ],
                     ),

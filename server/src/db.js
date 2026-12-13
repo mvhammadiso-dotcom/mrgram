@@ -251,7 +251,9 @@ CREATE INDEX IF NOT EXISTS idx_push_tokens_user ON push_tokens(user_id);
 // Eski bazalar uchun yangi ustunlar (migratsiya)
 function addColumn(table, col, def) {
   const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
-  if (!cols.includes(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+  if (cols.includes(col)) return false;
+  db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+  return true;
 }
 addColumn('users', 'banned', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('users', 'phone', "TEXT NOT NULL DEFAULT ''");
@@ -276,6 +278,20 @@ addColumn('messages', 'forwarded', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('messages', 'meta', "TEXT NOT NULL DEFAULT ''");
 // yangi ilova push'ni o'zi ko'rsatadi (faqat data xabari)
 addColumn('push_tokens', 'native', 'INTEGER NOT NULL DEFAULT 0');
+// ro'yxatdan o'tish: tug'ilgan kun (YYYY-MM-DD), davlat (ISO kod) va Google akkaunti bilan bog'lash
+addColumn('users', 'birthday', "TEXT NOT NULL DEFAULT ''");
+addColumn('users', 'country', "TEXT NOT NULL DEFAULT ''");
+addColumn('users', 'google_sub', "TEXT NOT NULL DEFAULT ''");
+// chatlar: "General" papkasi va xabar so'rovlari (tasdiqlanmaguncha javob yozib bo'lmaydi)
+addColumn('conv_members', 'folder', "TEXT NOT NULL DEFAULT 'primary'");
+addColumn('conv_members', 'status', "TEXT NOT NULL DEFAULT 'accepted'");
+// maxfiylik: kim yoza oladi / guruhga qo'sha oladi / story'da belgilay oladi (everyone, followers, following)
+{
+  let added = false;
+  for (const col of ['dm_policy', 'group_policy', 'mention_policy']) added = addColumn('users', col, "TEXT NOT NULL DEFAULT 'everyone'") || added;
+  // mavjud yopiq akkauntlar — "men obuna bo'lganlar"
+  if (added) db.exec("UPDATE users SET dm_policy='following', group_policy='following', mention_policy='following' WHERE is_private=1");
+}
 // eski jadval: bir qurilma tokeni faqat bitta akkauntga tegishli edi (boshqa akkauntlarga push kelmasdi)
 if (db.prepare('PRAGMA table_info(push_tokens)').all().filter((c) => c.pk > 0).length < 2) {
   db.exec(`BEGIN;

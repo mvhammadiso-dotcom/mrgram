@@ -29,12 +29,16 @@ import 'reels_screen.dart';
 /// Asosiy oyna: 5 ta bo'lim va pastda suzuvchi liquid glass menyu
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
+
+  /// Bir martalik: bosh ekran ochilganda shu bo'lim tanlanadi (masalan, ro'yxatdan o'tgach — profil)
+  static int? startTab;
   @override
   State<HomeShell> createState() => HomeShellState();
 }
 
 class HomeShellState extends State<HomeShell> {
   static const _feed = 0, _reels = 1, _inbox = 2, _explore = 3, _profile = 4;
+  static const profileTab = _profile;
   int _tab = _feed;
   final _feedKey = GlobalKey<FeedScreenState>();
   final _navKeys = List.generate(5, (_) => GlobalKey<NavigatorState>());
@@ -44,12 +48,21 @@ class HomeShellState extends State<HomeShell> {
 
   static bool _webLinkUsed = false;
 
+  /// Reels ustidagi menyu mavzusi — har qayta qurishda yangidan yaratilmaydi
+  static ThemeData? _darkTheme;
+
   /// Bo'limlar birinchi ochilganda quriladi (ilova tezroq ochiladi)
   final _built = <int>{_feed};
 
   @override
   void initState() {
     super.initState();
+    final start = HomeShell.startTab;
+    HomeShell.startTab = null;
+    if (start != null) {
+      _tab = start;
+      _built.add(start);
+    }
     homeTab.value = _tab;
     Notifier.onTap = _onNotificationTap;
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -200,7 +213,7 @@ class HomeShellState extends State<HomeShell> {
             final me = s.me!;
             return Theme(
               // Reels'da menyu video ustida suzadi: qorong'i liquid glass, oq 3D belgilar
-              data: onReels ? buildTheme(Brightness.dark) : Theme.of(context),
+              data: onReels ? (_darkTheme ??= buildTheme(Brightness.dark)) : Theme.of(context),
               child: Builder(
                 builder: (context) => LiquidNavBar(
                   index: _tab,
@@ -248,7 +261,7 @@ class NavEntry {
 
 /// Suzuvchi liquid glass menyu: chapda bo'limlar kapsulasi, o'ngda alohida qidiruv doirasi.
 /// Bosilsa — tomchi yangi bo'limga oqib o'tadi. Bosib turib surilsa — tomchi ko'tarilib barmoq
-/// ortidan yuradi (ostidagi belgilar shishada sinadi), qo'yib yuborilgan joydagi bo'lim ochiladi.
+/// ortidan yuradi (ostidagi belgilar shishada sinadi) va barmoq ostidagi bo'lim darhol ochiladi.
 ///
 /// Tezlik uchun: shisha kapsula animatsiya paytida qayta qurilmaydi — faqat tomchi va belgilar
 /// masshtabi yangilanadi; yotgan tomchi orqa fonni o'qimaydi, faqat ko'tarilgan tomchi haqiqiy linza.
@@ -312,6 +325,15 @@ class _LiquidNavBarState extends State<LiquidNavBar> with TickerProviderStateMix
   bool _longPressed = false;
   int _hapticSlot = -1;
 
+  /// Surish paytida ochilgan bo'lim (ota vidjet hali qayta qurilmagan bo'lishi mumkin)
+  int _liveIndex = 0;
+
+  /// Kapsulaning to'liq eni (shisha chekkasi bilan)
+  double get _pillW => _tabW * _n + _pad * 2;
+
+  /// Barmoq kapsuladan o'ngga — qidiruv doirasi ustiga chiqdimi
+  bool _overSide(double x) => x > _pillW + _gap * 0.4;
+
   int get _n => widget.pill.length;
   bool get _inPill => widget.pill.contains(widget.index);
   int _slot(int index) => math.max(0, widget.pill.indexOf(index));
@@ -352,33 +374,63 @@ class _LiquidNavBarState extends State<LiquidNavBar> with TickerProviderStateMix
     _dragging = false;
     _longPressed = false;
     _hapticSlot = _downSlot;
+    _liveIndex = widget.index;
     if (_show.value < 0.05) _pos.value = _downSlot.toDouble();
     _show.animateTo(1, curve: Curves.easeOutCubic);
     _lift.forward();
     _flowTo(_downSlot);
   }
 
+  /// Surilayotganda barmoq ostidagi bo'lim darhol ochiladi (qo'yib yuborishni kutmaydi)
+  void _switchLive(int index) {
+    if (index == _liveIndex) return;
+    _liveIndex = index;
+    HapticFeedback.selectionClick();
+    widget.onTap(index);
+  }
+
   void _move(PointerMoveEvent e) {
     final x0 = _downX;
-    if (x0 == null) return;
+    if (x0 == null || _longPressed) return;
     final x = e.localPosition.dx;
     if (!_dragging && (x - x0).abs() > 6) _dragging = true;
     if (!_dragging) return;
+    // kapsuladan chiqib qidiruv doirasiga o'tsa — qidiruv bo'limi
+    if (_overSide(x)) {
+      _hapticSlot = -1;
+      _show.animateTo(0, curve: Curves.easeInCubic);
+      _switchLive(widget.side);
+      return;
+    }
+    if (_show.value < 0.99 && _show.status != AnimationStatus.forward) _show.animateTo(1, curve: Curves.easeOutCubic);
     _flowTo(_centerAt(x), spring: _follow);
     final t = _slotAt(x);
     if (t != _hapticSlot) {
       _hapticSlot = t;
-      HapticFeedback.selectionClick();
+      _switchLive(widget.pill[t]);
     }
   }
 
   void _up(PointerUpEvent e) {
     if (_downX == null) return;
-    final slot = _dragging ? _centerAt(e.localPosition.dx).round() : _downSlot;
-    _release(slot);
+    final x = e.localPosition.dx;
+    if (_dragging) {
+      // bo'lim surish paytida allaqachon ochilgan — qayta bosish (boshiga qaytish) bo'lmaydi
+      if (_overSide(x)) {
+        _release(_slot(widget.index));
+        _switchLive(widget.side);
+        _show.animateTo(0);
+        return;
+      }
+      final slot = _centerAt(x).round();
+      _release(slot);
+      _switchLive(widget.pill[slot]);
+      return;
+    }
+    _release(_downSlot);
     if (!_longPressed) {
       HapticFeedback.selectionClick();
-      widget.onTap(widget.pill[slot]);
+      widget.onTap(widget.pill[_downSlot]);
     } else if (!_inPill) {
       _show.animateTo(0);
     }
