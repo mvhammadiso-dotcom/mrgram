@@ -297,6 +297,23 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_drafts_due ON drafts(publish_at)');
 // izohlardagi yashirin so'zlar: mos kelgan izohlar faqat yozganning o'ziga ko'rinadi
 addColumn('users', 'hidden_words', "TEXT NOT NULL DEFAULT ''");
 addColumn('comments', 'hidden', 'INTEGER NOT NULL DEFAULT 0');
+// story muharriri: matn, chizma, @mention, havola, so'rovnoma, savol qatlamlari (JSON)
+addColumn('stories', 'layers', "TEXT NOT NULL DEFAULT ''");
+db.exec(`CREATE TABLE IF NOT EXISTS story_votes (
+  story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  opt INTEGER NOT NULL,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (story_id, user_id)
+)`);
+db.exec(`CREATE TABLE IF NOT EXISTS story_answers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  text TEXT NOT NULL,
+  at INTEGER NOT NULL
+)`);
+db.exec('CREATE INDEX IF NOT EXISTS idx_story_answers ON story_answers(story_id, id)');
 
 /** Bitta tranzaksiya ichida bajarish */
 function tx(fn) {

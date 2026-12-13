@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
 import '../core/api.dart';
@@ -8,7 +9,9 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
+import '../ui/story_layers.dart';
 import 'post_screen.dart';
+import 'profile_screen.dart';
 import 'reels_screen.dart';
 
 Future<void> openStories(BuildContext context, List<StoryGroup> groups, int start) {
@@ -153,6 +156,111 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
 
   bool get _shouldRun => widget.active && !widget.paused && !_holding && !_typing && _bubble == null && !_opening;
 
+  /// story ustidagi oyna (javob yozish, javoblar) ochiq — qatlamlar ko'rinib turadi
+  bool _sheet = false;
+
+  /// Biror ish davomida story to'xtab turadi
+  Future<void> _paused(Future<void> Function() f) async {
+    setState(() {
+      _holding = true;
+      _sheet = true;
+    });
+    _sync();
+    try {
+      await f();
+    } catch (_) {}
+    if (mounted) {
+      setState(() {
+        _holding = false;
+        _sheet = false;
+      });
+      _sync();
+    }
+  }
+
+  Future<void> _vote(int option) async {
+    final s = _story;
+    HapticFeedback.mediumImpact();
+    try {
+      final r = await Api.instance.post('/stories/${s.id}/vote', {'option': option});
+      final fresh = Story.fromJson(r['story'] as Json);
+      if (mounted) setState(() => s.layers = fresh.layers);
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    }
+  }
+
+  /// Savol stikeriga javob yozish
+  Future<void> _answer() => _paused(() async {
+    final s = _story;
+    final q = s.layers.firstWhere((l) => l['t'] == 'question', orElse: () => const {})['q'] ?? '';
+    final c = TextEditingController();
+    final text = await showGlassSheet<String>(
+      context,
+      (ctx) => SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '$q',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: ctx.fg),
+              ),
+              const SizedBox(height: 12),
+              GlassField(controller: c, hint: ctx.t('type_answer'), autofocus: true, maxLines: 4, maxLength: 300),
+              const SizedBox(height: 10),
+              GlassButton(label: ctx.t('send'), onTap: () => Navigator.pop(ctx, c.text.trim())),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (text == null || text.isEmpty) return;
+    try {
+      await Api.instance.post('/stories/${s.id}/answer', {'text': text});
+      if (mounted) toast(context, context.t('answer_sent'));
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    }
+  });
+
+  /// Egasi uchun: savolga kelgan javoblar
+  Future<void> _showAnswers() => _paused(() async {
+    final r = await Api.instance.get('/stories/${_story.id}/answers');
+    final list = (r['answers'] as List).cast<Json>();
+    if (!mounted) return;
+    await showGlassSheet<void>(
+      context,
+      (ctx) => SizedBox(
+        height: MediaQuery.of(ctx).size.height * 0.6,
+        child: list.isEmpty
+            ? Center(
+                child: Text(ctx.t('no_answers'), style: TextStyle(color: ctx.fgMuted)),
+              )
+            : ListView(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                children: [
+                  for (final a in list)
+                    ListTile(
+                      leading: Avatar(user: User.fromJson(a['user'] as Json), size: 40, ring: 'none'),
+                      title: Text(
+                        '${(a['user'] as Json)['username']}',
+                        style: TextStyle(color: ctx.fg, fontWeight: FontWeight.w700, fontSize: 14),
+                      ),
+                      subtitle: Text('${a['text']}', style: TextStyle(color: ctx.fg, fontSize: 14.5)),
+                      trailing: Text(timeAgo(ctx, (a['at'] as num).toInt()), style: TextStyle(color: ctx.fgMuted, fontSize: 12)),
+                    ),
+                ],
+              ),
+      ),
+      title: context.t('answers'),
+    );
+  });
+
   void _sync() {
     if (_shouldRun) {
       if (_story.isVideo ? (_video?.value.isInitialized ?? false) : true) {
@@ -296,6 +404,8 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
     _sync();
     final r = await Api.instance.get('/stories/${_story.id}/viewers');
     final viewers = (r['viewers'] as List).cast<Json>();
+    final poll = _story.layers.where((l) => l['t'] == 'poll').map(StoryLayer.new).firstOrNull;
+    final pollOpts = poll?.opts ?? const <String>[];
     if (!mounted) return;
     await showGlassSheet(
       context,
@@ -320,6 +430,16 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (v['vote'] != null && pollOpts.length > (v['vote'] as num).toInt())
+                          Container(
+                            margin: const EdgeInsets.only(right: 6),
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(color: ctx.isDark ? Colors.white12 : Colors.black12, borderRadius: BorderRadius.circular(8)),
+                            child: Text(
+                              pollOpts[(v['vote'] as num).toInt()],
+                              style: TextStyle(color: ctx.fg, fontSize: 12, fontWeight: FontWeight.w700),
+                            ),
+                          ),
                         if ((v['reaction'] as String? ?? '').isNotEmpty) Text(v['reaction'] as String, style: const TextStyle(fontSize: 20)),
                         if (v['liked'] == true)
                           const Padding(
@@ -387,18 +507,41 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
             borderRadius: BorderRadius.circular(18),
             child: Container(
               color: Colors.black,
-              child: s.isVideo
-                  ? (_video != null && _video!.value.isInitialized
-                        ? FittedBox(
-                            fit: BoxFit.cover,
-                            child: SizedBox(
-                              width: _video!.value.size.width,
-                              height: _video!.value.size.height,
-                              child: IgnorePointer(child: VideoPlayer(_video!)),
-                            ),
-                          )
-                        : const Center(child: CircularProgressIndicator(color: Colors.white)))
-                  : NetImage(s.url, fit: BoxFit.cover),
+              // 9:16 kanvas: media va muharrir qatlamlari har qanday ekranda bir xil joyda
+              child: StoryCanvas(
+                builder: (context, canvas) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    s.isVideo
+                        ? (_video != null && _video!.value.isInitialized
+                              ? FittedBox(
+                                  fit: BoxFit.cover,
+                                  child: SizedBox(
+                                    width: _video!.value.size.width,
+                                    height: _video!.value.size.height,
+                                    child: IgnorePointer(child: VideoPlayer(_video!)),
+                                  ),
+                                )
+                              : const Center(child: CircularProgressIndicator(color: Colors.white)))
+                        : NetImage(s.url, fit: BoxFit.cover),
+                    if (s.layers.isNotEmpty)
+                      AnimatedOpacity(
+                        opacity: _holding && !_sheet ? 0 : 1,
+                        duration: const Duration(milliseconds: 150),
+                        child: StoryLayersView(
+                          layers: s.layers.map(StoryLayer.new).toList(),
+                          canvas: canvas,
+                          answers: _mine ? (s.answerCount ?? 0) : null,
+                          onVote: _mine ? null : _vote,
+                          onQuestion: _mine ? _showAnswers : _answer,
+                          onMention: (u) =>
+                              _paused(() => Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => ProfileScreen(username: u)))),
+                          onLink: (url) => _paused(() => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication)),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),

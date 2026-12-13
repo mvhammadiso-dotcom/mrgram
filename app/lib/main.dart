@@ -8,6 +8,7 @@ import 'core/updater.dart';
 import 'core/volume_keys.dart';
 import 'screens/admin_screens.dart';
 import 'screens/auth_screen.dart';
+import 'screens/connecting_screen.dart';
 import 'screens/home_shell.dart';
 import 'ui/common.dart';
 import 'ui/glass.dart';
@@ -64,7 +65,7 @@ class _MrgramAppState extends State<MrgramApp> with WidgetsBindingObserver {
   }
 
   /// Ilova ildizi faqat shular o'zgarganda qayta quriladi (hisoblagich yoki yangi xabarda emas)
-  Object _signature(AppState s) => (s.ready, s.isAdmin, s.me?.id, s.themeMode, s.lang);
+  Object _signature(AppState s) => (s.ready, s.isAdmin, s.me?.id, s.connecting, s.themeMode, s.lang);
   AppState? _state;
   Object? _sig;
 
@@ -119,7 +120,7 @@ class _MrgramAppState extends State<MrgramApp> with WidgetsBindingObserver {
           : s.isAdmin
           ? const AdminShell()
           : s.me == null
-          ? const AuthScreen()
+          ? (s.connecting ? const ConnectingScreen() : const AuthScreen())
           : HomeShell(key: ValueKey(s.me!.id)),
     );
   }

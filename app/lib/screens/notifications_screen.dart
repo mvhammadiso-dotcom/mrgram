@@ -51,7 +51,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   String _text(AppNotification n) {
     final base = context.t('n_${n.type}');
-    return n.text.isNotEmpty && ['comment', 'reply', 'mention', 'comment_like'].contains(n.type) ? '$base ${n.text}' : base;
+    return n.text.isNotEmpty && ['comment', 'reply', 'mention', 'comment_like', 'story_answer'].contains(n.type) ? '$base ${n.text}' : base;
   }
 
   @override

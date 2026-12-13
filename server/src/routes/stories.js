@@ -19,6 +19,67 @@ function visibleStoriesOf(viewer, ownerId, includeExpired = false) {
     ...(includeExpired ? [viewer, viewer, ownerId, viewer, viewer] : [viewer, viewer, ownerId, now(), viewer, viewer]),
   );
 }
+// ---------- story qatlamlari (muharrir) ----------
+const num = (v, lo, hi, d = 0) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n * 1000) / 1000)) : d;
+};
+const COLOR_RE = /^#[0-9a-fA-F]{6,8}$/;
+const color = (v, d = '#FFFFFF') => (typeof v === 'string' && COLOR_RE.test(v) ? v : d);
+/** Mijozdan kelgan qatlamlarni tekshirib, xavfsiz ko'rinishga keltirish */
+function cleanLayers(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  let pts = 0;
+  const one = new Set();
+  for (const l of raw.slice(0, 40)) {
+    if (!l || typeof l !== 'object') continue;
+    const pos = { x: num(l.x, 0, 1, 0.5), y: num(l.y, 0, 1, 0.5), s: num(l.s, 0.2, 6, 1), r: num(l.r, -7, 7, 0) };
+    switch (l.t) {
+      case 'text': {
+        const text = str(l.text, 300);
+        if (!text.trim()) break;
+        out.push({ t: 'text', text, color: color(l.color), bg: Math.abs(int(l.bg)) % 3, font: Math.abs(int(l.font)) % 4, align: Math.abs(int(l.align)) % 3, ...pos });
+        break;
+      }
+      case 'draw': {
+        const p = (Array.isArray(l.pts) ? l.pts : []).slice(0, 3000).map((v) => num(v, 0, 1));
+        if (p.length < 2 || pts + p.length > 20000) break;
+        pts += p.length;
+        out.push({ t: 'draw', color: color(l.color), w: num(l.w, 0.002, 0.08, 0.01), neon: !!l.neon, pts: p.length % 2 ? p.slice(0, -1) : p });
+        break;
+      }
+      case 'mention': {
+        const u = q.get('SELECT id, username FROM users WHERE username=?', String(l.username || '').toLowerCase().slice(0, 40));
+        if (u) out.push({ t: 'mention', username: u.username, ...pos });
+        break;
+      }
+      case 'link': {
+        const url = str(l.url, 500).trim();
+        if (!/^https?:\/\/[^\s]+$/i.test(url)) break;
+        out.push({ t: 'link', url, label: str(l.label, 40), ...pos });
+        break;
+      }
+      case 'poll': {
+        if (one.has('poll')) break;
+        const opts = (Array.isArray(l.opts) ? l.opts : []).slice(0, 4).map((o) => str(o, 30).trim()).filter(Boolean);
+        if (opts.length < 2) break;
+        one.add('poll');
+        out.push({ t: 'poll', q: str(l.q, 80), opts, ...pos });
+        break;
+      }
+      case 'question': {
+        if (one.has('question')) break;
+        one.add('question');
+        out.push({ t: 'question', q: str(l.q, 80) || '?', ...pos });
+        break;
+      }
+      default:
+    }
+  }
+  return out;
+}
+
 function serializeStory(viewer, s) {
   const out = {
     id: s.id,
@@ -32,6 +93,24 @@ function serializeStory(viewer, s) {
     createdAt: s.created_at,
     expiresAt: s.expires_at,
   };
+  if (s.layers) {
+    let layers = [];
+    try { layers = JSON.parse(s.layers); } catch { layers = []; }
+    // so'rovnoma: ovoz berganlar (va egasi) natijani ko'radi
+    for (const l of layers) {
+      if (l.t !== 'poll') continue;
+      const my = q.get('SELECT opt FROM story_votes WHERE story_id=? AND user_id=?', s.id, viewer);
+      l.my = my ? my.opt : null;
+      if (my || s.user_id === viewer) {
+        const counts = l.opts.map(() => 0);
+        for (const c of q.all('SELECT opt, COUNT(*) AS n FROM story_votes WHERE story_id=? GROUP BY opt', s.id)) {
+          if (c.opt >= 0 && c.opt < counts.length) counts[c.opt] = c.n;
+        }
+        l.counts = counts;
+      }
+    }
+    out.layers = layers;
+  }
   // boshqa odamning reel/postini ulashgan story: "To'liq reelni ko'rish" uchun
   if (s.post_id) {
     const p = q.get('SELECT id, type, user_id FROM posts WHERE id=?', s.post_id);
@@ -39,6 +118,7 @@ function serializeStory(viewer, s) {
   }
   if (s.user_id === viewer) {
     out.viewCount = q.get('SELECT COUNT(*) AS c FROM story_views WHERE story_id=? AND user_id<>?', s.id, viewer).c;
+    out.answerCount = q.get('SELECT COUNT(*) AS c FROM story_answers WHERE story_id=?', s.id).c;
   }
   return out;
 }
@@ -105,12 +185,20 @@ r.post('/', (req, res) => {
     postId = p.id;
   }
   if (!url.startsWith('/media/')) fail(400, 'bad_media');
+  const layers = cleanLayers(req.body.layers);
   const t = now();
   const info = q.run(
-    'INSERT INTO stories(user_id,url,kind,caption,close_friends,created_at,expires_at,thumb,post_id) VALUES(?,?,?,?,?,?,?,?,?)',
+    'INSERT INTO stories(user_id,url,kind,caption,close_friends,created_at,expires_at,thumb,post_id,layers) VALUES(?,?,?,?,?,?,?,?,?,?)',
     req.uid, url, kind, str(req.body.caption, 300), req.body.closeFriends ? 1 : 0, t, t + DAY, thumb, postId,
+    layers.length ? JSON.stringify(layers) : '',
   );
   const s = q.get('SELECT * FROM stories WHERE id=?', info.lastInsertRowid);
+  // story'da eslatilganlarga bildirishnoma
+  for (const l of layers) {
+    if (l.t !== 'mention') continue;
+    const u = q.get('SELECT id FROM users WHERE username=?', l.username);
+    if (u && canSeeUser(u.id, req.uid)) notify(u.id, req.uid, 'story_mention', { text: String(s.id) });
+  }
   res.json({ story: serializeStory(req.uid, s) });
 });
 
@@ -162,15 +250,50 @@ r.post('/:id/reply', (req, res) => {
   res.json({ ok: true, conversationId: conv.id, message: msg });
 });
 
+/** So'rovnomaga ovoz berish (o'zgartirib bo'lmaydi) */
+r.post('/:id/vote', (req, res) => {
+  const s = loadStory(req.uid, req.params.id);
+  const poll = (s.layers ? JSON.parse(s.layers) : []).find((l) => l.t === 'poll');
+  if (!poll) fail(400, 'no_poll');
+  const opt = int(req.body.option, -1);
+  if (opt < 0 || opt >= poll.opts.length) fail(400, 'bad_option');
+  q.run('INSERT OR IGNORE INTO story_votes(story_id,user_id,opt,at) VALUES(?,?,?,?)', s.id, req.uid, opt, now());
+  q.run('INSERT OR IGNORE INTO story_views(story_id,user_id,at) VALUES(?,?,?)', s.id, req.uid, now());
+  res.json({ story: serializeStory(req.uid, { ...s, seen: 1 }) });
+});
+
+/** Savol stikeriga javob — egasiga boradi */
+r.post('/:id/answer', (req, res) => {
+  const s = loadStory(req.uid, req.params.id);
+  if (!(s.layers ? JSON.parse(s.layers) : []).some((l) => l.t === 'question')) fail(400, 'no_question');
+  if (s.user_id === req.uid) fail(400, 'self');
+  const text = str(req.body.text, 300).trim();
+  if (!text) fail(400, 'empty');
+  if (q.get('SELECT COUNT(*) AS c FROM story_answers WHERE story_id=? AND user_id=?', s.id, req.uid).c >= 10) fail(429, 'too_many');
+  q.run('INSERT INTO story_answers(story_id,user_id,text,at) VALUES(?,?,?,?)', s.id, req.uid, text, now());
+  notify(s.user_id, req.uid, 'story_answer', { text: text.slice(0, 120) });
+  res.json({ ok: true });
+});
+r.get('/:id/answers', (req, res) => {
+  const s = q.get('SELECT * FROM stories WHERE id=? AND user_id=?', int(req.params.id), req.uid);
+  if (!s) fail(404, 'story_not_found');
+  const rows = q.all(
+    'SELECT u.*, a.id AS a_id, a.text AS a_text, a.at AS a_at FROM story_answers a JOIN users u ON u.id=a.user_id WHERE a.story_id=? ORDER BY a.id DESC',
+    s.id,
+  );
+  res.json({ answers: rows.map((a) => ({ id: a.a_id, text: a.a_text, at: a.a_at, user: userMini(a) })) });
+});
+
 r.get('/:id/viewers', (req, res) => {
   const s = q.get('SELECT * FROM stories WHERE id=? AND user_id=?', int(req.params.id), req.uid);
   if (!s) fail(404, 'story_not_found');
   const rows = q.all(
-    `SELECT u.*, v.liked, v.reaction, v.at FROM story_views v JOIN users u ON u.id=v.user_id
+    `SELECT u.*, v.liked, v.reaction, v.at, (SELECT opt FROM story_votes sv WHERE sv.story_id=v.story_id AND sv.user_id=v.user_id) AS vote
+     FROM story_views v JOIN users u ON u.id=v.user_id
      WHERE v.story_id=? AND v.user_id<>? ORDER BY v.liked DESC, v.at DESC`,
     s.id, req.uid,
   );
-  res.json({ viewers: rows.map((u) => ({ user: userMini(u), liked: !!u.liked, reaction: u.reaction, at: u.at })) });
+  res.json({ viewers: rows.map((u) => ({ user: userMini(u), liked: !!u.liked, reaction: u.reaction, vote: u.vote, at: u.at })) });
 });
 
 r.delete('/:id', (req, res) => {

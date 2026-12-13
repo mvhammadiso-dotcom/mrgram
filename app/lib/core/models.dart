@@ -272,6 +272,8 @@ class Story {
     this.viewCount,
     this.thumb = '',
     this.post,
+    this.layers = const [],
+    this.answerCount,
   });
   final int id;
   final String url;
@@ -287,6 +289,12 @@ class Story {
   final int createdAt;
   final int expiresAt;
   final int? viewCount;
+
+  /// story muharriri qatlamlari (matn, chizma, stikerlar) — JSON ko'rinishida
+  List<Json> layers;
+
+  /// egasi uchun: savol stikeriga kelgan javoblar soni
+  final int? answerCount;
   bool get isVideo => kind == 'video';
   factory Story.fromJson(Json j) => Story(
     id: _i(j['id']),
@@ -299,6 +307,8 @@ class Story {
     createdAt: _i(j['createdAt']),
     expiresAt: _i(j['expiresAt']),
     viewCount: j['viewCount'] == null ? null : _i(j['viewCount']),
+    layers: _l(j['layers']).map((e) => Map<String, dynamic>.of(e)).toList(),
+    answerCount: j['answerCount'] == null ? null : _i(j['answerCount']),
     thumb: _s(j['thumb']),
     post: j['post'] is Map ? StoryPost.fromJson((j['post'] as Map).cast<String, dynamic>()) : null,
   );

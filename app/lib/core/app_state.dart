@@ -124,6 +124,31 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Token saqlangan, lekin server hali javob bermadi (internet yo'q yoki server uyg'onmoqda).
+  /// Bu holatda kirish ekrani emas, "ulanmoqda" oynasi ko'rsatiladi — akkaunt saqlanib qoladi.
+  bool get connecting => !isAdmin && me == null && Api.instance.token != null;
+
+  /// Saqlangan token bilan qayta ulanish. true — kirildi.
+  Future<bool> reconnect() async {
+    final t = Api.instance.token;
+    if (t == null || me != null) return me != null;
+    try {
+      final r = await Api.instance.get('/auth/me');
+      if (Api.instance.token != t) return false;
+      me = User.fromJson(r['user'] as Json);
+      _rememberAccount(t, me!);
+      _afterLogin();
+      notifyListeners();
+      return true;
+    } on ApiException catch (e) {
+      if (e.status == 401 && Api.instance.token == t) {
+        await Api.instance.setToken(null);
+        notifyListeners();
+      }
+      return false;
+    }
+  }
+
   Future<void> loggedIn(String token, User user) async {
     Realtime.instance.disconnect();
     await Api.instance.setToken(token);

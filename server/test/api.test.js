@@ -530,3 +530,51 @@ test('qoralama va rejalashtirilgan post', async () => {
   const other = await api('DELETE', `/api/posts/drafts/${s.draft.id}`, users.ali.token);
   assert.equal(other.status, 404);
 });
+
+test("story muharriri: qatlamlar, so'rovnoma, savol, eslatish", async () => {
+  const reg = async (u) => (await api('POST', '/api/auth/register', null, { username: u, password: 'secret12', email: `${u}@st.uz`, phone: ph() }));
+  const owner = await reg('storyowner');
+  const fan = await reg('storyfan1');
+  await api('POST', '/api/users/storyowner/follow', fan.token);
+  const up = await api('POST', '/api/media', owner.token, Buffer.from('89504e470d0a1a0a', 'hex'), { 'Content-Type': 'image/png' });
+  const s = (await api('POST', '/api/stories', owner.token, {
+    url: up.url,
+    kind: 'image',
+    layers: [
+      { t: 'text', text: 'Salom', color: '#FF0000', bg: 1, x: 0.5, y: 0.2, s: 1.5, r: 0.1 },
+      { t: 'text', text: '   ' },
+      { t: 'draw', color: '#00FF00', w: 0.01, pts: [0.1, 0.1, 0.2, 0.2, 0.3] },
+      { t: 'mention', username: 'storyfan1', x: 0.3, y: 0.5 },
+      { t: 'mention', username: 'yoqodam_xyz' },
+      { t: 'link', url: 'javascript:alert(1)' },
+      { t: 'link', url: 'https://example.uz/a', label: 'Sayt' },
+      { t: 'poll', q: 'Qaysi?', opts: ['Choy', 'Qahva'], x: 0.5, y: 0.7 },
+      { t: 'poll', q: 'Ikkinchisi', opts: ['a', 'b'] },
+      { t: 'question', q: 'Savol bering' },
+      { t: 'evil', html: '<script>' },
+    ],
+  })).story;
+  assert.deepEqual(s.layers.map((l) => l.t), ['text', 'draw', 'mention', 'link', 'poll', 'question']);
+  assert.equal(s.layers[1].pts.length, 4, 'juft koordinatalar');
+  assert.deepEqual(s.layers[4].counts, [0, 0], 'egasi natijani ko\'radi');
+  const notes = await api('GET', '/api/notifications', fan.token);
+  assert.ok(notes.notifications.some((n) => n.type === 'story_mention'));
+  let seen = (await api('GET', `/api/stories/user/${owner.user.id}`, fan.token)).stories[0];
+  assert.equal(seen.layers.find((l) => l.t === 'poll').counts, undefined, "ovoz bermaguncha natija yo'q");
+  const v = await api('POST', `/api/stories/${s.id}/vote`, fan.token, { option: 1 });
+  const poll = v.story.layers.find((l) => l.t === 'poll');
+  assert.deepEqual([poll.my, poll.counts], [1, [0, 1]]);
+  await api('POST', `/api/stories/${s.id}/vote`, fan.token, { option: 0 });
+  seen = (await api('GET', `/api/stories/user/${owner.user.id}`, fan.token)).stories[0];
+  assert.deepEqual(seen.layers.find((l) => l.t === 'poll').counts, [0, 1], "ovozni o'zgartirib bo'lmaydi");
+  assert.equal((await api('POST', `/api/stories/${s.id}/vote`, fan.token, { option: 5 })).error, 'bad_option');
+  assert.equal((await api('POST', `/api/stories/${s.id}/answer`, fan.token, { text: 'Qachon?' })).ok, true);
+  const ans = await api('GET', `/api/stories/${s.id}/answers`, owner.token);
+  assert.equal(ans.answers[0].text, 'Qachon?');
+  assert.equal(ans.answers[0].user.username, 'storyfan1');
+  assert.equal((await api('GET', `/api/stories/${s.id}/answers`, fan.token)).status, 404, 'javoblarni faqat egasi ko\'radi');
+  const viewers = await api('GET', `/api/stories/${s.id}/viewers`, owner.token);
+  assert.equal(viewers.viewers[0].vote, 1);
+  const mine = (await api('GET', `/api/stories/user/${owner.user.id}`, owner.token)).stories[0];
+  assert.equal(mine.answerCount, 1);
+});

@@ -128,7 +128,7 @@ class Notifier {
     final type = '${n['type']}';
     var s = '$actor ${tr(lang, 'n_$type')}';
     final text = '${n['text'] ?? ''}';
-    if (text.isNotEmpty && (type == 'comment' || type == 'mention' || type == 'reply' || type == 'comment_like')) s += ' $text';
+    if (text.isNotEmpty && (type == 'comment' || type == 'mention' || type == 'reply' || type == 'comment_like' || type == 'story_answer')) s += ' $text';
     return s;
   }
 

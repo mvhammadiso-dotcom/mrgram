@@ -75,6 +75,8 @@ const T = {
   n_tagged: ['sizni postda belgiladi', 'отметил(а) вас на фото', 'tagged you in a post'],
   n_comment_like: ['izohingizni yoqtirdi:', 'нравится ваш комментарий:', 'liked your comment:'],
   n_story_like: ["story'ingizni yoqtirdi", 'нравится ваша история', 'liked your story'],
+  n_story_mention: ["sizni story'da eslatib o'tdi", 'упомянул(а) вас в истории', 'mentioned you in their story'],
+  n_story_answer: ["story'dagi savolingizga javob berdi:", 'ответил(а) на ваш вопрос:', 'answered your question:'],
   sent_photo: ['Rasm yubordi', 'Отправил(а) фото', 'Sent a photo'],
   sent_video: ['Video yubordi', 'Отправил(а) видео', 'Sent a video'],
   sent_voice: ['Ovozli xabar', 'Голосовое сообщение', 'Voice message'],
@@ -84,7 +86,7 @@ const T = {
 const LANGS = ['uz', 'ru', 'en'];
 const tr = (lang, key) => (T[key] || [key])[Math.max(0, LANGS.indexOf(lang))] || key;
 
-const WITH_TEXT = new Set(['comment', 'reply', 'mention', 'comment_like']);
+const WITH_TEXT = new Set(['comment', 'reply', 'mention', 'comment_like', 'story_answer']);
 function notificationBody(lang, actor, type, text) {
   let s = `${actor} ${tr(lang, `n_${type}`)}`;
   if (text && WITH_TEXT.has(type)) s += ` ${text}`;
