@@ -9,6 +9,7 @@ import '../ui/common.dart';
 import '../ui/gallery.dart';
 import '../ui/glass.dart';
 import '../ui/story_layers.dart';
+import 'photo_editor.dart';
 import 'search_people_screen.dart';
 
 enum _Mode { none, text, draw }
@@ -23,6 +24,7 @@ class StoryComposeScreen extends StatefulWidget {
 }
 
 class _StoryComposeScreenState extends State<StoryComposeScreen> {
+  late Picked _picked = widget.media;
   final _layers = <StoryLayer>[];
   _Mode _mode = _Mode.none;
   bool _busy = false;
@@ -58,7 +60,7 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final m = widget.media;
+      final m = _picked;
       final r = await Api.instance.upload(m.bytes, m.mime);
       String? thumb;
       if (m.isVideo && m.thumb != null) {
@@ -361,8 +363,13 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
     ),
   );
 
+  Future<void> _editPhoto() async {
+    final r = await editPhoto(context, _picked);
+    if (r != null && mounted) setState(() => _picked = r);
+  }
+
   Widget _media() {
-    final m = widget.media;
+    final m = _picked;
     final img = m.isVideo ? m.thumb : m.bytes;
     return Stack(
       fit: StackFit.expand,
@@ -478,6 +485,7 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
               children: [
                 _round(Icons.arrow_back_ios_new_rounded, () => Navigator.pop(context)),
                 const Spacer(),
+                if (!_picked.isVideo) ...[_round(Icons.tune_rounded, _editPhoto), const SizedBox(width: 8)],
                 _round(Icons.text_fields_rounded, () => _startText()),
                 const SizedBox(width: 8),
                 _round(Icons.brush_rounded, () => setState(() => _mode = _Mode.draw)),

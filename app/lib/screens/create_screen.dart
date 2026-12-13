@@ -16,6 +16,7 @@ import '../ui/common.dart';
 import '../ui/gallery.dart';
 import '../ui/glass.dart';
 import 'drafts_screen.dart';
+import 'photo_editor.dart';
 import 'search_people_screen.dart';
 import 'story_editor.dart';
 
@@ -810,6 +811,11 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
     );
   }
 
+  Future<void> _edit(int i) async {
+    final r = await editPhoto(context, _media[i]);
+    if (r != null && mounted) setState(() => _media[i] = r);
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -834,7 +840,30 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        _thumb(m),
+                        GestureDetector(onTap: m.isVideo ? null : () => _edit(i), child: _thumb(m)),
+                        if (!m.isVideo)
+                          Positioned(
+                            left: 6,
+                            bottom: 6,
+                            child: GestureDetector(
+                              onTap: () => _edit(i),
+                              child: MediaGlass(
+                                radius: 14,
+                                padding: const EdgeInsets.fromLTRB(8, 5, 10, 5),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.tune_rounded, size: 15),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      context.t('edit_photo'),
+                                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
                         if (_media.length > 1)
                           Positioned(
                             top: 6,
