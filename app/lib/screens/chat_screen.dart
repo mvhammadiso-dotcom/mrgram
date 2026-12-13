@@ -10,6 +10,7 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import '../core/realtime.dart';
 import '../ui/chat_attachments.dart';
+import '../ui/gif_picker.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
 
@@ -247,6 +248,7 @@ class _ChatScreenState extends State<ChatScreen> {
             children: [
               for (final (icon, label, run) in [
                 (Icons.photo_library_rounded, 'gallery', () => _sendMedia(ImageSource.gallery)),
+                (Icons.gif_rounded, 'gif', _sendGif),
                 (Icons.insert_drive_file_rounded, 'file', _sendFile),
                 (Icons.place_rounded, 'location', _sendLocation),
               ])
@@ -284,6 +286,12 @@ class _ChatScreenState extends State<ChatScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _sendGif() async {
+    final g = await pickGif(context);
+    if (g == null || !mounted) return;
+    await _send(kind: 'gif', text: '', mediaUrl: g['url'] as String, meta: {'w': g['w'] ?? 0, 'h': g['h'] ?? 0});
   }
 
   Future<void> _sendFile() async {
@@ -389,7 +397,16 @@ class _ChatScreenState extends State<ChatScreen> {
                 setState(() => _replyTo = m);
               },
             ),
-            if (['text', 'image', 'video', 'voice', 'post', 'file', 'location'].contains(m.kind))
+            if (m.kind == 'gif' || (m.kind == 'image' && m.mediaUrl.toLowerCase().endsWith('.gif')))
+              ListTile(
+                leading: Icon(Icons.gif_box_outlined, color: ctx.fg),
+                title: Text(ctx.t('save_gif'), style: TextStyle(color: ctx.fg)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  saveGif(context, m.mediaUrl, m.meta);
+                },
+              ),
+            if (['text', 'image', 'video', 'voice', 'post', 'file', 'location', 'gif'].contains(m.kind))
               ListTile(
                 leading: Icon(Icons.shortcut_rounded, color: ctx.fg),
                 title: Text(ctx.t('forward'), style: TextStyle(color: ctx.fg)),
@@ -964,6 +981,24 @@ class _BubbleState extends State<_Bubble> {
             child: AutoVideo(url: m.mediaUrl, play: false),
           ),
         );
+      case 'gif':
+        final gw = (m.meta?['w'] as num?)?.toDouble() ?? 0, gh = (m.meta?['h'] as num?)?.toDouble() ?? 0;
+        final ar = (gw > 0 && gh > 0 ? gw / gh : 1.0).clamp(0.6, 1.8);
+        final bw = maxW * 0.78;
+        content = ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: SizedBox(
+            width: bw,
+            height: bw / ar,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                GifView(url: m.mediaUrl),
+                const Positioned(left: 8, bottom: 8, child: GifBadge()),
+              ],
+            ),
+          ),
+        );
       case 'file':
         content = FileBubble(
           url: m.mediaUrl,
@@ -1249,6 +1284,7 @@ String kindLabel(BuildContext context, String kind, String text, Json? meta) => 
   'post' => context.t('sent_post'),
   'file' => '📎 ${meta?['name'] ?? context.t('file')}',
   'location' => '📍 ${context.t('location')}',
+  'gif' => '🎞️ GIF',
   'like' => '❤️',
   _ => text.isNotEmpty ? text : context.t('photo'),
 };

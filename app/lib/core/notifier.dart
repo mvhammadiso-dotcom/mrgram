@@ -139,6 +139,7 @@ class Notifier {
       'post' => tr(lang, 'sent_post'),
       'file' => '📎 ${(m['meta'] is Map ? m['meta']['name'] : null) ?? tr(lang, 'file')}',
       'location' => '📍 ${tr(lang, 'location')}',
+      'gif' => '🎞️ GIF',
       'like' => '❤️',
       'story_reply' => '${tr(lang, 'replied_story')}: ${m['text'] ?? ''}',
       _ => '${m['text'] ?? ''}',

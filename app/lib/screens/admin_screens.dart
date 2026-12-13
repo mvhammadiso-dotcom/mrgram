@@ -7,6 +7,7 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
+import '../ui/gif_picker.dart';
 
 /// Admin rejimi: statistika, foydalanuvchilar, shikoyatlar, jurnal.
 /// Oddiy kirish oynasida env'dagi ADMIN_LOGIN/ADMIN_PASSWORD kiritilsa ochiladi.
@@ -1116,8 +1117,30 @@ class _ReportsScreenState extends State<_ReportsScreen> {
                                   style: TextStyle(color: context.fg, fontWeight: FontWeight.w700, decoration: TextDecoration.underline)),
                             ),
                           if ('${r['reason']}'.isNotEmpty) Text('${r['reason']}', style: TextStyle(color: context.fg)),
+                          // shikoyat qilingan GIF'ning o'zi
+                          if (r['type'] == 'gif' && '${r['preview'] ?? ''}'.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: SizedBox(width: 140, height: 140, child: GifView(url: '${r['preview']}')),
+                              ),
+                            ),
                           const SizedBox(height: 8),
                           Row(children: [
+                            if (r['type'] == 'gif' && '${r['preview'] ?? ''}'.isNotEmpty)
+                              GlassButton(
+                                label: context.t('delete'),
+                                primary: false,
+                                danger: true,
+                                expand: false,
+                                height: 34,
+                                onTap: () async {
+                                  await Api.instance.delete('/admin/gifs/${r['targetId']}');
+                                  await Api.instance.post('/admin/reports/${r['id']}/resolve');
+                                  _load();
+                                },
+                              ),
                             if (r['type'] == 'post')
                               GlassButton(
                                 label: context.t('delete'),
