@@ -578,3 +578,46 @@ test("story muharriri: qatlamlar, so'rovnoma, savol, eslatish", async () => {
   const mine = (await api('GET', `/api/stories/user/${owner.user.id}`, owner.token)).stories[0];
   assert.equal(mine.answerCount, 1);
 });
+
+test("deploy: baza yangi nusxaga topshiriladi, keyin yozish to'xtaydi", async () => {
+  const handover = require('../src/handover');
+  process.env.ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'test-admin-pass';
+  const key = handover.secret();
+  let drained = 0;
+  handover.setHooks({ drain: async () => { drained++; }, resume: () => {} });
+  try {
+    const h = await api('GET', '/health');
+    assert.equal(h.instance, handover.INSTANCE);
+    // o'zi o'zidan so'ramaydi
+    assert.equal(await handover.takeOver({ url: base }), 'no_peer');
+    assert.equal((await api('POST', '/api/internal/handover', null, { from: 'x' })).status, 403);
+    assert.equal((await api('POST', '/api/internal/handover', null, { from: 'x' }, { 'x-handover-key': 'a'.repeat(64) })).status, 403);
+    assert.equal((await api('POST', '/api/internal/handover', null, { from: handover.INSTANCE }, { 'x-handover-key': key })).status, 409);
+    const u = await api('POST', '/api/auth/register', null, { username: 'handover1', email: 'handover1@ex.uz', phone: ph(), password: 'secret12', name: 'H' });
+    const r = await api('POST', '/api/internal/handover', null, { from: 'new-instance' }, { 'x-handover-key': key });
+    assert.equal(r.ok, true);
+    assert.equal(drained, 1);
+    // topshirilgach: o'qish ishlaydi, yozish 503
+    assert.equal((await api('GET', '/api/auth/me', u.token)).user.username, 'handover1');
+    const w = await api('POST', '/api/posts', u.token, { caption: 'x', media: [] });
+    assert.deepEqual([w.status, w.error], [503, 'maintenance']);
+    assert.equal((await api('POST', '/api/auth/login', null, { login: 'handover1', password: 'secret12' })).error, 'maintenance');
+  } finally {
+    handover._reset();
+  }
+  assert.equal((await api('POST', '/api/auth/login', null, { login: 'handover1', password: 'secret12' })).user.username, 'handover1');
+  // boshqa nusxa topilsa — u topshiradi
+  const calls = [];
+  const fake = async (url, opts) => {
+    calls.push(url);
+    if (url.endsWith('/health')) return { json: async () => ({ ok: true, instance: 'old-one' }) };
+    return { ok: JSON.parse(opts.body).from === handover.INSTANCE && opts.headers['x-handover-key'] === key, status: 200 };
+  };
+  assert.equal(await handover.takeOver({ url: 'https://example.test/', fetchImpl: fake }), 'done');
+  assert.deepEqual(calls, ['https://example.test/health', 'https://example.test/api/internal/handover']);
+  // eski nusxada bu imkoniyat yo'q (404) — kutmasdan davom etadi
+  const old = async (url) => (url.endsWith('/health') ? { json: async () => ({ ok: true, instance: 'old' }) } : { ok: false, status: 404 });
+  assert.equal(await handover.takeOver({ url: 'https://example.test', fetchImpl: old, retryMs: 1 }), 'http_404');
+  // tarmoq yo'q — ham davom etadi
+  assert.equal(await handover.takeOver({ url: 'https://example.test', fetchImpl: async () => { throw new Error('down'); } }), 'no_peer');
+});

@@ -93,6 +93,17 @@ test('zaxira: baza yuklanadi, yangi serverda tiklanadi; media bulutdan olinadi',
     assert.equal(await b.flush(), false, 'o\'zgarish yo\'q — qayta yuklanmaydi');
     db.exec('INSERT INTO t VALUES (\'dunyo\')');
     assert.equal(await b.flush(), true);
+    // deploy: topshirilgach bu nusxa zaxirani ustidan yozmaydi
+    db.exec('INSERT INTO t VALUES (\'dunyo\')');
+    assert.equal(await b.handoff(), true);
+    const handed = objects.get('/mrg/db/mrgram.db');
+    db.exec('INSERT INTO t VALUES (\'kechikkan\')');
+    assert.equal(await b.flush(), false, 'topshirilgandan keyin yuklanmaydi');
+    assert.equal(objects.get('/mrg/db/mrgram.db'), handed);
+    b.resume();
+    assert.equal(await b.flush(), true, 'topshirish bekor bo\'lsa — davom etadi');
+    db.exec('DELETE FROM t WHERE rowid > 2');
+    assert.equal(await b.flush(), true);
     b.stop();
     db.close();
     assert.ok(objects.has('/mrg/db/mrgram.db'));

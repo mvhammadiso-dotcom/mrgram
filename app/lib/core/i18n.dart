@@ -374,9 +374,14 @@ const Map<String, List<String>> _t = {
     'Note: viewing chats is recorded in the audit log. Tell your users about this in your privacy policy.',
   ],
   'e_network': [
-    "Server bilan aloqa yo'q. Internetni yoki server manzilini tekshiring",
-    'Нет связи с сервером. Проверьте интернет или адрес сервера',
-    'Cannot reach the server. Check your connection or server address',
+    "Server bilan aloqa yo'q. Internetni tekshirib, qayta urinib ko'ring",
+    'Нет связи с сервером. Проверьте интернет и повторите попытку',
+    'Cannot reach the server. Check your connection and try again',
+  ],
+  'e_maintenance': [
+    "Server yangilanmoqda, bir necha soniyadan keyin qayta urinib ko'ring",
+    'Сервер обновляется, повторите через несколько секунд',
+    'The server is updating, try again in a few seconds',
   ],
   'e_bad_credentials': ["Login yoki parol noto'g'ri", 'Неверный логин или пароль', 'Incorrect username or password'],
   'e_username_taken': ['Bu foydalanuvchi nomi band', 'Это имя пользователя занято', 'This username is taken'],

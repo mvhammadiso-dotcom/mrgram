@@ -157,7 +157,7 @@ async function restoreDb(dbFile, s = storage) {
  * Har kuni bitta kunlik nusxa ham qoladi (db/daily/YYYY-MM-DD.db).
  */
 function startDbBackup(db, { intervalSec = Number(process.env.BACKUP_INTERVAL_SEC) || 60, s = storage, tmpDir = require('node:os').tmpdir() } = {}) {
-  if (!s.enabled) return { flush: async () => {}, stop: () => {} };
+  if (!s.enabled) return { flush: async () => {}, handoff: async () => false, resume: () => {}, stop: () => {} };
   const changes = db.prepare('SELECT total_changes() AS n');
   let last = -1;
   let lastDay = '';
@@ -179,7 +179,10 @@ function startDbBackup(db, { intervalSec = Number(process.env.BACKUP_INTERVAL_SE
     return true;
   };
 
+  // handedOff: baza yangi nusxaga topshirilgan — bu nusxa endi zaxirani ustidan yozmasligi shart
+  let handedOff = false;
   const run = (force) => {
+    if (handedOff) return Promise.resolve(false);
     if (!running) {
       running = backup(force)
         .catch((e) => console.error('zaxira xatosi:', e.message))
@@ -188,12 +191,37 @@ function startDbBackup(db, { intervalSec = Number(process.env.BACKUP_INTERVAL_SE
     return running;
   };
 
-  const timer = setInterval(() => run(false), intervalSec * 1000);
-  timer.unref();
+  let timer = null;
+  const startTimer = () => {
+    clearInterval(timer);
+    timer = setInterval(() => run(false), intervalSec * 1000);
+    timer.unref();
+  };
+  startTimer();
   return {
     flush: async () => {
       if (running) await running;
       return run(false);
+    },
+    /** Deploy: oxirgi holatni majburan yuklab, keyingi zaxiralarni to'xtatish (xato bo'lsa — tashlanadi) */
+    handoff: async () => {
+      clearInterval(timer);
+      if (running) await running;
+      handedOff = true;
+      try {
+        await backup(true);
+      } catch (e) {
+        handedOff = false;
+        startTimer();
+        throw e;
+      }
+      return true;
+    },
+    /** Topshirish bekor bo'ldi (yangi nusxa ishga tushmadi) — zaxiralash davom etadi */
+    resume: () => {
+      handedOff = false;
+      last = -1;
+      startTimer();
     },
     stop: () => clearInterval(timer),
   };

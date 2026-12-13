@@ -9,6 +9,7 @@ const { MEDIA_DIR } = require('./db');
 const { mediaFallback } = require('./storage');
 const { HttpError, userIdByToken, addSocket, removeSocket, push } = require('./core');
 const dm = require('./routes/dm');
+const handover = require('./handover');
 
 const app = express();
 app.disable('x-powered-by');
@@ -22,16 +23,22 @@ app.use((req, res, next) => {
   next();
 });
 
-app.get('/health', (_req, res) => res.json({ ok: true, name: 'mrgram' }));
+app.get('/health', (_req, res) => res.json({ ok: true, name: 'mrgram', instance: handover.INSTANCE }));
 app.use('/media', express.static(MEDIA_DIR, { maxAge: '30d', immutable: true }), mediaFallback(MEDIA_DIR));
 
 const json = express.json({ limit: '1mb' });
+// deploy: yangi nusxa bazani shu yerdan so'rab oladi; topshirilgach yozuvchi so'rovlar to'xtatiladi
+app.post('/api/internal/handover', express.json({ limit: '10kb' }), handover.route);
+app.use('/api', handover.guard);
 app.use('/api/auth', json, require('./routes/auth'));
 app.use('/api/users', json, require('./routes/users'));
 const posts = require('./routes/posts');
 app.use('/api/posts', json, posts);
 // rejalashtirilgan postlar vaqti kelganda o'zi joylanadi
-const publishDue = () => { try { posts.publishDue(); } catch (e) { console.error('publishDue', e); } };
+const publishDue = () => {
+  if (handover.readOnly()) return;
+  try { posts.publishDue(); } catch (e) { console.error('publishDue', e); }
+};
 setInterval(publishDue, 20 * 1000).unref();
 setTimeout(publishDue, 3000).unref();
 app.use('/api/stories', json, require('./routes/stories'));
