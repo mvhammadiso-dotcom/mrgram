@@ -72,14 +72,27 @@ class LiquidGlassStyle {
 
   /// Pastki menyudagi tanlangan bo'lim "linzasi" (Switcher Glass)
   static LiquidGlassStyle switcher(bool dark) => LiquidGlassStyle(
-        glassThickness: 16,
-        bezelWidth: 12,
-        blur: 0,
-        tint: dark ? Colors.white.withValues(alpha: 0.12) : Colors.black.withValues(alpha: 0.05),
-        innerShadow: dark ? Colors.white.withValues(alpha: 0.10) : Colors.white.withValues(alpha: 0.5),
-        innerShadowBlur: 6,
-        specularOpacity: 1,
-      );
+    glassThickness: 16,
+    bezelWidth: 12,
+    blur: 0,
+    tint: dark ? Colors.white.withValues(alpha: 0.12) : Colors.black.withValues(alpha: 0.05),
+    innerShadow: dark ? Colors.white.withValues(alpha: 0.10) : Colors.white.withValues(alpha: 0.5),
+    innerShadowBlur: 6,
+    specularOpacity: 1,
+  );
+
+  /// Menyuda bosib ko'tarilgan "tomchi": tiniq, qalin qirrali linza (ostidagi belgilar qirrada sinadi)
+  static LiquidGlassStyle droplet(bool dark) => LiquidGlassStyle(
+    glassThickness: 30,
+    bezelWidth: 16,
+    ior: 1.6,
+    blur: 0,
+    tint: dark ? Colors.white.withValues(alpha: 0.05) : Colors.white.withValues(alpha: 0.14),
+    innerShadow: Colors.white.withValues(alpha: dark ? 0.16 : 0.55),
+    innerShadowBlur: 8,
+    specularOpacity: 1,
+    rimWidth: 1.6,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -98,8 +111,20 @@ class LiquidGlassStyle {
       other.rimWidth == rimWidth;
 
   @override
-  int get hashCode => Object.hash(glassThickness, bezelWidth, ior, scaleRatio, blur, specularOpacity, specularSat, tint, innerShadow,
-      innerShadowBlur, innerShadowSpread, rimWidth);
+  int get hashCode => Object.hash(
+    glassThickness,
+    bezelWidth,
+    ior,
+    scaleRatio,
+    blur,
+    specularOpacity,
+    specularSat,
+    tint,
+    innerShadow,
+    innerShadowBlur,
+    innerShadowSpread,
+    rimWidth,
+  );
 }
 
 /// Shader faqat Impeller'da ishlaydi (Android/iOS). Webda oddiy xira shisha qoladi.
@@ -127,12 +152,8 @@ class LiquidGlassClip extends SingleChildRenderObjectWidget {
   final BackdropKey? backdropKey;
 
   @override
-  RenderLiquidGlass createRenderObject(BuildContext context) => RenderLiquidGlass(
-        radius: radius,
-        style: style,
-        devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-        backdropKey: backdropKey,
-      );
+  RenderLiquidGlass createRenderObject(BuildContext context) =>
+      RenderLiquidGlass(radius: radius, style: style, devicePixelRatio: MediaQuery.devicePixelRatioOf(context), backdropKey: backdropKey);
 
   @override
   void updateRenderObject(BuildContext context, RenderLiquidGlass renderObject) {
@@ -146,10 +167,10 @@ class LiquidGlassClip extends SingleChildRenderObjectWidget {
 
 class RenderLiquidGlass extends RenderProxyBox {
   RenderLiquidGlass({required double radius, required LiquidGlassStyle style, required double devicePixelRatio, BackdropKey? backdropKey})
-      : _radius = radius,
-        _style = style,
-        _dpr = devicePixelRatio,
-        _backdropKey = backdropKey;
+    : _radius = radius,
+      _style = style,
+      _dpr = devicePixelRatio,
+      _backdropKey = backdropKey;
 
   final ui.FragmentShader _shader = LiquidGlassShader._program!.fragmentShader();
   final _clipHandle = LayerHandle<ClipRRectLayer>();

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/physics.dart' show SpringDescription, SpringSimulation;
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageTransitionsBuilder;
 import 'package:material_ui/material_ui.dart';
 
@@ -693,12 +694,15 @@ class FloatingIconButton extends StatelessWidget {
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        FloatingGlass(
-          circle: true,
-          child: InkResponse(
-            onTap: onTap,
-            radius: 22,
-            child: Center(child: Glyph3D(icon, size: size)),
+        GestureDetector(
+          onTap: onTap,
+          behavior: HitTestBehavior.opaque,
+          child: LiquidPress(
+            enabled: onTap != null,
+            child: FloatingGlass(
+              circle: true,
+              child: Center(child: Glyph3D(icon, size: size)),
+            ),
           ),
         ),
         if (badge > 0)
@@ -830,6 +834,148 @@ class GlassTopBar extends StatelessWidget implements PreferredSizeWidget {
   }
 }
 
+/// Prujina egri chizig'i: oxirida biroz o'tib ketib, tebranib to'xtaydi (suyuqlik harakati)
+class SpringCurve extends Curve {
+  SpringCurve({double stiffness = 320, double damping = 19, this.seconds = 0.62})
+    : _sim = SpringSimulation(SpringDescription(mass: 1, stiffness: stiffness, damping: damping), 0, 1, 0);
+  final SpringSimulation _sim;
+  final double seconds;
+  @override
+  double transformInternal(double t) => _sim.x(t * seconds);
+}
+
+/// Liquid glass bosilish effekti: barmoq tekkanda shisha suv tomchisidek bo'rtadi (kattalashadi),
+/// barmoq tomonga ozgina cho'ziladi va barmoq ostida yorug' dog' yuradi; qo'yib yuborilganda
+/// prujinadek tebranib joyiga qaytadi. Listener ishlatadi — mavjud bosish ishlovchilariga xalaqit bermaydi.
+class LiquidPress extends StatefulWidget {
+  const LiquidPress({super.key, required this.child, this.enabled = true, this.grow = 0.12, this.glow = true, this.radius});
+  final Widget child;
+  final bool enabled;
+
+  /// bosilganda qancha kattalashadi (0.12 — 12%)
+  final double grow;
+  final bool glow;
+
+  /// yorug' dog' kesiladigan burchak radiusi (null — kapsula/doira)
+  final double? radius;
+
+  @override
+  State<LiquidPress> createState() => _LiquidPressState();
+}
+
+class _LiquidPressState extends State<LiquidPress> with SingleTickerProviderStateMixin {
+  static const _in = SpringDescription(mass: 1, stiffness: 560, damping: 26);
+  static const _out = SpringDescription(mass: 1, stiffness: 340, damping: 13); // jele kabi tebranadi
+  late final AnimationController _c = AnimationController.unbounded(vsync: this);
+  Offset? _start;
+  Offset _touch = Offset.zero;
+  Offset _pull = Offset.zero; // -1..1: markazdan barmoqqacha
+  bool _pressed = false;
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _set(Offset p) {
+    final box = context.findRenderObject() as RenderBox?;
+    final sz = box?.hasSize == true ? box!.size : Size.zero;
+    _touch = p;
+    if (sz.isEmpty) return;
+    _pull = Offset(((p.dx - sz.width / 2) / (sz.width / 2)).clamp(-1.4, 1.4), ((p.dy - sz.height / 2) / (sz.height / 2)).clamp(-1.4, 1.4));
+  }
+
+  void _down(PointerDownEvent e) {
+    if (!widget.enabled) return;
+    _start = e.localPosition;
+    _pressed = true;
+    _set(e.localPosition);
+    _c.animateWith(SpringSimulation(_in, _c.value, 1, _c.velocity));
+  }
+
+  void _move(PointerMoveEvent e) {
+    if (!_pressed || _start == null) return;
+    // ro'yxat aylantirilsa — bosish bekor
+    if ((e.localPosition - _start!).distance > 14 && widget.grow < 0.05) return _release();
+    setState(() => _set(e.localPosition));
+  }
+
+  void _release() {
+    if (!_pressed) return;
+    _pressed = false;
+    _c.animateWith(SpringSimulation(_out, _c.value, 0, _c.velocity));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: _down,
+      onPointerMove: _move,
+      onPointerUp: (_) => _release(),
+      onPointerCancel: (_) => _release(),
+      child: AnimatedBuilder(
+        animation: _c,
+        child: widget.child,
+        builder: (context, child) {
+          final v = _c.value;
+          if (v.abs() < 0.002) return child!;
+          final g = widget.grow;
+          final sx = 1 + g * v + 0.035 * v * _pull.dx.abs();
+          final sy = 1 + g * v + 0.035 * v * _pull.dy.abs();
+          return Transform.translate(
+            offset: Offset(_pull.dx * 2.2 * v, _pull.dy * 2.2 * v),
+            child: Transform(
+              alignment: Alignment.center,
+              transform: Matrix4.diagonal3Values(sx, sy, 1),
+              child: !widget.glow
+                  ? child
+                  : Stack(
+                      children: [
+                        child!,
+                        Positioned.fill(
+                          child: IgnorePointer(child: CustomPaint(painter: _PressGlow(_touch, v.clamp(0.0, 1.0), widget.radius, context.isDark))),
+                        ),
+                      ],
+                    ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Barmoq ostidagi yorug' dog' (shisha ichida yorug'lik yig'ilgandek)
+class _PressGlow extends CustomPainter {
+  _PressGlow(this.at, this.k, this.radius, this.dark);
+  final Offset at;
+  final double k;
+  final double? radius;
+  final bool dark;
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (k <= 0.01 || size.isEmpty) return;
+    final r = radius ?? size.shortestSide / 2;
+    canvas.clipRRect(RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(r)));
+    final reach = math.max(size.width, size.height) * 0.75;
+    canvas.drawCircle(
+      at,
+      reach,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            Colors.white.withValues(alpha: (dark ? 0.22 : 0.42) * k),
+            Colors.white.withValues(alpha: 0),
+          ],
+        ).createShader(Rect.fromCircle(center: at, radius: reach)),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PressGlow o) => o.at != at || o.k != k || o.radius != radius || o.dark != dark;
+}
+
 class GlassIconButton extends StatelessWidget {
   const GlassIconButton({super.key, required this.icon, this.onTap, this.color, this.size = 25, this.badge = 0, this.dot = false, this.onLongPress});
   final IconData icon;
@@ -843,52 +989,56 @@ class GlassIconButton extends StatelessWidget {
   final VoidCallback? onLongPress;
   @override
   Widget build(BuildContext context) {
-    return InkResponse(
+    return GestureDetector(
       onTap: onTap,
       onLongPress: onLongPress,
-      radius: 22,
-      child: SizedBox(
-        width: 42,
-        height: 42,
-        child: Stack(
-          alignment: Alignment.center,
-          clipBehavior: Clip.none,
-          children: [
-            Glyph3D(icon, size: size, color: color),
-            if (dot && badge == 0)
-              Positioned(
-                right: 7,
-                top: 8,
-                child: Container(
-                  width: 9,
-                  height: 9,
-                  decoration: BoxDecoration(
-                    color: Brand.like,
-                    shape: BoxShape.circle,
-                    border: Border.all(color: context.bg, width: 1.5),
+      behavior: HitTestBehavior.opaque,
+      child: LiquidPress(
+        enabled: onTap != null || onLongPress != null,
+        grow: 0.16,
+        child: SizedBox(
+          width: 42,
+          height: 42,
+          child: Stack(
+            alignment: Alignment.center,
+            clipBehavior: Clip.none,
+            children: [
+              Glyph3D(icon, size: size, color: color),
+              if (dot && badge == 0)
+                Positioned(
+                  right: 7,
+                  top: 8,
+                  child: Container(
+                    width: 9,
+                    height: 9,
+                    decoration: BoxDecoration(
+                      color: Brand.like,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: context.bg, width: 1.5),
+                    ),
                   ),
                 ),
-              ),
-            if (badge > 0)
-              Positioned(
-                right: 4,
-                top: 6,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  constraints: const BoxConstraints(minWidth: 18),
-                  decoration: BoxDecoration(
-                    color: Brand.like,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: context.bg, width: 1.5),
-                  ),
-                  child: Text(
-                    badge > 99 ? '99+' : '$badge',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+              if (badge > 0)
+                Positioned(
+                  right: 4,
+                  top: 6,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                    constraints: const BoxConstraints(minWidth: 18),
+                    decoration: BoxDecoration(
+                      color: Brand.like,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: context.bg, width: 1.5),
+                    ),
+                    child: Text(
+                      badge > 99 ? '99+' : '$badge',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -967,11 +1117,11 @@ class _GlassButtonState extends State<GlassButton> {
         onTapCancel: () => setState(() => _down = false),
         onTapUp: (_) => setState(() => _down = false),
         onTap: enabled ? w.onTap : null,
-        child: AnimatedScale(
-          scale: _down ? 0.97 : 1,
-          duration: const Duration(milliseconds: 120),
+        child: LiquidPress(
+          enabled: enabled,
+          grow: w.expand ? 0.035 : 0.08,
           child: AnimatedOpacity(
-            opacity: w.onTap == null ? 0.45 : (_down ? 0.85 : 1),
+            opacity: w.onTap == null ? 0.45 : (_down ? 0.92 : 1),
             duration: const Duration(milliseconds: 120),
             child: solid ? GlassPill(radius: w.height / 2, child: body) : Glass(radius: w.height / 2, shadow: false, strength: 1.3, child: body),
           ),
@@ -1224,41 +1374,73 @@ Future<T?> showGlassSheet<T>(BuildContext context, Widget Function(BuildContext)
     backgroundColor: Colors.transparent,
     barrierColor: Colors.black.withValues(alpha: context.isDark ? 0.45 : 0.18),
     useSafeArea: true,
+    // tez ko'tariladi, so'ng tomchidek cho'zilib-qisqarib joyiga o'tiradi (_Jelly)
+    sheetAnimationStyle: const AnimationStyle(
+      duration: Duration(milliseconds: 520),
+      reverseDuration: Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeInCubic,
+    ),
     builder: (ctx) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * (full ? 0.92 : 0.85)),
-        child: Glass(
-          radius: 28,
-          blur: 26,
-          strength: 1.45,
-          margin: const EdgeInsets.fromLTRB(6, 0, 6, 6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 7),
-              Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(color: ctx.isDark ? Colors.white30 : Colors.black26, borderRadius: BorderRadius.circular(2)),
-              ),
-              if (title != null) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-                  child: Text(
-                    title,
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: ctx.fg),
-                  ),
+      child: _Jelly(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * (full ? 0.92 : 0.85)),
+          child: Glass(
+            radius: 28,
+            blur: 26,
+            strength: 1.45,
+            margin: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 7),
+                Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(color: ctx.isDark ? Colors.white30 : Colors.black26, borderRadius: BorderRadius.circular(2)),
                 ),
-                Divider(height: 0.5, thickness: 0.5, color: ctx.hairline),
+                if (title != null) ...[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                    child: Text(
+                      title,
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: ctx.fg),
+                    ),
+                  ),
+                  Divider(height: 0.5, thickness: 0.5, color: ctx.hairline),
+                ],
+                Flexible(child: builder(ctx)),
               ],
-              Flexible(child: builder(ctx)),
-            ],
+            ),
           ),
         ),
       ),
     ),
   );
+}
+
+/// Pastdan chiqqan oyna joyiga tomchidek o'tiradi: avval yuqoriga cho'ziladi (ingichkalashib),
+/// keyin biroz yassilanib, tebranib to'xtaydi. Yopilishda — oddiy.
+class _Jelly extends StatelessWidget {
+  const _Jelly({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final anim = ModalRoute.of(context)?.animation;
+    if (anim == null) return child;
+    return AnimatedBuilder(
+      animation: anim,
+      child: child,
+      builder: (context, child) {
+        if (anim.status != AnimationStatus.forward) return child!;
+        final t = anim.value;
+        final d = 1 - t;
+        final j = 0.07 * math.sin(t * math.pi * 2.4) * d * d;
+        return Transform(alignment: Alignment.bottomCenter, transform: Matrix4.diagonal3Values(1 - j * 0.55, 1 + j, 1), child: child);
+      },
+    );
+  }
 }
 
 /// Amallar ro'yxatidagi bitta qator. Ro'yxatda `null` — guruhlar orasidagi chiziq.
@@ -1282,39 +1464,44 @@ class _ActionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = a.danger ? Brand.like : context.fg;
-    return InkWell(
+    return GestureDetector(
       onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-          child: Row(
-            children: [
-              a.leading ?? Icon(a.icon, size: 24, color: c),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      a.label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 15, color: c, fontWeight: FontWeight.w500),
-                    ),
-                    if (a.subtitle != null)
+      behavior: HitTestBehavior.opaque,
+      child: LiquidPress(
+        grow: 0.025,
+        radius: 14,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+            child: Row(
+              children: [
+                a.leading ?? Icon(a.icon, size: 24, color: c),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
                       Text(
-                        a.subtitle!,
-                        maxLines: 1,
+                        a.label,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12.5, color: context.fgMuted),
+                        style: TextStyle(fontSize: 15, color: c, fontWeight: FontWeight.w500),
                       ),
-                  ],
+                      if (a.subtitle != null)
+                        Text(
+                          a.subtitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12.5, color: context.fgMuted),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-              ?a.trailing,
-            ],
+                ?a.trailing,
+              ],
+            ),
           ),
         ),
       ),
@@ -1351,6 +1538,9 @@ Future<void> showActions(BuildContext context, List<SheetAction?> actions, {Stri
   });
 }
 
+final _menuX = SpringCurve(stiffness: 360, damping: 20, seconds: 0.56);
+final _menuY = Interval(0.08, 1, curve: SpringCurve(stiffness: 300, damping: 17, seconds: 0.6));
+
 /// Tugma yonida ochiladigan suzuvchi liquid glass menyu (⋮ menyusi)
 Future<void> showGlassMenu(BuildContext anchor, List<SheetAction?> actions) {
   final box = anchor.findRenderObject() as RenderBox?;
@@ -1365,8 +1555,9 @@ Future<void> showGlassMenu(BuildContext anchor, List<SheetAction?> actions) {
     barrierDismissible: true,
     barrierLabel: 'menu',
     barrierColor: Colors.black.withValues(alpha: anchor.isDark ? 0.25 : 0.06),
-    transitionDuration: const Duration(milliseconds: 220),
-    pageBuilder: (ctx, _, _) => Stack(
+    transitionDuration: const Duration(milliseconds: 560),
+    // menyu tugmadan tomchidek oqib chiqadi: avval eniga, keyin bo'yiga yoyiladi va tebranib to'xtaydi
+    pageBuilder: (ctx, anim, _) => Stack(
       children: [
         Positioned(
           top: top,
@@ -1381,7 +1572,13 @@ Future<void> showGlassMenu(BuildContext anchor, List<SheetAction?> actions) {
                 blur: 24,
                 strength: 1.5,
                 child: IntrinsicWidth(
-                  child: SingleChildScrollView(padding: const EdgeInsets.symmetric(vertical: 6), child: _actionList(ctx, actions)),
+                  child: FadeTransition(
+                    opacity: CurvedAnimation(
+                      parent: anim,
+                      curve: const Interval(0.22, 0.62, curve: Curves.easeOut),
+                    ),
+                    child: SingleChildScrollView(padding: const EdgeInsets.symmetric(vertical: 6), child: _actionList(ctx, actions)),
+                  ),
                 ),
               ),
             ),
@@ -1390,10 +1587,24 @@ Future<void> showGlassMenu(BuildContext anchor, List<SheetAction?> actions) {
       ],
     ),
     transitionBuilder: (ctx, anim, _, child) {
-      final c = CurvedAnimation(parent: anim, curve: Curves.easeOutBack, reverseCurve: Curves.easeInCubic);
-      return FadeTransition(
-        opacity: CurvedAnimation(parent: anim, curve: Curves.easeOut),
-        child: ScaleTransition(scale: Tween(begin: 0.85, end: 1.0).animate(c), alignment: openUp ? Alignment.bottomRight : Alignment.topRight, child: child),
+      final align = openUp ? Alignment.bottomRight : Alignment.topRight;
+      return AnimatedBuilder(
+        animation: anim,
+        child: child,
+        builder: (context, child) {
+          final opening = anim.status == AnimationStatus.forward || anim.status == AnimationStatus.completed;
+          final double sx, sy;
+          if (opening) {
+            sx = _menuX.transform(anim.value);
+            sy = _menuY.transform(anim.value);
+          } else {
+            sx = sy = Curves.easeInCubic.transform(anim.value);
+          }
+          return Opacity(
+            opacity: (anim.value * 4).clamp(0.0, 1.0),
+            child: Transform(alignment: align, transform: Matrix4.diagonal3Values(0.22 + 0.78 * sx, 0.12 + 0.88 * sy, 1), child: child),
+          );
+        },
       );
     },
   );

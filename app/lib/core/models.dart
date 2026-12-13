@@ -30,6 +30,8 @@ class User {
     this.phone = '',
     this.lang = '',
     this.online = false,
+    this.lastSeen,
+    this.showActivity = true,
     this.reason = '',
   });
 
@@ -59,6 +61,12 @@ class User {
   String phone;
   String lang;
   bool online;
+
+  /// Oxirgi marta onlayn bo'lgan vaqt (ms); faollik yashirilgan bo'lsa null
+  int? lastSeen;
+
+  /// O'z profili: faollik holatini boshqalarga ko'rsatish
+  bool showActivity;
   String reason;
 
   String get displayName => name.isNotEmpty ? name : username;
@@ -86,6 +94,8 @@ class User {
     phone: _s(j['phone']),
     lang: _s(j['lang']),
     online: _b(j['online']),
+    lastSeen: j['lastSeen'] == null ? null : _i(j['lastSeen']),
+    showActivity: j['showActivity'] == null ? true : _b(j['showActivity']),
     reason: _s(j['reason']),
   );
 }
@@ -339,6 +349,8 @@ class Message {
     required this.reply,
     required this.reactions,
     required this.createdAt,
+    this.edited = false,
+    this.forwarded = false,
   });
   final int id;
   final int conversationId;
@@ -351,6 +363,8 @@ class Message {
   final Json? reply;
   List<Json> reactions;
   final int createdAt;
+  bool edited;
+  final bool forwarded;
   factory Message.fromJson(Json j) => Message(
     id: _i(j['id']),
     conversationId: _i(j['conversationId']),
@@ -363,6 +377,8 @@ class Message {
     reply: j['reply'] as Json?,
     reactions: _l(j['reactions']),
     createdAt: _i(j['createdAt']),
+    edited: j['edited'] == true,
+    forwarded: j['forwarded'] == true,
   );
 }
 

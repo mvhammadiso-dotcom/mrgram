@@ -28,10 +28,34 @@ function checkPassword(pass, stored) {
   const b = crypto.scryptSync(pass, salt, 64);
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
-function createSession(userId) {
+/** Qurilma nomi: ilova yuboradigan X-Mrgram-Device sarlavhasi, bo'lmasa brauzer ma'lumotidan taxmin */
+function deviceOf(req) {
+  if (!req || !req.headers) return '';
+  const h = String(req.headers['x-mrgram-device'] || '').replace(/[^\p{L}\p{N} .·()_/-]/gu, '').trim().slice(0, 60);
+  if (h) return h;
+  const ua = String(req.headers['user-agent'] || '');
+  const os = /Android/i.test(ua) ? 'Android' : /iPhone|iPad/i.test(ua) ? 'iOS' : /Windows/i.test(ua) ? 'Windows'
+    : /Mac OS/i.test(ua) ? 'Mac' : /Linux/i.test(ua) ? 'Linux' : '';
+  const br = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /Chrome\//.test(ua) ? 'Chrome'
+    : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : '';
+  return [os, br].filter(Boolean).join(' · ');
+}
+
+function createSession(userId, req) {
   const token = crypto.randomBytes(32).toString('hex');
-  q.run('INSERT INTO sessions(token,user_id,created_at) VALUES(?,?,?)', token, userId, now());
+  const t = now();
+  q.run('INSERT INTO sessions(token,user_id,created_at,device,last_active) VALUES(?,?,?,?,?)', token, userId, t, deviceOf(req), t);
   return token;
+}
+
+// sessiya va foydalanuvchining oxirgi faolligi (bazaga ko'pi bilan daqiqasiga bir marta yoziladi)
+const activityWritten = new Map();
+function touchActivity(token, uid) {
+  const t = now();
+  if (t - (activityWritten.get(token) || 0) < 60_000) return;
+  activityWritten.set(token, t);
+  q.run('UPDATE sessions SET last_active=? WHERE token=?', t, token);
+  q.run('UPDATE users SET last_seen=? WHERE id=?', t, uid);
 }
 function userIdByToken(token) {
   if (!token) return null;
@@ -49,6 +73,7 @@ function auth(req, _res, next) {
   if (!uid) return next(new HttpError(401, 'unauthorized'));
   req.uid = uid;
   req.token = token;
+  touchActivity(token, uid);
   next();
 }
 
@@ -220,15 +245,31 @@ const sockets = new Map(); // userId -> Set<ws>
 function addSocket(uid, ws) {
   if (!sockets.has(uid)) sockets.set(uid, new Set());
   sockets.get(uid).add(ws);
+  q.run('UPDATE users SET last_seen=? WHERE id=?', now(), uid);
 }
 function removeSocket(uid, ws) {
   const s = sockets.get(uid);
   if (!s) return;
   s.delete(ws);
-  if (!s.size) sockets.delete(uid);
+  if (!s.size) {
+    sockets.delete(uid);
+    q.run('UPDATE users SET last_seen=? WHERE id=?', now(), uid);
+  }
 }
 function isOnline(uid) {
   return sockets.has(uid);
+}
+
+/**
+ * Faollik holati: {online, lastSeen}. Kimdir holatini yashirsa, uni hech kim ko'rmaydi
+ * va o'zi ham boshqalarnikini ko'rmaydi (o'zaro).
+ */
+function presence(viewer, uid) {
+  const u = q.get('SELECT show_activity, last_seen FROM users WHERE id=?', uid);
+  const v = viewer === uid ? u : q.get('SELECT show_activity FROM users WHERE id=?', viewer);
+  if (!u || !u.show_activity || !v || !v.show_activity) return { online: false, lastSeen: null };
+  const online = isOnline(uid);
+  return { online, lastSeen: online ? now() : u.last_seen || null };
 }
 function push(uid, event, data) {
   const s = sockets.get(uid);
@@ -315,5 +356,5 @@ module.exports = {
   now, HttpError, fail, hashPassword, checkPassword, createSession, userIdByToken, auth,
   isBlockedEither, followStatus, canSeeUser, userMini, userById, miniById, userFull, hasActiveStory,
   serializePost, serializeComment, serializeNotification, extractTags, extractMentions,
-  addSocket, removeSocket, isOnline, push, notify, unnotify, int, str, normPhone, phoneFromLogin,
+  addSocket, removeSocket, isOnline, presence, push, notify, unnotify, int, str, normPhone, phoneFromLogin, deviceOf,
 };

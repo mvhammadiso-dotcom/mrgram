@@ -28,8 +28,12 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _more = true;
   bool _sending = false;
   Message? _replyTo;
+
+  /// Tahrirlanayotgan o'z xabari (yozish maydonida uning matni turadi)
+  Message? _editing;
   final Map<int, int> _readBy = {}; // userId -> lastRead
   DateTime? _otherTyping;
+  int? _typingUid;
   DateTime _lastTypingSent = DateTime(2000);
   late final StreamSubscription<RtEvent> _sub;
   Timer? _typingTimer;
@@ -72,9 +76,13 @@ class _ChatScreenState extends State<ChatScreen> {
       case 'message_update':
         final m = Message.fromJson(e.data['message'] as Json);
         final i = _messages.indexWhere((x) => x.id == m.id);
-        if (i >= 0) setState(() => _messages[i] = m);
+        // qaytarib olingan xabar izsiz yo'qoladi
+        if (i >= 0) setState(() => m.kind == 'deleted' ? _messages.removeAt(i) : _messages[i] = m);
       case 'typing':
-        setState(() => _otherTyping = DateTime.now());
+        setState(() {
+          _otherTyping = DateTime.now();
+          _typingUid = (e.data['userId'] as num?)?.toInt();
+        });
         _typingTimer?.cancel();
         _typingTimer = Timer(const Duration(seconds: 4), () {
           if (mounted) setState(() => _otherTyping = null);
@@ -129,9 +137,59 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  /// "5 daq oldin onlayn edi"
+  static String _lastSeen(BuildContext context, int ms) {
+    final d = DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(ms));
+    if (d.inMinutes < 1) return context.t('last_seen_now');
+    if (d.inDays > 7) return context.t('last_seen_long');
+    return context.t('last_seen_ago', {'t': timeAgo(context, ms)});
+  }
+
   void _markRead() => Api.instance.post('/dm/${_conv.id}/read').ignore();
 
+  Future<void> _saveEdit() async {
+    final m = _editing!;
+    final t = _input.text.trim();
+    if (t.isEmpty) return;
+    setState(() => _sending = true);
+    try {
+      final r = await Api.instance.patch('/dm/${_conv.id}/messages/${m.id}', {'text': t});
+      final nm = Message.fromJson(r['message'] as Json);
+      if (!mounted) return;
+      _input.clear();
+      setState(() {
+        final i = _messages.indexWhere((x) => x.id == m.id);
+        if (i >= 0) _messages[i] = nm;
+        _editing = null;
+      });
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  void _startEdit(Message m) {
+    setState(() {
+      _editing = m;
+      _replyTo = null;
+      _input.text = m.text;
+      _input.selection = TextSelection.collapsed(offset: m.text.length);
+    });
+  }
+
+  void _cancelEdit() {
+    setState(() => _editing = null);
+    _input.clear();
+  }
+
+  Future<void> _forward(Message m) async {
+    final n = await showGlassSheet<int>(context, (ctx) => _ForwardSheet(message: m), full: true);
+    if (n != null && n > 0 && mounted) toast(context, context.t('forwarded_n', {'n': '$n'}));
+  }
+
   Future<void> _send({String kind = 'text', String? text, String? mediaUrl}) async {
+    if (_editing != null && kind == 'text' && text == null) return _saveEdit();
     final t = text ?? _input.text.trim();
     if (kind == 'text' && t.isEmpty) return;
     setState(() => _sending = true);
@@ -217,6 +275,24 @@ class _ChatScreenState extends State<ChatScreen> {
                 setState(() => _replyTo = m);
               },
             ),
+            if (['text', 'image', 'video', 'voice', 'post'].contains(m.kind))
+              ListTile(
+                leading: Icon(Icons.shortcut_rounded, color: ctx.fg),
+                title: Text(ctx.t('forward'), style: TextStyle(color: ctx.fg)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _forward(m);
+                },
+              ),
+            if (m.userId == _me && m.kind == 'text')
+              ListTile(
+                leading: Icon(Icons.edit_outlined, color: ctx.fg),
+                title: Text(ctx.t('edit'), style: TextStyle(color: ctx.fg)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _startEdit(m);
+                },
+              ),
             if (m.text.isNotEmpty)
               ListTile(
                 leading: Icon(Icons.copy_rounded, color: ctx.fg),
@@ -233,6 +309,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 onTap: () async {
                   Navigator.pop(ctx);
                   await Api.instance.delete('/dm/${_conv.id}/messages/${m.id}');
+                  if (mounted) setState(() => _messages.removeWhere((x) => x.id == m.id));
                 },
               ),
           ],
@@ -315,6 +392,8 @@ class _ChatScreenState extends State<ChatScreen> {
                       )
                     else if (other?.online ?? false)
                       Text(context.t('online'), style: TextStyle(fontSize: 12, color: context.fgMuted))
+                    else if (other?.lastSeen != null)
+                      Text(_lastSeen(context, other!.lastSeen!), style: TextStyle(fontSize: 12, color: context.fgMuted))
                     else if (other != null)
                       Text(other.username, style: TextStyle(fontSize: 12, color: context.fgMuted)),
                   ],
@@ -334,8 +413,12 @@ class _ChatScreenState extends State<ChatScreen> {
                     controller: _scroll,
                     reverse: true,
                     padding: EdgeInsets.fromLTRB(10, topInset(context) + 8, 10, 12),
-                    itemCount: _messages.length + 1,
-                    itemBuilder: (_, i) {
+                    // suhbatdosh yozayotganda — eng pastda uch nuqtali "yozmoqda" pufakchasi
+                    itemCount: _messages.length + 1 + (_otherTyping != null ? 1 : 0),
+                    itemBuilder: (_, j) {
+                      final off = _otherTyping != null ? 1 : 0;
+                      if (off == 1 && j == 0) return _TypingBubble(user: _member(_typingUid ?? -1) ?? other);
+                      final i = j - off;
                       if (i == _messages.length) {
                         return other == null ? const SizedBox(height: 20) : _ChatHeader(user: other);
                       }
@@ -388,6 +471,40 @@ class _ChatScreenState extends State<ChatScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (_editing != null)
+                    Glass(
+                      radius: 16,
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+                      child: Row(
+                        children: [
+                          Icon(Icons.edit_outlined, size: 18, color: context.fg),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  context.t('editing_message'),
+                                  style: TextStyle(color: context.fg, fontSize: 12.5, fontWeight: FontWeight.w700),
+                                ),
+                                Text(
+                                  _editing!.text,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(color: context.fgMuted, fontSize: 13),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(Icons.close_rounded, size: 18, color: context.fgMuted),
+                            onPressed: _cancelEdit,
+                          ),
+                        ],
+                      ),
+                    ),
                   if (_replyTo != null)
                     Glass(
                       radius: 16,
@@ -449,13 +566,14 @@ class _ChatScreenState extends State<ChatScreen> {
                             padding: EdgeInsets.all(12),
                             child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
                           )
-                        else if (_input.text.trim().isEmpty) ...[
-                          GlassIconButton(icon: Icons.photo_outlined, onTap: () => _sendMedia(ImageSource.gallery)),
-                          GlassIconButton(
-                            icon: Icons.favorite_border_rounded,
-                            onTap: () => _send(kind: 'like', text: '❤️'),
-                          ),
-                        ] else
+                        else if (_input.text.trim().isEmpty)
+                          GlassIconButton(icon: Icons.photo_outlined, onTap: () => _sendMedia(ImageSource.gallery))
+                        else if (_editing != null)
+                          IconButton(
+                            onPressed: _saveEdit,
+                            icon: Icon(Icons.check_circle_rounded, color: context.fg, size: 30),
+                          )
+                        else
                           TextButton(
                             onPressed: () => _send(),
                             child: Text(context.t('send'), style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -478,6 +596,193 @@ class _ChatScreenState extends State<ChatScreen> {
     final hm = '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
     if (d.year == now.year && d.month == now.month && d.day == now.day) return hm;
     return '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year} $hm';
+  }
+}
+
+/// "Yozmoqda..." — suhbatdosh avatari va sakrab turuvchi uch nuqta
+class _TypingBubble extends StatefulWidget {
+  const _TypingBubble({this.user});
+  final User? user;
+  @override
+  State<_TypingBubble> createState() => _TypingBubbleState();
+}
+
+class _TypingBubbleState extends State<_TypingBubble> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (widget.user != null) ...[Avatar(user: widget.user!, size: 26, ring: 'none'), const SizedBox(width: 6)],
+          Semantics(
+            label: context.t('typing'),
+            child: Glass(
+              radius: 20,
+              shadow: false,
+              child: SizedBox(
+                width: 58,
+                height: 36,
+                child: AnimatedBuilder(
+                  animation: _c,
+                  builder: (context, _) => Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      for (var k = 0; k < 3; k++)
+                        Builder(
+                          builder: (context) {
+                            // har nuqta biroz kechikib sakraydi
+                            final t = ((_c.value - k * 0.16) % 1.0);
+                            final up = t < 0.4 ? Curves.easeInOut.transform(1 - (t - 0.2).abs() / 0.2) : 0.0;
+                            return Container(
+                              width: 7,
+                              height: 7,
+                              margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                              transform: Matrix4.translationValues(0, -4 * up, 0),
+                              decoration: BoxDecoration(
+                                color: context.fg.withValues(alpha: 0.35 + 0.5 * up),
+                                shape: BoxShape.circle,
+                              ),
+                            );
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Xabarni uzatish: chatlar ro'yxatidan bir nechtasini tanlash
+class _ForwardSheet extends StatefulWidget {
+  const _ForwardSheet({required this.message});
+  final Message message;
+  @override
+  State<_ForwardSheet> createState() => _ForwardSheetState();
+}
+
+class _ForwardSheetState extends State<_ForwardSheet> {
+  List<Conversation>? _convs;
+  final Set<int> _picked = {};
+  final _q = TextEditingController();
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    Api.instance
+        .get('/dm')
+        .then((r) {
+          if (mounted) setState(() => _convs = (r['conversations'] as List).cast<Json>().map(Conversation.fromJson).toList());
+        })
+        .catchError((_) {
+          if (mounted) setState(() => _convs = []);
+        });
+  }
+
+  Future<void> _send() async {
+    if (_picked.isEmpty || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final r = await Api.instance.post('/dm/forward', {'messageId': widget.message.id, 'conversationIds': _picked.toList()});
+      if (mounted) Navigator.pop(context, (r['count'] as num?)?.toInt() ?? _picked.length);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _busy = false);
+        toast(context, context.err(e));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final term = _q.text.trim().toLowerCase();
+    final list = (_convs ?? [])
+        .where((c) => term.isEmpty || c.displayTitle.toLowerCase().contains(term) || c.members.any((u) => u.username.contains(term)))
+        .toList();
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: Text(
+            context.t('forward_to'),
+            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: context.fg),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+          child: GlassField(
+            controller: _q,
+            radius: 22,
+            hint: context.t('search'),
+            prefix: Icon(Icons.search_rounded, color: context.fgMuted),
+            onChanged: (_) => setState(() {}),
+          ),
+        ),
+        Flexible(
+          child: _convs == null
+              ? const Padding(padding: EdgeInsets.all(30), child: Loader())
+              : ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: list.length,
+                  itemBuilder: (_, i) {
+                    final c = list[i];
+                    final on = _picked.contains(c.id);
+                    return ListTile(
+                      onTap: () => setState(() => on ? _picked.remove(c.id) : _picked.add(c.id)),
+                      leading: c.isGroup || c.members.isEmpty
+                          ? CircleAvatar(
+                              radius: 22,
+                              backgroundColor: context.fgMuted.withValues(alpha: 0.2),
+                              child: Icon(Icons.group_rounded, color: context.fg),
+                            )
+                          : Avatar(user: c.members.first, size: 44, ring: 'none'),
+                      title: Text(
+                        c.displayTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: context.fg, fontWeight: FontWeight.w600),
+                      ),
+                      trailing: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 150),
+                        child: Icon(
+                          on ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                          key: ValueKey(on),
+                          color: on ? context.fg : context.fgMuted,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+            child: GlassButton(
+              label: _picked.isEmpty ? context.t('send') : '${context.t('send')} · ${_picked.length}',
+              loading: _busy,
+              onTap: _picked.isEmpty ? null : _send,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 }
 
@@ -753,7 +1058,27 @@ class _BubbleState extends State<_Bubble> {
                         style: TextStyle(fontSize: 13, color: context.fgMuted),
                       ),
                     ),
+                  if (m.forwarded)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6, right: 6, bottom: 2),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.shortcut_rounded, size: 13, color: context.fgMuted),
+                          const SizedBox(width: 3),
+                          Text(
+                            context.t('forwarded'),
+                            style: TextStyle(fontSize: 11.5, color: context.fgMuted, fontStyle: FontStyle.italic),
+                          ),
+                        ],
+                      ),
+                    ),
                   content,
+                  if (m.edited)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8, right: 8, top: 1),
+                      child: Text(context.t('edited'), style: TextStyle(fontSize: 11, color: context.fgMuted)),
+                    ),
                   if (reactions.isNotEmpty)
                     Transform.translate(
                       offset: const Offset(0, -6),

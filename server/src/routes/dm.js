@@ -3,14 +3,14 @@
 const express = require('express');
 const { q, tx } = require('../db');
 const {
-  now, fail, auth, userMini, miniById, isBlockedEither, isOnline, push, serializePost, canSeeUser, int, str,
+  now, fail, auth, userMini, miniById, isBlockedEither, presence, push, serializePost, canSeeUser, int, str,
 } = require('../core');
 const { pushMessage } = require('../push');
 
 const r = express.Router();
 
 function members(convId) {
-  return q.all('SELECT user_id, last_read, muted FROM conv_members WHERE conv_id=?', convId);
+  return q.all('SELECT user_id, last_read, muted, hidden_before FROM conv_members WHERE conv_id=?', convId);
 }
 function isMember(convId, uid) {
   return !!q.get('SELECT 1 FROM conv_members WHERE conv_id=? AND user_id=?', convId, uid);
@@ -46,7 +46,7 @@ function serializeMessage(viewer, m) {
   }
   let reply = null;
   if (m.reply_to) {
-    const rm = q.get('SELECT * FROM messages WHERE id=?', m.reply_to);
+    const rm = q.get('SELECT * FROM messages WHERE id=? AND deleted=0', m.reply_to);
     if (rm) reply = { id: rm.id, userId: rm.user_id, text: rm.deleted ? '' : rm.text, kind: rm.kind, deleted: !!rm.deleted };
   }
   return {
@@ -60,6 +60,8 @@ function serializeMessage(viewer, m) {
     storyId: m.story_id,
     reply,
     reactions,
+    edited: !m.deleted && !!m.edited_at,
+    forwarded: !m.deleted && !!m.forwarded,
     createdAt: m.created_at,
   };
 }
@@ -68,9 +70,12 @@ function serializeConversation(viewer, c) {
   const mem = members(c.id);
   const me = mem.find((x) => x.user_id === viewer);
   const others = mem.filter((x) => x.user_id !== viewer);
-  const last = q.get('SELECT * FROM messages WHERE conv_id=? ORDER BY id DESC LIMIT 1', c.id);
+  // o'chirilgan xabarlar va foydalanuvchi o'zi uchun tozalagan tarix ko'rinmaydi
+  const hidden = me ? me.hidden_before : 0;
+  const last = q.get('SELECT * FROM messages WHERE conv_id=? AND id>? AND deleted=0 ORDER BY id DESC LIMIT 1', c.id, hidden);
   const unread = q.get(
-    'SELECT COUNT(*) AS c FROM messages WHERE conv_id=? AND id>? AND user_id<>?', c.id, me ? me.last_read : 0, viewer,
+    'SELECT COUNT(*) AS c FROM messages WHERE conv_id=? AND id>? AND deleted=0 AND user_id<>?',
+    c.id, Math.max(me ? me.last_read : 0, hidden), viewer,
   ).c;
   // boshqalar o'qigan oxirgi xabar ("Ko'rildi")
   const seenBy = others.length ? Math.min(...others.map((x) => x.last_read)) : 0;
@@ -78,7 +83,7 @@ function serializeConversation(viewer, c) {
     id: c.id,
     isGroup: !!c.is_group,
     title: c.title,
-    members: others.map((x) => ({ ...miniById(x.user_id), online: isOnline(x.user_id), lastRead: x.last_read })),
+    members: others.map((x) => ({ ...miniById(x.user_id), ...presence(viewer, x.user_id), lastRead: x.last_read })),
     lastMessage: last ? serializeMessage(viewer, last) : null,
     unread,
     muted: !!(me && me.muted),
@@ -94,10 +99,10 @@ function sendMessageInternal(uid, convId, m) {
   if (!c.is_group && others.length === 1 && isBlockedEither(uid, others[0].user_id)) fail(403, 'blocked');
   const t = now();
   const info = q.run(
-    `INSERT INTO messages(conv_id,user_id,kind,text,media_url,post_id,story_id,reply_to,created_at)
-     VALUES(?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO messages(conv_id,user_id,kind,text,media_url,post_id,story_id,reply_to,forwarded,created_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?)`,
     convId, uid, m.kind || 'text', m.text || '', m.media_url || '', m.post_id || null, m.story_id || null,
-    m.reply_to || null, t,
+    m.reply_to || null, m.forwarded ? 1 : 0, t,
   );
   q.run('UPDATE conversations SET updated_at=? WHERE id=?', t, convId);
   q.run('UPDATE conv_members SET last_read=? WHERE conv_id=? AND user_id=?', Number(info.lastInsertRowid), convId, uid);
@@ -116,7 +121,8 @@ r.use(auth);
 r.get('/', (req, res) => {
   const rows = q.all(
     `SELECT c.* FROM conversations c JOIN conv_members m ON m.conv_id=c.id
-     WHERE m.user_id=? AND (c.is_group=1 OR EXISTS(SELECT 1 FROM messages WHERE conv_id=c.id))
+     WHERE m.user_id=? AND ((c.is_group=1 AND m.hidden_before=0)
+       OR EXISTS(SELECT 1 FROM messages WHERE conv_id=c.id AND id>m.hidden_before AND deleted=0))
      ORDER BY c.updated_at DESC LIMIT 200`,
     req.uid,
   );
@@ -130,6 +136,38 @@ r.post('/direct/:userId', (req, res) => {
   if (other === req.uid || !miniById(other)) fail(400, 'bad_user');
   if (isBlockedEither(req.uid, other)) fail(403, 'blocked');
   res.json({ conversation: serializeConversation(req.uid, directConversation(req.uid, other)) });
+});
+
+// Xabarni boshqa chatlarga uzatish: {messageId, conversationIds?, userIds?} (ko'pi bilan 20 ta)
+const FORWARDABLE = ['text', 'image', 'video', 'voice', 'post'];
+r.post('/forward', (req, res) => {
+  const m = q.get('SELECT * FROM messages WHERE id=?', int(req.body.messageId));
+  if (!m || !isMember(m.conv_id, req.uid)) fail(404, 'message_not_found');
+  if (m.deleted || !FORWARDABLE.includes(m.kind)) fail(400, 'cannot_forward');
+  if (m.post_id) {
+    const p = q.get('SELECT user_id FROM posts WHERE id=?', m.post_id);
+    if (!p || !canSeeUser(req.uid, p.user_id)) fail(404, 'post_not_found');
+  }
+  const targets = new Set();
+  for (const id of (Array.isArray(req.body.conversationIds) ? req.body.conversationIds : []).map((x) => int(x))) {
+    if (isMember(id, req.uid)) targets.add(id);
+  }
+  for (const id of (Array.isArray(req.body.userIds) ? req.body.userIds : []).map((x) => int(x))) {
+    if (id !== req.uid && miniById(id) && !isBlockedEither(req.uid, id)) targets.add(directConversation(req.uid, id).id);
+  }
+  if (!targets.size) fail(400, 'no_recipients');
+  if (targets.size > 20) fail(400, 'too_many_recipients');
+  const sent = [];
+  for (const convId of targets) {
+    try {
+      sent.push(sendMessageInternal(req.uid, convId, {
+        kind: m.kind, text: m.text, media_url: m.media_url, post_id: m.post_id, forwarded: true,
+      }));
+    } catch (e) {
+      if (!(e && e.status)) throw e; // bloklangan chat — o'tkazib yuboriladi
+    }
+  }
+  res.json({ ok: true, count: sent.length });
 });
 
 // Guruh yaratish
@@ -184,10 +222,21 @@ r.delete('/:id/members/me', (req, res) => {
   res.json({ ok: true });
 });
 
+// Chatni o'chirish — faqat o'zi uchun: tarix yashiriladi, yangi xabar kelsa chat qayta paydo bo'ladi
+r.delete('/:id', (req, res) => {
+  const c = loadConv(req.uid, req.params.id);
+  const last = q.get('SELECT MAX(id) AS m FROM messages WHERE conv_id=?', c.id).m || 0;
+  q.run('UPDATE conv_members SET hidden_before=?, last_read=MAX(last_read, ?) WHERE conv_id=? AND user_id=?', last, last, c.id, req.uid);
+  res.json({ ok: true });
+});
+
 r.get('/:id/messages', (req, res) => {
   const c = loadConv(req.uid, req.params.id);
   const before = int(req.query.before, 0) || Number.MAX_SAFE_INTEGER;
-  const rows = q.all('SELECT * FROM messages WHERE conv_id=? AND id<? ORDER BY id DESC LIMIT 50', c.id, before);
+  const hidden = q.get('SELECT hidden_before FROM conv_members WHERE conv_id=? AND user_id=?', c.id, req.uid).hidden_before;
+  const rows = q.all(
+    'SELECT * FROM messages WHERE conv_id=? AND id<? AND id>? AND deleted=0 ORDER BY id DESC LIMIT 50', c.id, before, hidden,
+  );
   res.json({ messages: rows.reverse().map((m) => serializeMessage(req.uid, m)) });
 });
 
@@ -236,6 +285,20 @@ r.post('/:id/messages/:mid/react', (req, res) => {
   }
   for (const mem of members(c.id)) push(mem.user_id, 'message_update', { message: serializeMessage(mem.user_id, m) });
   res.json({ message: serializeMessage(req.uid, m) });
+});
+
+// O'z matnli xabarini tahrirlash (hammada yangilanadi, "tahrirlangan" belgisi bilan)
+r.patch('/:id/messages/:mid', (req, res) => {
+  const c = loadConv(req.uid, req.params.id);
+  const m = q.get('SELECT * FROM messages WHERE id=? AND conv_id=? AND user_id=?', int(req.params.mid), c.id, req.uid);
+  if (!m || m.deleted) fail(404, 'message_not_found');
+  if (m.kind !== 'text') fail(400, 'cannot_edit');
+  const text = str(req.body.text, 4000);
+  if (!text.trim()) fail(400, 'empty');
+  if (text !== m.text) q.run('UPDATE messages SET text=?, edited_at=? WHERE id=?', text, now(), m.id);
+  const row = q.get('SELECT * FROM messages WHERE id=?', m.id);
+  for (const mem of members(c.id)) push(mem.user_id, 'message_update', { message: serializeMessage(mem.user_id, row) });
+  res.json({ message: serializeMessage(req.uid, row) });
 });
 
 // Xabarni qaytarib olish (hamma uchun o'chirish)

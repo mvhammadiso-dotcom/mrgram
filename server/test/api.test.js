@@ -166,10 +166,66 @@ test('DM: real vaqt, o\'qildi, reaksiya, guruh', async () => {
   assert.equal(re.message.reactions[0].emoji, '❤️');
   await api('DELETE', `/api/dm/${conv.conversation.id}/messages/${m.message.id}`, ali.token);
   const msgs = await api('GET', `/api/dm/${conv.conversation.id}/messages`, vali.token);
-  assert.equal(msgs.messages.find((x) => x.id === m.message.id).kind, 'deleted');
+  assert.equal(msgs.messages.find((x) => x.id === m.message.id), undefined, "o'chirilgan xabar umuman ko'rinmaydi");
   const g = await api('POST', '/api/dm/group', ali.token, { userIds: [vali.user.id, gani.user.id], title: 'Do\'stlar' });
   assert.equal(g.conversation.members.length, 2);
+
+  // tahrirlash: faqat o'z matnli xabari, hammada yangilanadi
+  const e1 = await api('POST', `/api/dm/${conv.conversation.id}/messages`, ali.token, { text: 'Salm' });
+  let ed = await api('PATCH', `/api/dm/${conv.conversation.id}/messages/${e1.message.id}`, vali.token, { text: 'buzish' });
+  assert.equal(ed.status, 404, 'boshqaning xabari tahrirlanmaydi');
+  ed = await api('PATCH', `/api/dm/${conv.conversation.id}/messages/${e1.message.id}`, ali.token, { text: 'Salom' });
+  assert.equal(ed.message.text, 'Salom');
+  assert.equal(ed.message.edited, true);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.ok(events.some((e) => e.event === 'message_update' && e.data.message.id === e1.message.id && e.data.message.edited));
+  ed = await api('PATCH', `/api/dm/${conv.conversation.id}/messages/${e1.message.id}`, ali.token, { text: '   ' });
+  assert.equal(ed.error, 'empty');
+
+  // uzatish: guruhga va gani bilan shaxsiy chatga
+  const fw = await api('POST', '/api/dm/forward', vali.token, { messageId: e1.message.id, conversationIds: [g.conversation.id], userIds: [gani.user.id] });
+  assert.equal(fw.count, 2);
+  const gm = await api('GET', `/api/dm/${g.conversation.id}/messages`, gani.token);
+  const last = gm.messages[gm.messages.length - 1];
+  assert.equal(last.text, 'Salom');
+  assert.equal(last.forwarded, true);
+  assert.equal(last.userId, vali.user.id);
+  const notMine = await api('POST', '/api/dm/forward', gani.token, { messageId: e1.message.id, userIds: [ali.user.id] });
+  assert.equal(notMine.status, 404, "a'zo bo'lmagan chatdagi xabar uzatilmaydi");
+  const deleted = await api('POST', '/api/dm/forward', vali.token, { messageId: m.message.id, userIds: [gani.user.id] });
+  assert.equal(deleted.error, 'cannot_forward');
+
+  // chatni o'chirish (faqat o'zi uchun): ro'yxatdan yo'qoladi, yangi xabar kelsa qaytadi, eski tarixsiz
+  const gConv = (await api('GET', '/api/dm', gani.token)).conversations.find((c) => !c.isGroup && c.members[0].id === vali.user.id);
+  assert.ok(gConv);
+  assert.equal((await api('DELETE', `/api/dm/${gConv.id}`, gani.token)).ok, true);
+  assert.ok(!(await api('GET', '/api/dm', gani.token)).conversations.some((c) => c.id === gConv.id));
+  assert.ok((await api('GET', '/api/dm', vali.token)).conversations.some((c) => c.id === gConv.id), 'boshqa tomonda chat qoladi');
+  await api('POST', `/api/dm/${gConv.id}/messages`, vali.token, { text: 'yana salom' });
+  const back = (await api('GET', '/api/dm', gani.token)).conversations.find((c) => c.id === gConv.id);
+  assert.equal(back.lastMessage.text, 'yana salom');
+  assert.equal(back.unread, 1);
+  const hist = await api('GET', `/api/dm/${gConv.id}/messages`, gani.token);
+  assert.deepEqual(hist.messages.map((x) => x.text), ['yana salom']);
+
+  // faollik holati: chat a'zosida online/lastSeen; yashirsa — o'zaro ko'rinmaydi
+  let dmList = await api('GET', '/api/dm', ali.token);
+  let other = dmList.conversations.find((c) => c.id === conv.conversation.id).members[0];
+  assert.equal(other.online, true, 'vali websocket orqali onlayn');
+  await api('PATCH', '/api/auth/me', vali.token, { showActivity: false });
+  assert.equal((await api('GET', '/api/auth/me', vali.token)).user.showActivity, false);
+  dmList = await api('GET', '/api/dm', ali.token);
+  other = dmList.conversations.find((c) => c.id === conv.conversation.id).members[0];
+  assert.equal(other.online, false);
+  assert.equal(other.lastSeen, null);
+  const valiView = (await api('GET', '/api/dm', vali.token)).conversations.find((c) => c.id === conv.conversation.id).members[0];
+  assert.equal(valiView.lastSeen, null, "yashirgan odam boshqalarnikini ham ko'rmaydi");
+  await api('PATCH', '/api/auth/me', vali.token, { showActivity: true });
   ws.close();
+  await new Promise((r) => setTimeout(r, 100));
+  other = (await api('GET', '/api/dm', ali.token)).conversations.find((c) => c.id === conv.conversation.id).members[0];
+  assert.equal(other.online, false);
+  assert.ok(other.lastSeen > Date.now() - 60_000, 'oxirgi marta onlayn vaqti');
 });
 
 test('bloklash kontentni yashiradi', async () => {
@@ -367,4 +423,28 @@ test("reels: qiziqishga qarab saralash, ko'rilganlar oxirida, 'qiziq emas'", asy
   assert.ok(ids.indexOf(cat2.id) < ids.indexOf(cat1.id), "ko'rilgan video oxiroqda");
   const again = await api('GET', '/api/posts/reels?seed=1', viewer.token);
   assert.deepEqual(again.posts.map((p) => p.id), ids, 'bir xil seed — bir xil tartib');
+});
+
+test('kirilgan qurilmalar: ro\'yxat va boshqa qurilmadan chiqarish', async () => {
+  const login = (device) => fetch(`${base}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Mrgram-Device': device },
+    body: JSON.stringify({ login: 'ganijon', password: 'secret12' }),
+  }).then((r) => r.json());
+  const phone = await login('Android · mrgram 8.9.4');
+  const web = await login('Web · Chrome');
+  let list = await api('GET', '/api/auth/sessions', web.token);
+  const cur = list.sessions.find((s) => s.current);
+  assert.equal(cur.device, 'Web · Chrome');
+  const android = list.sessions.find((s) => s.device === 'Android · mrgram 8.9.4');
+  assert.ok(android && !android.current);
+  assert.ok(!('token' in android), 'token ko\'rsatilmaydi');
+  assert.equal((await api('DELETE', `/api/auth/sessions/${android.id}`, web.token)).ok, true);
+  assert.equal((await api('GET', '/api/auth/me', phone.token)).status, 401, 'chiqarilgan qurilma endi kira olmaydi');
+  const other = await api('DELETE', `/api/auth/sessions/${cur.id}`, users.ali.token);
+  assert.equal(other.status, 404, 'begona sessiyani o\'chirib bo\'lmaydi');
+  const n = await api('POST', '/api/auth/sessions/others/logout', web.token);
+  assert.ok(n.count >= 1);
+  list = await api('GET', '/api/auth/sessions', web.token);
+  assert.equal(list.sessions.length, 1);
 });

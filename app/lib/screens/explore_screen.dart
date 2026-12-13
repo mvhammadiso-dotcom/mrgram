@@ -10,6 +10,11 @@ import '../ui/common.dart';
 import '../ui/glass.dart';
 
 /// Kashf etish: ommabop postlar mozaikasi + qidiruv (akkauntlar, teglar)
+/// Pastki menyudagi qidiruv tugmasi uzoq bosilganda oshiriladi: qidiruv maydoni darhol
+/// faollashadi (klaviatura ochiladi)
+final exploreSearchRequest = ValueNotifier<int>(0);
+int _exploreSearchHandled = 0;
+
 class ExploreScreen extends StatefulWidget {
   const ExploreScreen({super.key});
   @override
@@ -40,10 +45,20 @@ class _ExploreScreenState extends State<ExploreScreen> {
     _scroll.addListener(() {
       if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 600) _loadMore();
     });
+    exploreSearchRequest.addListener(_focusRequested);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focusRequested());
+  }
+
+  void _focusRequested() {
+    if (!mounted || exploreSearchRequest.value == _exploreSearchHandled) return;
+    _exploreSearchHandled = exploreSearchRequest.value;
+    setState(() => _searching = true);
+    _focus.requestFocus();
   }
 
   @override
   void dispose() {
+    exploreSearchRequest.removeListener(_focusRequested);
     _debounce?.cancel();
     _scroll.dispose();
     super.dispose();
@@ -140,22 +155,24 @@ class _ExploreScreenState extends State<ExploreScreen> {
           bottom: false,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(12, 5, 12, 5),
-            child: Row(children: [
-              Expanded(
-                child: GlassField(
-                  controller: _q,
-                  focusNode: _focus,
-                  radius: 20,
-                  hint: context.t('search'),
-                  prefix: Icon(Icons.search_rounded, size: 20, color: context.fgMuted),
-                  onChanged: _onChanged,
-                  onSubmitted: (v) {
-                    if (v.trim().isNotEmpty) _remember(v.trim());
-                  },
+            child: Row(
+              children: [
+                Expanded(
+                  child: GlassField(
+                    controller: _q,
+                    focusNode: _focus,
+                    radius: 20,
+                    hint: context.t('search'),
+                    prefix: Icon(Icons.search_rounded, size: 20, color: context.fgMuted),
+                    onChanged: _onChanged,
+                    onSubmitted: (v) {
+                      if (v.trim().isNotEmpty) _remember(v.trim());
+                    },
+                  ),
                 ),
-              ),
-              if (_searching) TextButton(onPressed: _cancelSearch, child: Text(context.t('cancel'))),
-            ]),
+                if (_searching) TextButton(onPressed: _cancelSearch, child: Text(context.t('cancel'))),
+              ],
+            ),
           ),
         ),
       ),
@@ -172,17 +189,24 @@ class _ExploreScreenState extends State<ExploreScreen> {
           if (_recent.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 0, 8, 4),
-              child: Row(children: [
-                Expanded(child: Text(context.t('recent'), style: TextStyle(fontWeight: FontWeight.w700, color: context.fg))),
-                TextButton(
-                  onPressed: () async {
-                    final p = await SharedPreferences.getInstance();
-                    await p.remove('recent_search');
-                    setState(() => _recent = []);
-                  },
-                  child: Text(context.t('delete')),
-                ),
-              ]),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      context.t('recent'),
+                      style: TextStyle(fontWeight: FontWeight.w700, color: context.fg),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () async {
+                      final p = await SharedPreferences.getInstance();
+                      await p.remove('recent_search');
+                      setState(() => _recent = []);
+                    },
+                    child: Text(context.t('delete')),
+                  ),
+                ],
+              ),
             ),
           for (final r in _recent)
             ListTile(
@@ -203,31 +227,37 @@ class _ExploreScreenState extends State<ExploreScreen> {
           margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
           radius: 22,
           padding: const EdgeInsets.all(4),
-          child: Row(children: [
-            for (var i = 0; i < 2; i++)
-              Expanded(
-                child: GestureDetector(
-                  onTap: () => setState(() => _tab = i),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 200),
-                    height: 36,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(18),
-                      color: _tab == i ? (context.isDark ? Colors.white.withValues(alpha: 0.16) : Colors.white.withValues(alpha: 0.8)) : null,
+          child: Row(
+            children: [
+              for (var i = 0; i < 2; i++)
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => setState(() => _tab = i),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      height: 36,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        color: _tab == i ? (context.isDark ? Colors.white.withValues(alpha: 0.16) : Colors.white.withValues(alpha: 0.8)) : null,
+                      ),
+                      child: Text(
+                        context.t(i == 0 ? 'accounts' : 'tags'),
+                        style: TextStyle(fontWeight: FontWeight.w700, color: _tab == i ? context.fg : context.fgMuted),
+                      ),
                     ),
-                    child: Text(context.t(i == 0 ? 'accounts' : 'tags'),
-                        style: TextStyle(fontWeight: FontWeight.w700, color: _tab == i ? context.fg : context.fgMuted)),
                   ),
                 ),
-              ),
-          ]),
+            ],
+          ),
         ),
         if (_tab == 0) ...[
           if (_users.isEmpty)
             Padding(
               padding: const EdgeInsets.all(30),
-              child: Center(child: Text(context.t('no_results'), style: TextStyle(color: context.fgMuted))),
+              child: Center(
+                child: Text(context.t('no_results'), style: TextStyle(color: context.fgMuted)),
+              ),
             ),
           for (final u in _users)
             UserTile(
@@ -243,12 +273,21 @@ class _ExploreScreenState extends State<ExploreScreen> {
           if (_tags.isEmpty)
             Padding(
               padding: const EdgeInsets.all(30),
-              child: Center(child: Text(context.t('no_results'), style: TextStyle(color: context.fgMuted))),
+              child: Center(
+                child: Text(context.t('no_results'), style: TextStyle(color: context.fgMuted)),
+              ),
             ),
           for (final t in _tags)
             ListTile(
-              leading: Glass(radius: 22, padding: const EdgeInsets.all(10), child: Icon(Icons.tag_rounded, color: context.fg)),
-              title: Text('#${t['tag']}', style: TextStyle(fontWeight: FontWeight.w700, color: context.fg)),
+              leading: Glass(
+                radius: 22,
+                padding: const EdgeInsets.all(10),
+                child: Icon(Icons.tag_rounded, color: context.fg),
+              ),
+              title: Text(
+                '#${t['tag']}',
+                style: TextStyle(fontWeight: FontWeight.w700, color: context.fg),
+              ),
               subtitle: Text('${compactNum((t['count'] as num).toInt())} ${context.t('posts')}', style: TextStyle(color: context.fgMuted)),
               onTap: () {
                 _remember('#${t['tag']}');
@@ -278,11 +317,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
           else
             SliverList(
               delegate: SliverChildBuilderDelegate(
-                (context, block) => _MosaicBlock(
-                  posts: _posts.skip(block * 5).take(5).toList(),
-                  bigLeft: block.isOdd,
-                  all: _posts,
-                ),
+                (context, block) => _MosaicBlock(posts: _posts.skip(block * 5).take(5).toList(), bigLeft: block.isOdd, all: _posts),
                 childCount: (_posts.length / 5).ceil(),
               ),
             ),
@@ -305,30 +340,38 @@ class _MosaicBlock extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.all(0.75),
       child: ClipRect(
-        child: Builder(builder: (context) {
-          final tag = 'x${identityHashCode(all)}-${posts[i].id}';
-          return PostThumb(post: posts[i], heroTag: tag, onTap: () => openPost(context, posts[i], list: all, heroTag: tag));
-        }),
+        child: Builder(
+          builder: (context) {
+            final tag = 'x${identityHashCode(all)}-${posts[i].id}';
+            return PostThumb(
+              post: posts[i],
+              heroTag: tag,
+              onTap: () => openPost(context, posts[i], list: all, heroTag: tag),
+            );
+          },
+        ),
       ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(builder: (context, c) {
-      final s = c.maxWidth / 3;
-      final big = SizedBox(width: s, height: s * 2, child: _cell(context, 0));
-      final small = SizedBox(
-        width: s * 2,
-        height: s * 2,
-        child: GridView.count(
-          crossAxisCount: 2,
-          physics: const NeverScrollableScrollPhysics(),
-          padding: EdgeInsets.zero,
-          children: [for (var i = 1; i < 5; i++) _cell(context, i)],
-        ),
-      );
-      return Row(children: bigLeft ? [big, small] : [small, big]);
-    });
+    return LayoutBuilder(
+      builder: (context, c) {
+        final s = c.maxWidth / 3;
+        final big = SizedBox(width: s, height: s * 2, child: _cell(context, 0));
+        final small = SizedBox(
+          width: s * 2,
+          height: s * 2,
+          child: GridView.count(
+            crossAxisCount: 2,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            children: [for (var i = 1; i < 5; i++) _cell(context, i)],
+          ),
+        );
+        return Row(children: bigLeft ? [big, small] : [small, big]);
+      },
+    );
   }
 }

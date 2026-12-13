@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -59,10 +59,22 @@ class Api {
     return '$baseUrl$path';
   }
 
-  Map<String, String> get _headers => {
-        'Content-Type': 'application/json',
-        if (token != null) 'Authorization': 'Bearer $token',
-      };
+  /// "Kirilgan qurilmalar" ro'yxati uchun: Android · mrgram 8.9.4 / Web
+  static final String _device = () {
+    const v = String.fromEnvironment('APP_VERSION');
+    final os = kIsWeb
+        ? 'Web'
+        : switch (defaultTargetPlatform) {
+            TargetPlatform.android => 'Android',
+            TargetPlatform.iOS => 'iOS',
+            TargetPlatform.windows => 'Windows',
+            TargetPlatform.macOS => 'Mac',
+            _ => 'Linux',
+          };
+    return v.isEmpty ? os : '$os · mrgram $v';
+  }();
+
+  Map<String, String> get _headers => {'Content-Type': 'application/json', 'X-Mrgram-Device': _device, if (token != null) 'Authorization': 'Bearer $token'};
 
   Future<Map<String, dynamic>> _handle(http.Response r) async {
     Map<String, dynamic> data;
@@ -88,11 +100,13 @@ class Api {
   Uri _uri(String path, [Map<String, dynamic>? query]) {
     final u = Uri.parse('$baseUrl/api$path');
     if (query == null || query.isEmpty) return u;
-    return u.replace(queryParameters: {
-      ...u.queryParameters,
-      for (final e in query.entries)
-        if (e.value != null) e.key: '${e.value}',
-    });
+    return u.replace(
+      queryParameters: {
+        ...u.queryParameters,
+        for (final e in query.entries)
+          if (e.value != null) e.key: '${e.value}',
+      },
+    );
   }
 
   Future<Map<String, dynamic>> _send(Future<http.Response> Function() fn) async {
@@ -108,21 +122,16 @@ class Api {
     }
   }
 
-  Future<Map<String, dynamic>> get(String path, [Map<String, dynamic>? query]) =>
-      _send(() => _client.get(_uri(path, query), headers: _headers));
-  Future<Map<String, dynamic>> post(String path, [Object? body]) =>
-      _send(() => _client.post(_uri(path), headers: _headers, body: jsonEncode(body ?? {})));
-  Future<Map<String, dynamic>> patch(String path, [Object? body]) =>
-      _send(() => _client.patch(_uri(path), headers: _headers, body: jsonEncode(body ?? {})));
-  Future<Map<String, dynamic>> delete(String path, [Object? body]) =>
-      _send(() => _client.delete(_uri(path), headers: _headers, body: jsonEncode(body ?? {})));
+  Future<Map<String, dynamic>> get(String path, [Map<String, dynamic>? query]) => _send(() => _client.get(_uri(path, query), headers: _headers));
+  Future<Map<String, dynamic>> post(String path, [Object? body]) => _send(() => _client.post(_uri(path), headers: _headers, body: jsonEncode(body ?? {})));
+  Future<Map<String, dynamic>> patch(String path, [Object? body]) => _send(() => _client.patch(_uri(path), headers: _headers, body: jsonEncode(body ?? {})));
+  Future<Map<String, dynamic>> delete(String path, [Object? body]) => _send(() => _client.delete(_uri(path), headers: _headers, body: jsonEncode(body ?? {})));
 
   /// Faylni serverga yuklaydi: {url, kind}
   Future<Map<String, dynamic>> upload(Uint8List bytes, String mime) async {
     try {
       final r = await _client
-          .post(_uri('/media'),
-              headers: {'Content-Type': mime, if (token != null) 'Authorization': 'Bearer $token'}, body: bytes)
+          .post(_uri('/media'), headers: {'Content-Type': mime, if (token != null) 'Authorization': 'Bearer $token'}, body: bytes)
           .timeout(const Duration(minutes: 5));
       return await _handle(r);
     } on ApiException {

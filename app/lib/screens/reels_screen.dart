@@ -133,9 +133,10 @@ class _ReelsScreenState extends State<ReelsScreen> {
     final visible = (!_isTab || homeTab.value == widget.tabIndex) && TickerMode.valuesOf(context).enabled;
     final mq = MediaQuery.of(context);
     final current = _reels.isEmpty ? null : _reels[_index.clamp(0, _reels.length - 1)];
-    // Reels bo'limida video pastki menyu ortigacha cho'ziladi (menyu video ustida suzadi);
-    // tugmalar va matn menyudan yuqorida turadi. padding.bottom = menyu balandligi (Scaffold.extendBody).
-    final navInset = _isTab ? mq.padding.bottom : 0.0;
+    // video pastki menyu / izoh qatori ortigacha cho'ziladi (ular video ustida suzadi);
+    // tugmalar va matn ulardan yuqorida turadi. Reels bo'limida padding.bottom = menyu balandligi (Scaffold.extendBody),
+    // to'r/profildan ochilganda — izoh qatori balandligi (48 + 8 + 8) va tizim paneli.
+    final navInset = _isTab ? mq.padding.bottom : 64 + mq.padding.bottom;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Theme(
@@ -145,65 +146,60 @@ class _ReelsScreenState extends State<ReelsScreen> {
             return Scaffold(
               backgroundColor: Colors.black,
               resizeToAvoidBottomInset: false,
-              body: Padding(
-                // video holat paneli ostidan boshlanadi; to'r/profildan ochilganda izoh qatori ustida tugaydi
-                padding: EdgeInsets.only(top: mq.padding.top),
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(_isTab ? 0 : 12),
-                        child: Stack(
-                          children: [
-                            if (_loading)
-                              const Loader()
-                            else if (_reels.isEmpty)
-                              EmptyState(
-                                icon: Icons.smart_display_outlined,
-                                title: context.t('no_posts'),
-                                action: GlassButton(
-                                  label: context.t('new_reel'),
-                                  expand: false,
-                                  onTap: () => openCreate(context, initialMode: CreateMode.reel).then((_) => _load()),
-                                ),
-                              )
-                            else
-                              RefreshIndicator(
-                                // birinchi videoda pastga tortilsa — yangi tavsiyalar
-                                onRefresh: _isTab ? _load : () async {},
-                                notificationPredicate: (n) => _isTab && n.depth == 0,
-                                edgeOffset: 44,
-                                color: Colors.white,
-                                backgroundColor: Colors.black87,
-                                child: PageView.builder(
-                                  controller: _page,
-                                  scrollDirection: Axis.vertical,
-                                  physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
-                                  itemCount: _reels.length,
-                                  onPageChanged: (i) {
-                                    setState(() => _index = i);
-                                    if (i >= _reels.length - 3) _loadMore();
-                                  },
-                                  itemBuilder: (_, i) => _ReelItem(
-                                    key: ValueKey(_reels[i].id),
-                                    post: _reels[i],
-                                    play: visible && i == _index,
-                                    preload: visible && i == _index + 1,
-                                    bottomInset: navInset,
-                                    heroTag: i == _heroIndex ? widget.heroTag : null,
-                                    onEnded: _next,
-                                    onHide: () => setState(() => _reels.removeAt(i)),
-                                  ),
-                                ),
-                              ),
-                            Positioned(top: 2, left: 4, right: 6, child: _topRow(context)),
-                          ],
+              // video ekranning eng tepasidan (holat paneli ortidan) boshlanadi va pastgacha cho'ziladi;
+              // yuqori qator holat paneli ostida, "Izoh qo'shish" qatori video ustida suzadi
+              body: Stack(
+                children: [
+                  if (_loading)
+                    const Loader()
+                  else if (_reels.isEmpty)
+                    EmptyState(
+                      icon: Icons.smart_display_outlined,
+                      title: context.t('no_posts'),
+                      action: GlassButton(
+                        label: context.t('new_reel'),
+                        expand: false,
+                        onTap: () => openCreate(context, initialMode: CreateMode.reel).then((_) => _load()),
+                      ),
+                    )
+                  else
+                    RefreshIndicator(
+                      // birinchi videoda pastga tortilsa — yangi tavsiyalar
+                      onRefresh: _isTab ? _load : () async {},
+                      notificationPredicate: (n) => _isTab && n.depth == 0,
+                      edgeOffset: mq.padding.top + 44,
+                      color: Colors.white,
+                      backgroundColor: Colors.black87,
+                      child: PageView.builder(
+                        controller: _page,
+                        scrollDirection: Axis.vertical,
+                        physics: const PageScrollPhysics(parent: ClampingScrollPhysics()),
+                        itemCount: _reels.length,
+                        onPageChanged: (i) {
+                          setState(() => _index = i);
+                          if (i >= _reels.length - 3) _loadMore();
+                        },
+                        itemBuilder: (_, i) => _ReelItem(
+                          key: ValueKey(_reels[i].id),
+                          post: _reels[i],
+                          play: visible && i == _index,
+                          preload: visible && i == _index + 1,
+                          bottomInset: navInset,
+                          heroTag: i == _heroIndex ? widget.heroTag : null,
+                          onEnded: _next,
+                          onHide: () => setState(() => _reels.removeAt(i)),
                         ),
                       ),
                     ),
-                    if (!_isTab) _CommentBar(post: current, onTap: _openComments),
-                  ],
-                ),
+                  Positioned(top: mq.padding.top + 2, left: 4, right: 6, child: _topRow(context)),
+                  if (!_isTab)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: _CommentBar(post: current, onTap: _openComments),
+                    ),
+                ],
               ),
             );
           },
@@ -242,7 +238,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
   );
 }
 
-/// To'r/profildan ochilgan reels ostidagi "Izoh qo'shish..." qatori (qora fonda shisha)
+/// To'r/profildan ochilgan reels ostidagi "Izoh qo'shish..." qatori (video ustida suzuvchi shisha)
 class _CommentBar extends StatelessWidget {
   const _CommentBar({required this.post, required this.onTap});
   final Post? post;

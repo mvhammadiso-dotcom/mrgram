@@ -258,6 +258,17 @@ addColumn('post_media', 'thumb', "TEXT NOT NULL DEFAULT ''");
 addColumn('stories', 'thumb', "TEXT NOT NULL DEFAULT ''");
 // story'ga ulashilgan post/reel (bosilsa — o'sha reel ochiladi)
 addColumn('stories', 'post_id', 'INTEGER');
+// faollik holati: oxirgi marta qachon onlayn bo'lgan va uni ko'rsatish/yashirish
+addColumn('users', 'last_seen', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('users', 'show_activity', 'INTEGER NOT NULL DEFAULT 1');
+// kirilgan qurilmalar ro'yxati uchun
+addColumn('sessions', 'device', "TEXT NOT NULL DEFAULT ''");
+addColumn('sessions', 'last_active', 'INTEGER NOT NULL DEFAULT 0');
+// "chatni o'chirish" (faqat o'zi uchun): shu id'gacha bo'lgan xabarlar unga ko'rinmaydi
+addColumn('conv_members', 'hidden_before', 'INTEGER NOT NULL DEFAULT 0');
+// chat: tahrirlangan va uzatilgan xabarlar
+addColumn('messages', 'edited_at', 'INTEGER');
+addColumn('messages', 'forwarded', 'INTEGER NOT NULL DEFAULT 0');
 
 /** Bitta tranzaksiya ichida bajarish */
 function tx(fn) {

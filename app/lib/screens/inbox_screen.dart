@@ -51,6 +51,23 @@ class _InboxScreenState extends State<InboxScreen> {
     super.dispose();
   }
 
+  /// Chatni bosib turish: ovozsiz qilish / o'chirish (faqat o'zi uchun)
+  void _convMenu(Conversation c) {
+    showActions(context, [
+      SheetAction(context.t(c.muted ? 'unmute' : 'mute'), c.muted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined, () async {
+        await Api.instance.patch('/dm/${c.id}', {'muted': !c.muted});
+        _load();
+      }),
+      SheetAction(context.t('delete_chat'), Icons.delete_outline_rounded, () async {
+        final ok = await confirmDialog(context, context.t('delete_chat_me_q'), context.t('delete'), context.t('cancel'));
+        if (!ok) return;
+        setState(() => _convs?.removeWhere((x) => x.id == c.id));
+        await Api.instance.delete('/dm/${c.id}');
+        _load();
+      }, danger: true),
+    ], title: c.displayTitle);
+  }
+
   Future<void> _load() async {
     try {
       final r = await Api.instance.get('/dm');
@@ -64,9 +81,7 @@ class _InboxScreenState extends State<InboxScreen> {
     final m = c.lastMessage;
     if (m == null) return '';
     final me = AppScope.read(context).me!;
-    final prefix = c.isGroup && m.userId != me.id
-        ? '${c.members.firstWhere((u) => u.id == m.userId, orElse: () => User(id: 0, username: '')).username}: '
-        : '';
+    final prefix = c.isGroup && m.userId != me.id ? '${c.members.firstWhere((u) => u.id == m.userId, orElse: () => User(id: 0, username: '')).username}: ' : '';
     final body = switch (m.kind) {
       'image' => context.t('sent_photo'),
       'video' => context.t('sent_video'),
@@ -88,16 +103,26 @@ class _InboxScreenState extends State<InboxScreen> {
         return;
       }
       final title = TextEditingController();
-      final ok = await showGlassSheet<bool>(context, (ctx) => Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(ctx.t('group_name'), style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: ctx.fg)),
+      final ok = await showGlassSheet<bool>(
+        context,
+        (ctx) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                ctx.t('group_name'),
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: ctx.fg),
+              ),
               const SizedBox(height: 12),
               GlassField(controller: title, hint: ctx.t('group_name'), autofocus: true),
               const SizedBox(height: 14),
               GlassButton(label: ctx.t('create_group'), onTap: () => Navigator.pop(ctx, true)),
-            ]),
-          ));
+            ],
+          ),
+        ),
+      );
       if (ok != true) return;
       try {
         final r = await Api.instance.post('/dm/group', {'userIds': users.map((u) => u.id).toList(), 'title': title.text.trim()});
@@ -163,15 +188,23 @@ class _InboxScreenState extends State<InboxScreen> {
                               onTap: () => pushFull(context, ChatScreen(conversation: c)).then((_) => _load()),
                               child: SizedBox(
                                 width: 76,
-                                child: Column(children: [
-                                  Stack(children: [
-                                    Avatar(user: c.members.first, size: 60, ring: 'none'),
-                                    const Positioned(right: 2, bottom: 2, child: _OnlineDot()),
-                                  ]),
-                                  const SizedBox(height: 4),
-                                  Text(c.members.first.username,
-                                      maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, color: context.fg)),
-                                ]),
+                                child: Column(
+                                  children: [
+                                    Stack(
+                                      children: [
+                                        Avatar(user: c.members.first, size: 60, ring: 'none'),
+                                        const Positioned(right: 2, bottom: 2, child: _OnlineDot()),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      c.members.first.username,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontSize: 12, color: context.fg),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                         ],
@@ -179,7 +212,10 @@ class _InboxScreenState extends State<InboxScreen> {
                     ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 6, 20, 6),
-                    child: Text(context.t('messages'), style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: context.fg)),
+                    child: Text(
+                      context.t('messages'),
+                      style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16, color: context.fg),
+                    ),
                   ),
                   if (list.isEmpty)
                     Padding(
@@ -193,45 +229,55 @@ class _InboxScreenState extends State<InboxScreen> {
                   for (final c in list)
                     InkWell(
                       onTap: () => pushFull(context, ChatScreen(conversation: c)).then((_) => _load()),
+                      onLongPress: () => _convMenu(c),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        child: Row(children: [
-                          _ConvAvatar(c: c),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text(c.displayTitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(fontWeight: c.unread > 0 ? FontWeight.w800 : FontWeight.w600, color: context.fg)),
-                              const SizedBox(height: 2),
-                              Row(children: [
-                                Flexible(
-                                  child: Text(
-                                    _typing.containsKey(c.id) ? context.t('typing') : _preview(c),
+                        child: Row(
+                          children: [
+                            _ConvAvatar(c: c),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    c.displayTitle,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: c.unread > 0 ? context.fg : context.fgMuted,
-                                      fontStyle: _typing.containsKey(c.id) ? FontStyle.italic : null,
-                                      fontWeight: c.unread > 0 ? FontWeight.w700 : FontWeight.w400,
-                                    ),
+                                    style: TextStyle(fontWeight: c.unread > 0 ? FontWeight.w800 : FontWeight.w600, color: context.fg),
                                   ),
-                                ),
-                                if (c.lastMessage != null)
-                                  Text(' · ${timeAgo(context, c.lastMessage!.createdAt)}', style: TextStyle(color: context.fgMuted)),
-                              ]),
-                            ]),
-                          ),
-                          if (c.muted) Icon(Icons.notifications_off_outlined, size: 16, color: context.fgMuted),
-                          if (c.unread > 0)
-                            Container(
-                              margin: const EdgeInsets.only(left: 8),
-                              width: 10,
-                              height: 10,
-                              decoration: BoxDecoration(color: context.fg, shape: BoxShape.circle),
+                                  const SizedBox(height: 2),
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          _typing.containsKey(c.id) ? context.t('typing') : _preview(c),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: c.unread > 0 ? context.fg : context.fgMuted,
+                                            fontStyle: _typing.containsKey(c.id) ? FontStyle.italic : null,
+                                            fontWeight: c.unread > 0 ? FontWeight.w700 : FontWeight.w400,
+                                          ),
+                                        ),
+                                      ),
+                                      if (c.lastMessage != null)
+                                        Text(' · ${timeAgo(context, c.lastMessage!.createdAt)}', style: TextStyle(color: context.fgMuted)),
+                                    ],
+                                  ),
+                                ],
+                              ),
                             ),
-                        ]),
+                            if (c.muted) Icon(Icons.notifications_off_outlined, size: 16, color: context.fgMuted),
+                            if (c.unread > 0)
+                              Container(
+                                margin: const EdgeInsets.only(left: 8),
+                                width: 10,
+                                height: 10,
+                                decoration: BoxDecoration(color: context.fg, shape: BoxShape.circle),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                 ],
@@ -245,14 +291,14 @@ class _OnlineDot extends StatelessWidget {
   const _OnlineDot();
   @override
   Widget build(BuildContext context) => Container(
-        width: 14,
-        height: 14,
-        decoration: BoxDecoration(
-          color: Brand.online,
-          shape: BoxShape.circle,
-          border: Border.all(color: context.isDark ? Colors.black : Colors.white, width: 2),
-        ),
-      );
+    width: 14,
+    height: 14,
+    decoration: BoxDecoration(
+      color: Brand.online,
+      shape: BoxShape.circle,
+      border: Border.all(color: context.isDark ? Colors.black : Colors.white, width: 2),
+    ),
+  );
 }
 
 class _ConvAvatar extends StatelessWidget {
@@ -264,16 +310,28 @@ class _ConvAvatar extends StatelessWidget {
       return SizedBox(
         width: 56,
         height: 56,
-        child: Stack(children: [
-          Positioned(top: 0, right: 0, child: Avatar(user: c.members[0], size: 38, ring: 'none')),
-          Positioned(bottom: 0, left: 0, child: Avatar(user: c.members[1], size: 38, ring: 'none')),
-        ]),
+        child: Stack(
+          children: [
+            Positioned(
+              top: 0,
+              right: 0,
+              child: Avatar(user: c.members[0], size: 38, ring: 'none'),
+            ),
+            Positioned(
+              bottom: 0,
+              left: 0,
+              child: Avatar(user: c.members[1], size: 38, ring: 'none'),
+            ),
+          ],
+        ),
       );
     }
     final u = c.members.isNotEmpty ? c.members.first : null;
-    return Stack(children: [
-      Avatar(user: u, size: 56, ring: 'none'),
-      if (u?.online ?? false) const Positioned(right: 0, bottom: 0, child: _OnlineDot()),
-    ]);
+    return Stack(
+      children: [
+        Avatar(user: u, size: 56, ring: 'none'),
+        if (u?.online ?? false) const Positioned(right: 0, bottom: 0, child: _OnlineDot()),
+      ],
+    );
   }
 }

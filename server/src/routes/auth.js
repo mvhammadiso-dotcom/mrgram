@@ -73,7 +73,7 @@ function normUsername(u) {
 
 const phoneTaken = (phone, exceptId = 0) => !!phone && !!q.get("SELECT 1 FROM users WHERE phone=? AND phone<>'' AND id<>?", phone, exceptId);
 
-function createUser({ username, email, phone = '', passHash, name, lang }) {
+function createUser({ username, email, phone = '', passHash, name, lang }, req) {
   if (q.get('SELECT 1 FROM users WHERE username=?', username)) fail(409, 'username_taken');
   if (q.get('SELECT 1 FROM users WHERE email=?', email)) fail(409, 'email_taken');
   if (phoneTaken(phone)) fail(409, 'phone_taken');
@@ -82,7 +82,7 @@ function createUser({ username, email, phone = '', passHash, name, lang }) {
     username, email, phone, passHash, name, lang, now(),
   );
   const uid = Number(info.lastInsertRowid);
-  return { token: createSession(uid), user: userFull(uid, userById(uid)) };
+  return { token: createSession(uid, req), user: userFull(uid, userById(uid)) };
 }
 
 /**
@@ -105,7 +105,7 @@ r.post('/register', wrap(async (req, res) => {
   if (phoneTaken(phone)) fail(409, 'phone_taken');
   const lang = ['uz', 'ru', 'en'].includes(req.body.lang) ? req.body.lang : 'uz';
   const data = { username, email, phone, passHash: hashPassword(password), name, lang };
-  if (!mail.mailEnabled()) return res.json(createUser(data));
+  if (!mail.mailEnabled()) return res.json(createUser(data, req));
   await issueCode(req, email, 'signup', data, lang);
   res.json({ verify: true, email });
 }));
@@ -113,7 +113,7 @@ r.post('/register', wrap(async (req, res) => {
 r.post('/register/verify', (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const data = consumeCode(email, 'signup', req.body.code);
-  res.json(createUser(data));
+  res.json(createUser(data, req));
 });
 
 /** Kodni qayta yuborish (signup yoki reset) */
@@ -146,7 +146,7 @@ r.post('/password/reset', (req, res) => {
   if (!u) fail(400, 'code_expired');
   q.run('UPDATE users SET pass_hash=? WHERE id=?', hashPassword(password), u.id);
   q.run('DELETE FROM sessions WHERE user_id=?', u.id);
-  res.json({ token: createSession(u.id), user: userFull(u.id, userById(u.id)) });
+  res.json({ token: createSession(u.id, req), user: userFull(u.id, userById(u.id)) });
 });
 
 r.post('/login', (req, res) => {
@@ -160,7 +160,7 @@ r.post('/login', (req, res) => {
   if (phone) u = q.get("SELECT * FROM users WHERE phone=? AND phone<>''", phone);
   if (!u || !checkPassword(String(req.body.password || ''), u.pass_hash)) fail(401, 'bad_credentials');
   if (u.banned) fail(403, 'banned');
-  res.json({ token: createSession(u.id), user: userFull(u.id, u) });
+  res.json({ token: createSession(u.id, req), user: userFull(u.id, u) });
 });
 
 r.post('/logout', auth, (req, res) => {
@@ -169,9 +169,46 @@ r.post('/logout', auth, (req, res) => {
   res.json({ ok: true });
 });
 
+/** O'z profili: shaxsiy maydonlar bilan */
+const meJson = (u) => ({ ...userFull(u.id, u), email: u.email, phone: u.phone, lang: u.lang, showActivity: !!u.show_activity });
+
 r.get('/me', auth, (req, res) => {
-  const u = userById(req.uid);
-  res.json({ user: { ...userFull(req.uid, u), email: u.email, phone: u.phone, lang: u.lang } });
+  res.json({ user: meJson(userById(req.uid)) });
+});
+
+/** Kirilgan qurilmalar (sessiyalar): token ko'rsatilmaydi, faqat raqamli id */
+r.get('/sessions', auth, (req, res) => {
+  const rows = q.all(
+    'SELECT rowid AS id, token, device, created_at, last_active FROM sessions WHERE user_id=? ORDER BY last_active DESC, created_at DESC',
+    req.uid,
+  );
+  res.json({
+    sessions: rows.map((s) => ({
+      id: s.id,
+      device: s.device,
+      createdAt: s.created_at,
+      lastActive: s.last_active || s.created_at,
+      current: s.token === req.token,
+    })),
+  });
+});
+
+/** Boshqa qurilmadan chiqarish */
+r.delete('/sessions/:id', auth, (req, res) => {
+  const s = q.get('SELECT token FROM sessions WHERE rowid=? AND user_id=?', Number(req.params.id) || 0, req.uid);
+  if (!s) fail(404, 'not_found');
+  q.run('DELETE FROM push_tokens WHERE session=?', s.token);
+  q.run('DELETE FROM sessions WHERE token=?', s.token);
+  require('../core').push(req.uid, 'session_revoked', { id: Number(req.params.id) });
+  res.json({ ok: true });
+});
+
+/** Shu qurilmadan boshqa hammasidan chiqish */
+r.post('/sessions/others/logout', auth, (req, res) => {
+  const others = q.all('SELECT token FROM sessions WHERE user_id=? AND token<>?', req.uid, req.token);
+  for (const s of others) q.run('DELETE FROM push_tokens WHERE session=?', s.token);
+  q.run('DELETE FROM sessions WHERE user_id=? AND token<>?', req.uid, req.token);
+  res.json({ ok: true, count: others.length });
 });
 
 r.patch('/me', auth, (req, res) => {
@@ -183,6 +220,7 @@ r.patch('/me', auth, (req, res) => {
     website: b.website !== undefined ? str(b.website, 200) : u.website,
     avatar: b.avatar !== undefined ? str(b.avatar, 300) : u.avatar,
     is_private: b.isPrivate !== undefined ? (b.isPrivate ? 1 : 0) : u.is_private,
+    show_activity: b.showActivity !== undefined ? (b.showActivity ? 1 : 0) : u.show_activity,
     lang: ['uz', 'ru', 'en'].includes(b.lang) ? b.lang : u.lang,
     username: u.username,
     phone: b.phone !== undefined ? normPhone(b.phone) : u.phone,
@@ -195,16 +233,15 @@ r.patch('/me', auth, (req, res) => {
     upd.username = un;
   }
   q.run(
-    'UPDATE users SET name=?,bio=?,website=?,avatar=?,is_private=?,lang=?,username=?,phone=? WHERE id=?',
-    upd.name, upd.bio, upd.website, upd.avatar, upd.is_private, upd.lang, upd.username, upd.phone, u.id,
+    'UPDATE users SET name=?,bio=?,website=?,avatar=?,is_private=?,lang=?,username=?,phone=?,show_activity=? WHERE id=?',
+    upd.name, upd.bio, upd.website, upd.avatar, upd.is_private, upd.lang, upd.username, upd.phone, upd.show_activity, u.id,
   );
   // yopiq akkaunt ochilsa — kutilayotgan so'rovlar avtomatik qabul qilinadi
   if (u.is_private && !upd.is_private) {
     q.run("UPDATE follows SET status='accepted' WHERE followee_id=? AND status='pending'", u.id);
     q.run("DELETE FROM notifications WHERE user_id=? AND type='follow_request'", u.id);
   }
-  const nu = userById(u.id);
-  res.json({ user: { ...userFull(u.id, nu), email: nu.email, phone: nu.phone, lang: nu.lang } });
+  res.json({ user: meJson(userById(u.id)) });
 });
 
 r.post('/me/password', auth, (req, res) => {
