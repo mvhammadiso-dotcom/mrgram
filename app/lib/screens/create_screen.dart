@@ -631,7 +631,11 @@ class _CaptureScreenState extends State<CaptureScreen> with WidgetsBindingObserv
                   padding: const EdgeInsets.only(bottom: 14),
                   child: Text(
                     reel ? context.t('tap_record_hint') : (story ? context.t('tap_hold_hint') : ''),
-                    style: const TextStyle(color: Colors.white70, fontSize: 13, shadows: [Shadow(blurRadius: 8)]),
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 13,
+                      shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
+                    ),
                   ),
                 ),
               Row(
@@ -809,7 +813,12 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
         if (img != null) Image.memory(img, fit: BoxFit.cover) else const ColoredBox(color: Colors.black),
         if (m.isVideo)
           const Center(
-            child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: 44, shadows: [Shadow(blurRadius: 10)]),
+            child: Icon(
+              Icons.play_arrow_rounded,
+              color: Colors.white,
+              size: 44,
+              shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
+            ),
           ),
       ],
     );

@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/foundation.dart' show compute, kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -68,6 +68,7 @@ class Api {
   }
 
   Future<void> setToken(String? t) async {
+    if (t != token) _memo.clear();
     token = t;
     final p = await SharedPreferences.getInstance();
     if (t == null) {
@@ -109,7 +110,13 @@ class Api {
   Future<Map<String, dynamic>> _handle(http.Response r) async {
     Map<String, dynamic> data;
     try {
-      data = r.body.isEmpty ? <String, dynamic>{} : jsonDecode(r.body) as Map<String, dynamic>;
+      final body = r.body;
+      // katta javob (lenta, reels) fon oqimida o'qiladi — ekran qotmasin
+      data = body.isEmpty
+          ? <String, dynamic>{}
+          : body.length > 60000
+          ? await compute(_decodeJson, body)
+          : jsonDecode(body) as Map<String, dynamic>;
     } catch (_) {
       throw ApiException(r.statusCode, 'bad_response');
     }
@@ -167,7 +174,22 @@ class Api {
     }
   }
 
-  Future<Map<String, dynamic>> get(String path, [Map<String, dynamic>? query]) => _send(() => _client.get(_uri(path, query), headers: _headers), retry: true);
+  Future<Map<String, dynamic>> get(String path, [Map<String, dynamic>? query]) async {
+    final uri = _uri(path, query);
+    final r = await _send(() => _client.get(uri, headers: _headers), retry: true);
+    final key = uri.toString();
+    _memo
+      ..remove(key)
+      ..[key] = r;
+    if (_memo.length > 80) _memo.remove(_memo.keys.first);
+    return r;
+  }
+
+  /// Oxirgi GET javoblari: ekran qayta ochilganda internetni kutmasdan darhol ko'rsatiladi, so'ng yangilanadi
+  final Map<String, Map<String, dynamic>> _memo = {};
+
+  /// Shu so'rovning oxirgi javobi (bo'lsa)
+  Map<String, dynamic>? peek(String path, [Map<String, dynamic>? query]) => _memo[_uri(path, query).toString()];
   Future<Map<String, dynamic>> post(String path, [Object? body]) => _send(() => _client.post(_uri(path), headers: _headers, body: jsonEncode(body ?? {})));
   Future<Map<String, dynamic>> patch(String path, [Object? body]) => _send(() => _client.patch(_uri(path), headers: _headers, body: jsonEncode(body ?? {})));
   Future<Map<String, dynamic>> delete(String path, [Object? body]) => _send(() => _client.delete(_uri(path), headers: _headers, body: jsonEncode(body ?? {})));
@@ -223,3 +245,5 @@ String mimeFromName(String name) {
   if (n.endsWith('.mp3')) return 'audio/mpeg';
   return 'image/jpeg';
 }
+
+Map<String, dynamic> _decodeJson(String body) => jsonDecode(body) as Map<String, dynamic>;

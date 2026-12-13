@@ -828,6 +828,7 @@ class _ChatScreenState extends State<ChatScreen> {
               Glass(
                 radius: 16,
                 blur: 16,
+                grouped: true,
                 margin: const EdgeInsets.only(bottom: 6),
                 padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
                 child: Row(
@@ -863,6 +864,7 @@ class _ChatScreenState extends State<ChatScreen> {
               Glass(
                 radius: 16,
                 blur: 16,
+                grouped: true,
                 margin: const EdgeInsets.only(bottom: 6),
                 padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
                 child: Row(
@@ -908,6 +910,7 @@ class _ChatScreenState extends State<ChatScreen> {
             Glass(
               radius: 28,
               blur: 22,
+              grouped: true,
               strength: 1.1,
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
               child: Row(
@@ -1441,7 +1444,7 @@ class _BubbleState extends State<_Bubble> {
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w700,
                                       color: Colors.white,
-                                      shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+                                      shadows: [Shadow(color: Colors.black54, offset: Offset(0, 1))],
                                     ),
                                   ),
                                 ),
@@ -1455,7 +1458,7 @@ class _BubbleState extends State<_Bubble> {
                               Icons.play_arrow_rounded,
                               size: 56,
                               color: Colors.white,
-                              shadows: [Shadow(color: Colors.black54, blurRadius: 12)],
+                              shadows: [Shadow(color: Colors.black54, offset: Offset(0, 1))],
                             ),
                           ),
                         if (video)
@@ -1466,7 +1469,7 @@ class _BubbleState extends State<_Bubble> {
                               Icons.slow_motion_video_rounded,
                               size: 22,
                               color: Colors.white,
-                              shadows: [Shadow(color: Colors.black54, blurRadius: 6)],
+                              shadows: [Shadow(color: Colors.black54, offset: Offset(0, 1))],
                             ),
                           ),
                         if (p.media.length > 1)
@@ -1477,7 +1480,7 @@ class _BubbleState extends State<_Bubble> {
                               Icons.collections_rounded,
                               size: 18,
                               color: Colors.white,
-                              shadows: [Shadow(color: Colors.black54, blurRadius: 6)],
+                              shadows: [Shadow(color: Colors.black54, offset: Offset(0, 1))],
                             ),
                           ),
                       ],
@@ -1518,7 +1521,7 @@ class _BubbleState extends State<_Bubble> {
                                   Icons.play_arrow_rounded,
                                   size: 40,
                                   color: Colors.white,
-                                  shadows: [Shadow(color: Colors.black54, blurRadius: 10)],
+                                  shadows: [Shadow(color: Colors.black54, offset: Offset(0, 1))],
                                 ),
                               ),
                             ],
@@ -1653,7 +1656,7 @@ class _BubbleState extends State<_Bubble> {
       Icons.play_arrow_rounded,
       size: size,
       color: Colors.white,
-      shadows: const [Shadow(color: Colors.black54, blurRadius: 12)],
+      shadows: const [Shadow(color: Colors.black54, offset: Offset(0, 1))],
     ),
   );
 

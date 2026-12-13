@@ -7,6 +7,7 @@ import 'package:video_player/video_player.dart';
 
 import '../core/api.dart';
 import '../core/i18n.dart';
+import '../core/media_cache.dart';
 import '../core/models.dart';
 import '../screens/post_screen.dart';
 import '../screens/profile_screen.dart';
@@ -342,11 +343,21 @@ class PostThumb extends StatelessWidget {
               bottom: 6,
               child: Row(
                 children: [
-                  const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 17, shadows: [Shadow(blurRadius: 6)]),
+                  const Icon(
+                    Icons.play_arrow_rounded,
+                    color: Colors.white,
+                    size: 17,
+                    shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
+                  ),
                   const SizedBox(width: 1),
                   Text(
                     compactNum(post.viewCount),
-                    style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 6)]),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
+                    ),
                   ),
                 ],
               ),
@@ -367,7 +378,7 @@ class _ThumbIcon extends StatelessWidget {
       icon,
       color: Colors.white,
       size: 18,
-      shadows: const [Shadow(blurRadius: 8, color: Colors.black54)],
+      shadows: const [Shadow(color: Colors.black54, offset: Offset(0, 1))],
     ),
   );
 }
@@ -432,7 +443,7 @@ class _FirstFrameState extends State<_FirstFrame> {
     final u = Api.instance.media(widget.url);
     if (u.isEmpty || _live >= _max) return;
     _live++;
-    final c = VideoPlayerController.networkUrl(Uri.parse(u), videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true));
+    final c = MediaCache.instance.controllerNow(widget.url, options: VideoPlayerOptions(mixWithOthers: true), save: false);
     _c = c;
     c
         .initialize()
@@ -582,9 +593,25 @@ class AutoVideoState extends State<AutoVideo> {
     }
   }
 
+  bool _opening = false;
+
   void _ensure() {
-    if (c != null) return;
-    final ctrl = VideoPlayerController.networkUrl(Uri.parse(Api.instance.media(widget.url)));
+    if (c != null || _opening) return;
+    // video diskda bo'lsa — fayldan (qayta yuklanmaydi)
+    final now = MediaCache.instance.fileNow(widget.url);
+    if (now != null) return _attach(VideoPlayerController.file(now));
+    _opening = true;
+    MediaCache.instance.controller(widget.url).then((ctrl) {
+      _opening = false;
+      if (!mounted || !_keep || c != null) {
+        ctrl.dispose();
+        return;
+      }
+      _attach(ctrl);
+    });
+  }
+
+  void _attach(VideoPlayerController ctrl) {
     c = ctrl;
     ctrl
       ..setLooping(widget.loop)
@@ -719,7 +746,7 @@ class _HeartBurstState extends State<HeartBurst> with SingleTickerProviderStateM
                   Icons.favorite_rounded,
                   size: 110,
                   color: Colors.white,
-                  shadows: [Shadow(blurRadius: 24, color: Colors.black45)],
+                  shadows: [Shadow(color: Colors.black45, offset: Offset(0, 1))],
                 ),
               ),
             ),

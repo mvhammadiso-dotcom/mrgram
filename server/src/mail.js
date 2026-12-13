@@ -60,18 +60,18 @@ async function sendMail({ to, subject, text, html }) {
 
 const TEXTS = {
   signup: {
-    uz: ['mrgram tasdiqlash kodi', "Ro'yxatdan o'tish uchun kod"],
+    uz: ['mrgram tasdiqlaş kodi', 'Röyxatdan ötiş uçun kod'],
     ru: ['Код подтверждения mrgram', 'Код для регистрации'],
     en: ['Your mrgram code', 'Your sign-up code'],
   },
   reset: {
-    uz: ['mrgram: parolni tiklash', 'Parolni tiklash kodi'],
+    uz: ['mrgram: parolni tiklaş', 'Parolni tiklaş kodi'],
     ru: ['mrgram: сброс пароля', 'Код для сброса пароля'],
     en: ['mrgram: reset password', 'Your password reset code'],
   },
 };
 const FOOT = {
-  uz: "Kod 10 daqiqa amal qiladi. Agar bu siz bo'lmasangiz, xatni e'tiborsiz qoldiring.",
+  uz: 'Kod 10 daqiqa amal qiladi. Agar bu siz bölmasangiz, xatni eʼtiborsiz qoldiring.',
   ru: 'Код действует 10 минут. Если это были не вы, просто проигнорируйте письмо.',
   en: "The code is valid for 10 minutes. If this wasn't you, ignore this email.",
 };

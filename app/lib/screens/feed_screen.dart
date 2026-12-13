@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/api.dart';
 import '../core/app_state.dart';
+import '../core/disk_json.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
@@ -37,7 +38,39 @@ class FeedScreenState extends State<FeedScreen> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    _restore();
     _load();
+  }
+
+  String? get _diskKey {
+    final id = AppScope.read(context).me?.id;
+    return id == null ? null : 'feed_$id';
+  }
+
+  /// Oxirgi lenta diskdan — ilova ochilishi bilan ko'rinadi, internetdan yangisi kelgach almashadi
+  Future<void> _restore() async {
+    final key = _diskKey;
+    if (key == null) return;
+    final c = await DiskJson.read(key);
+    if (c == null || !mounted || !_loading) return;
+    try {
+      _apply(c['feed'] as Json, c['tray'] as Json, c['suggest'] as Json);
+    } catch (_) {}
+  }
+
+  void _apply(Json feed, Json tray, Json suggest) {
+    final posts = (feed['posts'] as List).cast<Json>().map(Post.fromJson).toList();
+    setState(() {
+      _posts
+        ..clear()
+        ..addAll(posts);
+      _tray = (tray['tray'] as List).cast<Json>().map(StoryGroup.fromJson).toList();
+      _suggest = (suggest['users'] as List).cast<Json>().map(User.fromJson).toList();
+      _more = posts.length >= 15;
+      _loading = false;
+      _error = null;
+      _activeIndex = 0;
+    });
   }
 
   AppState? _app;
@@ -113,21 +146,16 @@ class FeedScreenState extends State<FeedScreen> {
   Future<void> _load() async {
     try {
       final results = await Future.wait([Api.instance.get('/posts/feed'), Api.instance.get('/stories/tray'), Api.instance.get('/users/suggestions')]);
-      final posts = (results[0]['posts'] as List).cast<Json>().map(Post.fromJson).toList();
       if (!mounted) return;
-      setState(() {
-        _posts
-          ..clear()
-          ..addAll(posts);
-        _tray = (results[1]['tray'] as List).cast<Json>().map(StoryGroup.fromJson).toList();
-        _suggest = (results[2]['users'] as List).cast<Json>().map(User.fromJson).toList();
-        _more = posts.length >= 15;
-        _loading = false;
-        _error = null;
-        _activeIndex = 0;
-      });
+      _apply(results[0], results[1], results[2]);
+      final key = _diskKey;
+      if (key != null) DiskJson.write(key, {'feed': results[0], 'tray': results[1], 'suggest': results[2]});
       // kirishi bilan ekrandagi video o'zi boshlanadi
       _schedulePick();
+      // story'lar ochilganda kutmasin: birinchi 10 tasi oldindan yuklanadi
+      final me = AppScope.read(context).me;
+      final next = _tray.where((g) => !g.muted && !g.allSeen && g.user.id != me?.id).toList();
+      if (next.isNotEmpty) preloadStories(next, 0, -1);
       if (mounted) AppScope.read(context).refreshCounters();
     } catch (e) {
       if (mounted) {

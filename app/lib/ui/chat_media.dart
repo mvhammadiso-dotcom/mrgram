@@ -16,6 +16,7 @@ import 'package:video_player/video_player.dart';
 
 import '../core/api.dart';
 import '../core/i18n.dart';
+import '../core/media_cache.dart';
 import '../core/permissions.dart';
 import 'gallery.dart';
 import 'glass.dart';
@@ -408,7 +409,7 @@ class _ChatCameraScreenState extends State<ChatCameraScreen> with WidgetsBinding
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 13,
-                            shadows: [Shadow(color: Colors.black54, blurRadius: 6)],
+                            shadows: [Shadow(color: Colors.black54, offset: Offset(0, 1))],
                           ),
                         ),
                       ),
@@ -595,7 +596,7 @@ class _ChatMediaPreviewState extends State<ChatMediaPreview> {
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 13,
-                        shadows: [Shadow(color: Colors.black87, blurRadius: 6)],
+                        shadows: [Shadow(color: Colors.black87, offset: Offset(0, 1))],
                       ),
                     ),
                     const SizedBox(height: 10),
@@ -989,7 +990,8 @@ class _VoiceBubbleState extends State<VoiceBubble> {
     var c = _c;
     if (c == null) {
       setState(() => _loading = true);
-      c = VideoPlayerController.networkUrl(Uri.parse(Api.instance.media(widget.url)));
+      // diskda bo'lsa — qayta yuklanmaydi
+      c = await MediaCache.instance.controller(widget.url);
       try {
         await c.initialize();
       } catch (_) {

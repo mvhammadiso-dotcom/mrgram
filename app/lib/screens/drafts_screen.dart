@@ -210,7 +210,7 @@ class _DraftTile extends StatelessWidget {
               draft.type == 'reel' ? Icons.movie_rounded : (media.length > 1 ? Icons.collections_rounded : Icons.image_outlined),
               color: Colors.white,
               size: 17,
-              shadows: const [Shadow(blurRadius: 6)],
+              shadows: const [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
             ),
           ),
           Positioned(

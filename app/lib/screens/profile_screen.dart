@@ -77,7 +77,21 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _load() async {
+    // oldin ochilgan profil — internetni kutmasdan darhol ko'rinadi, keyin yangilanadi
+    if (_user == null) {
+      final cu = Api.instance.peek('/users/${widget.username}');
+      if (cu != null) {
+        final u = User.fromJson(cu['user'] as Json);
+        final cp = Api.instance.peek('/users/${u.username}/posts');
+        final ch = Api.instance.peek('/stories/highlights/${u.id}');
+        _user = u;
+        if (cp != null) _posts = (cp['posts'] as List).cast<Json>().map(Post.fromJson).toList();
+        if (ch != null) _highlights = (ch['highlights'] as List).cast<Json>().map(Highlight.fromJson).toList();
+      }
+    }
     try {
+      // postlar profil bilan bir vaqtda so'raladi (ketma-ket kutilmaydi)
+      final early = Api.instance.get('/users/${widget.username}/posts').then<Json?>((v) => v, onError: (_) => null);
       final r = await Api.instance.get('/users/${widget.username}');
       final u = User.fromJson(r['user'] as Json);
       if (!mounted) return;
@@ -91,7 +105,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         if (_tab != 3) _tagged = null;
       });
       if (u.canSee) {
-        final res = await Future.wait([Api.instance.get('/users/${u.username}/posts'), Api.instance.get('/stories/highlights/${u.id}')]);
+        final res = await Future.wait([
+          early.then((v) async => v ?? await Api.instance.get('/users/${u.username}/posts')),
+          Api.instance.get('/stories/highlights/${u.id}'),
+        ]);
         if (!mounted) return;
         setState(() {
           _posts = (res[0]['posts'] as List).cast<Json>().map(Post.fromJson).toList();

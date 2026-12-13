@@ -645,11 +645,11 @@ class Glyph3D extends StatelessWidget {
                 end: Alignment.bottomCenter,
                 colors: [top, bottom],
               ).createShader(Rect.fromLTWH(0, 0, size, size)),
+            // tiniq soya (xiralashtirishsiz): har kadrda qo'shimcha xiralash o'tishi bo'lmaydi
             shadows: [
               Shadow(
-                color: Colors.black.withValues(alpha: dark || white ? 0.6 : 0.22),
-                offset: const Offset(0, 1.4),
-                blurRadius: dark || white ? 3 : 2,
+                color: Colors.black.withValues(alpha: dark || white ? 0.5 : 0.16),
+                offset: const Offset(0, 1.2),
               ),
             ],
           ),

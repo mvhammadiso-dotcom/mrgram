@@ -31,8 +31,12 @@ class Country {
   bool matches(String q) {
     final s = q.trim().toLowerCase().replaceAll('+', '');
     if (s.isEmpty) return true;
-    return uz.toLowerCase().contains(s) || ru.toLowerCase().contains(s) || en.toLowerCase().contains(s) || dial.startsWith(s) || code.toLowerCase() == s;
+    return _fold(uz).contains(_fold(s)) || ru.toLowerCase().contains(s) || en.toLowerCase().contains(s) || dial.startsWith(s) || code.toLowerCase() == s;
   }
+
+  /// Qidiruv eski va yangi alifboda bir xil ishlaydi: "o'zbek", "ozbek", "özbek"
+  static String _fold(String v) =>
+      v.toLowerCase().replaceAll('ö', 'o').replaceAll('ğ', 'g').replaceAll('ş', 'sh').replaceAll('ç', 'ch').replaceAll(RegExp("['ʻʼ‘’`]"), '');
 
   /// Raqamni niqob bo'yicha guruhlash: 901234567 -> 90 123 45 67
   String format(String digitsOnly) {
@@ -53,21 +57,21 @@ class Country {
 }
 
 const kCountries = <Country>[
-  Country('UZ', '998', "O'zbekiston", 'Узбекистан', 'Uzbekistan', 'xx xxx xx xx'),
-  Country('KZ', '7', "Qozog'iston", 'Казахстан', 'Kazakhstan', 'xxx xxx xx xx'),
+  Country('UZ', '998', 'Özbekiston', 'Узбекистан', 'Uzbekistan', 'xx xxx xx xx'),
+  Country('KZ', '7', 'Qozoğiston', 'Казахстан', 'Kazakhstan', 'xxx xxx xx xx'),
   Country('RU', '7', 'Rossiya', 'Россия', 'Russia', 'xxx xxx xx xx'),
-  Country('KG', '996', "Qirg'iziston", 'Кыргызстан', 'Kyrgyzstan', 'xxx xxx xxx'),
+  Country('KG', '996', 'Qirğiziston', 'Кыргызстан', 'Kyrgyzstan', 'xxx xxx xxx'),
   Country('TJ', '992', 'Tojikiston', 'Таджикистан', 'Tajikistan', 'xx xxx xx xx'),
   Country('TM', '993', 'Turkmaniston', 'Туркменистан', 'Turkmenistan', 'xx xx xx xx'),
   Country('TR', '90', 'Turkiya', 'Турция', 'Turkey', 'xxx xxx xx xx'),
-  Country('AF', '93', "Afg'oniston", 'Афганистан', 'Afghanistan', 'xx xxx xxxx'),
+  Country('AF', '93', 'Afğoniston', 'Афганистан', 'Afghanistan', 'xx xxx xxxx'),
   Country('AZ', '994', 'Ozarbayjon', 'Азербайджан', 'Azerbaijan', 'xx xxx xx xx'),
   Country('BY', '375', 'Belarus', 'Беларусь', 'Belarus', 'xx xxx xx xx'),
   Country('UA', '380', 'Ukraina', 'Украина', 'Ukraine', 'xx xxx xx xx'),
   Country('GE', '995', 'Gruziya', 'Грузия', 'Georgia', 'xxx xx xx xx'),
   Country('AM', '374', 'Armaniston', 'Армения', 'Armenia', 'xx xxx xxx'),
   Country('MD', '373', 'Moldova', 'Молдова', 'Moldova', 'xxx xx xxx'),
-  Country('US', '1', 'AQSH', 'США', 'United States', 'xxx xxx xxxx'),
+  Country('US', '1', 'AQŞ', 'США', 'United States', 'xxx xxx xxxx'),
   Country('GB', '44', 'Buyuk Britaniya', 'Великобритания', 'United Kingdom', 'xxxx xxxxxx'),
   Country('DE', '49', 'Germaniya', 'Германия', 'Germany'),
   Country('KR', '82', 'Janubiy Koreya', 'Южная Корея', 'South Korea', 'xx xxxx xxxx'),
@@ -78,8 +82,8 @@ const kCountries = <Country>[
   Country('IN', '91', 'Hindiston', 'Индия', 'India', 'xxxxx xxxxx'),
   Country('PK', '92', 'Pokiston', 'Пакистан', 'Pakistan', 'xxx xxx xxxx'),
   Country('IR', '98', 'Eron', 'Иран', 'Iran', 'xxx xxx xxxx'),
-  Country('PL', '48', 'Polsha', 'Польша', 'Poland', 'xxx xxx xxx'),
-  Country('CZ', '420', 'Chexiya', 'Чехия', 'Czechia', 'xxx xxx xxx'),
+  Country('PL', '48', 'Polşa', 'Польша', 'Poland', 'xxx xxx xxx'),
+  Country('CZ', '420', 'Çexiya', 'Чехия', 'Czechia', 'xxx xxx xxx'),
   Country('LT', '370', 'Litva', 'Литва', 'Lithuania', 'xxx xxxxx'),
   Country('LV', '371', 'Latviya', 'Латвия', 'Latvia', 'xx xxx xxx'),
   Country('EE', '372', 'Estoniya', 'Эстония', 'Estonia', 'xxxx xxxx'),
@@ -89,8 +93,8 @@ const kCountries = <Country>[
   Country('NL', '31', 'Niderlandiya', 'Нидерланды', 'Netherlands', 'x xxxx xxxx'),
   Country('BE', '32', 'Belgiya', 'Бельгия', 'Belgium', 'xxx xx xx xx'),
   Country('AT', '43', 'Avstriya', 'Австрия', 'Austria'),
-  Country('CH', '41', 'Shveytsariya', 'Швейцария', 'Switzerland', 'xx xxx xx xx'),
-  Country('SE', '46', 'Shvetsiya', 'Швеция', 'Sweden', 'xx xxx xx xx'),
+  Country('CH', '41', 'Şveytsariya', 'Швейцария', 'Switzerland', 'xx xxx xx xx'),
+  Country('SE', '46', 'Şvetsiya', 'Швеция', 'Sweden', 'xx xxx xx xx'),
   Country('NO', '47', 'Norvegiya', 'Норвегия', 'Norway', 'xxx xx xxx'),
   Country('FI', '358', 'Finlyandiya', 'Финляндия', 'Finland'),
   Country('DK', '45', 'Daniya', 'Дания', 'Denmark', 'xx xx xx xx'),
@@ -109,13 +113,13 @@ const kCountries = <Country>[
   Country('BH', '973', 'Bahrayn', 'Бахрейн', 'Bahrain', 'xxxx xxxx'),
   Country('JO', '962', 'Iordaniya', 'Иордания', 'Jordan', 'x xxxx xxxx'),
   Country('IQ', '964', 'Iroq', 'Ирак', 'Iraq', 'xxx xxx xxxx'),
-  Country('MN', '976', "Mo'g'uliston", 'Монголия', 'Mongolia', 'xxxx xxxx'),
+  Country('MN', '976', 'Möğuliston', 'Монголия', 'Mongolia', 'xxxx xxxx'),
   Country('ID', '62', 'Indoneziya', 'Индонезия', 'Indonesia'),
   Country('MY', '60', 'Malayziya', 'Малайзия', 'Malaysia'),
   Country('SG', '65', 'Singapur', 'Сингапур', 'Singapore', 'xxxx xxxx'),
   Country('TH', '66', 'Tailand', 'Таиланд', 'Thailand', 'xx xxx xxxx'),
   Country('VN', '84', 'Vyetnam', 'Вьетнам', 'Vietnam'),
-  Country('BD', '880', 'Bangladesh', 'Бангладеш', 'Bangladesh'),
+  Country('BD', '880', 'Bangladeş', 'Бангладеш', 'Bangladesh'),
   Country('CA', '1', 'Kanada', 'Канада', 'Canada', 'xxx xxx xxxx'),
   Country('MX', '52', 'Meksika', 'Мексика', 'Mexico'),
   Country('BR', '55', 'Braziliya', 'Бразилия', 'Brazil'),
@@ -124,7 +128,7 @@ const kCountries = <Country>[
   Country('NZ', '64', 'Yangi Zelandiya', 'Новая Зеландия', 'New Zealand'),
   Country('ZA', '27', 'Janubiy Afrika', 'ЮАР', 'South Africa', 'xx xxx xxxx'),
   Country('NG', '234', 'Nigeriya', 'Нигерия', 'Nigeria'),
-  Country('MA', '212', 'Marokash', 'Марокко', 'Morocco'),
+  Country('MA', '212', 'Marokaş', 'Марокко', 'Morocco'),
   Country('DZ', '213', 'Jazoir', 'Алжир', 'Algeria'),
   Country('TN', '216', 'Tunis', 'Тунис', 'Tunisia'),
 ];

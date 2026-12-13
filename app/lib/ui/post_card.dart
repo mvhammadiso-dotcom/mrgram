@@ -257,7 +257,7 @@ class _PostCardState extends State<PostCard> {
             padding: const EdgeInsets.fromLTRB(12, 4, 0, 6),
             child: Row(
               children: [
-                Avatar(user: p.user, size: 32, onTap: () => openProfile(context, p.user.username)),
+                PostAuthorAvatars(post: p, size: 32),
                 const SizedBox(width: 10),
                 Expanded(
                   child: GestureDetector(

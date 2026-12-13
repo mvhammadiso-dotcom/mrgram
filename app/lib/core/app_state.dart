@@ -250,7 +250,9 @@ class AppState extends ChangeNotifier {
         notifyListeners();
         _systemNotify('notif_last_id', e.data, () => _showActivity(e.data));
       } else if (e.event == 'message' || e.event == 'read') {
-        refreshCounters();
+        // ketma-ket kelgan hodisalarda bitta so'rov yuboriladi
+        _countersSoon?.cancel();
+        _countersSoon = Timer(const Duration(milliseconds: 700), refreshCounters);
         final m = e.data['message'] as Json?;
         final c = e.data['conversation'] as Json?;
         if (e.event == 'message' && m != null && c != null && (m['userId'] as num?)?.toInt() != me?.id && c['muted'] != true) {
@@ -340,6 +342,8 @@ class AppState extends ChangeNotifier {
       show();
     });
   }
+
+  Timer? _countersSoon;
 
   Future<void> refreshCounters() async {
     try {

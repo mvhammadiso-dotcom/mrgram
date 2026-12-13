@@ -245,7 +245,12 @@ class _QrScanScreenState extends State<QrScanScreen> with SingleTickerProviderSt
                     Text(
                       context.t('scan_hint'),
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600, shadows: [Shadow(blurRadius: 8)]),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
+                      ),
                     ),
                     const SizedBox(height: 18),
                     Row(
@@ -293,7 +298,12 @@ class _QrScanScreenState extends State<QrScanScreen> with SingleTickerProviderSt
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 6)]),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
+                ),
               ),
             ],
           ),

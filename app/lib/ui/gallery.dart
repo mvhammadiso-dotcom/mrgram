@@ -320,7 +320,12 @@ class GalleryGridState extends State<GalleryGrid> {
                           bottom: 4,
                           child: Text(
                             _dur(a.duration),
-                            style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 6)]),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
+                            ),
                           ),
                         ),
                       if (sel >= 0 && !widget.multi) Container(color: Colors.white.withValues(alpha: 0.35)),

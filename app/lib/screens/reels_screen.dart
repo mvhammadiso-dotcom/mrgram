@@ -6,6 +6,7 @@ import 'package:video_player/video_player.dart';
 
 import '../core/api.dart';
 import '../core/i18n.dart';
+import '../core/media_cache.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
@@ -58,6 +59,9 @@ class _ReelsScreenState extends State<ReelsScreen> {
       _index = i < 0 ? 0 : i;
       _heroIndex = _index;
       _page = PageController(initialPage: _index);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _preloadAhead();
+      });
     } else {
       _page = PageController();
       _load();
@@ -92,6 +96,14 @@ class _ReelsScreenState extends State<ReelsScreen> {
         _index = 0;
       });
       if (_page.hasClients) _page.jumpToPage(0);
+      // ilova ochilayotganda lenta bilan raqobat qilmasin: bo'lim ko'rinsa darhol, aks holda biroz keyin
+      if (homeTab.value == widget.tabIndex) {
+        _preloadAhead();
+      } else {
+        Future<void>.delayed(const Duration(seconds: 6), () {
+          if (mounted) _preloadAhead();
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
@@ -100,20 +112,41 @@ class _ReelsScreenState extends State<ReelsScreen> {
   Future<void> _loadMore() async {
     if (!_more || _loadingMore || _reels.isEmpty || !_isTab) return;
     _loadingMore = true;
+    var added = 0;
     try {
       final r = await Api.instance.get('/posts/reels', {'seed': _seed, 'offset': _reels.length});
       final list = (r['posts'] as List).cast<Json>().map(Post.fromJson).toList();
       if (mounted) {
         setState(() {
           final have = _reels.map((p) => p.id).toSet();
-          _reels.addAll(list.where((p) => !have.contains(p.id)));
-          _more = r['more'] == true;
+          final fresh = list.where((p) => !have.contains(p.id)).toList();
+          added = fresh.length;
+          _reels.addAll(fresh);
+          _more = r['more'] == true && list.isNotEmpty;
         });
       }
     } catch (_) {
     } finally {
       _loadingMore = false;
     }
+    // 30 ta oldinda bo'lguncha zanjir bo'lib davom etadi
+    if (mounted && added > 0) _preloadAhead();
+  }
+
+  /// Ko'rilayotgan reel'dan keyingi 30 tasi diskka oldindan yuklanadi; ro'yxatda 30 ta qolmasa — yana olinadi
+  static const _ahead = 30;
+  void _preloadAhead() {
+    if (_reels.isEmpty) return;
+    final next = _reels.skip(_index + 1).take(_ahead).toList();
+    MediaCache.instance.preloadVideos([
+      for (final p in next)
+        if (p.firstIsVideo) p.media.first.url,
+    ]);
+    MediaCache.instance.preloadImages([
+      for (final p in next.take(8))
+        if (p.media.isNotEmpty && p.media.first.thumb.isNotEmpty) p.media.first.thumb,
+    ]);
+    if (_reels.length - 1 - _index < _ahead) _loadMore();
   }
 
   void _next() {
@@ -180,7 +213,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
                         itemCount: _reels.length,
                         onPageChanged: (i) {
                           setState(() => _index = i);
-                          if (i >= _reels.length - 3) _loadMore();
+                          _preloadAhead();
                         },
                         itemBuilder: (_, i) => _ReelItem(
                           key: ValueKey(_reels[i].id),
@@ -228,7 +261,12 @@ class _ReelsScreenState extends State<ReelsScreen> {
       const SizedBox(width: 4),
       Text(
         context.t('reels'),
-        style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w800, shadows: [Shadow(blurRadius: 10)]),
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 21,
+          fontWeight: FontWeight.w800,
+          shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
+        ),
       ),
       const Spacer(),
       ValueListenableBuilder<bool>(
@@ -540,7 +578,7 @@ class _ReelItemState extends State<_ReelItem> with SingleTickerProviderStateMixi
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                   height: 1,
-                  shadows: [Shadow(blurRadius: 6, color: Colors.black54)],
+                  shadows: [Shadow(color: Colors.black54, offset: Offset(0, 1))],
                 ),
               ),
             ],
@@ -725,7 +763,7 @@ class _ReelItemState extends State<_ReelItem> with SingleTickerProviderStateMixi
                       ),
                     Row(
                       children: [
-                        Avatar(user: p.user, size: 32, onTap: () => openProfile(context, p.user.username)),
+                        PostAuthorAvatars(post: p, size: 32, onMedia: true),
                         const SizedBox(width: 8),
                         Flexible(
                           child: GestureDetector(
@@ -733,7 +771,12 @@ class _ReelItemState extends State<_ReelItem> with SingleTickerProviderStateMixi
                             child: Text(
                               postAuthors(context, p),
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14, shadows: [Shadow(blurRadius: 8)]),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                                shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
+                              ),
                             ),
                           ),
                         ),
@@ -747,7 +790,11 @@ class _ReelItemState extends State<_ReelItem> with SingleTickerProviderStateMixi
                       RichCaption(
                         text: p.caption,
                         maxLines: 1,
-                        style: const TextStyle(color: Colors.white, fontSize: 13.5, shadows: [Shadow(blurRadius: 8)]),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13.5,
+                          shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
+                        ),
                       ),
                     ],
                   ],

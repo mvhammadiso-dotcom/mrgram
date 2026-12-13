@@ -41,13 +41,18 @@ class _InboxScreenState extends State<InboxScreen> {
   final Map<int, DateTime> _typing = {};
   late final StreamSubscription<RtEvent> _sub;
   Timer? _tick;
+  Timer? _reload;
 
   @override
   void initState() {
     super.initState();
     _load();
     _sub = Realtime.instance.stream.listen((e) {
-      if (e.event == 'message' || e.event == 'read') _load();
+      if (e.event == 'message' || e.event == 'read') {
+        // ketma-ket xabarlarda ro'yxat bir marta yangilanadi
+        _reload?.cancel();
+        _reload = Timer(const Duration(milliseconds: 500), _loadConvs);
+      }
       if (e.event == 'support') _loadSupport();
       if (e.event == 'typing') {
         setState(() => _typing[(e.data['conversationId'] as num).toInt()] = DateTime.now());
@@ -65,6 +70,7 @@ class _InboxScreenState extends State<InboxScreen> {
   void dispose() {
     _sub.cancel();
     _tick?.cancel();
+    _reload?.cancel();
     _q.dispose();
     _qFocus.dispose();
     super.dispose();
@@ -161,6 +167,11 @@ class _InboxScreenState extends State<InboxScreen> {
   Future<void> _load() async {
     _loadSupport();
     _loadNotes();
+    await _loadConvs();
+  }
+
+  /// Faqat suhbatlar ro'yxati (yangi xabar kelganda zametka va yordam qayta so'ralmaydi)
+  Future<void> _loadConvs() async {
     try {
       final r = await Api.instance.get('/dm');
       if (mounted) setState(() => _convs = (r['conversations'] as List).cast<Json>().map(Conversation.fromJson).toList());
@@ -255,9 +266,7 @@ class _InboxScreenState extends State<InboxScreen> {
         .where((c) => _inTab(c, _tab))
         .where((c) => q.isEmpty || c.displayTitle.toLowerCase().contains(q) || c.members.any((u) => u.username.toLowerCase().contains(q)))
         .toList();
-    final online = _tab == _Tab.all && q.isEmpty
-        ? all.where((c) => !c.request && !c.isGroup && c.members.isNotEmpty && c.members.first.online).toList()
-        : const <Conversation>[];
+    final online = q.isEmpty ? all.where((c) => !c.request && !c.isGroup && c.members.isNotEmpty && c.members.first.online).toList() : const <Conversation>[];
     final requests = all.where((c) => c.request).length;
     final unread = all.where((c) => !c.request && c.unread > 0).length;
     return Scaffold(
@@ -299,23 +308,12 @@ class _InboxScreenState extends State<InboxScreen> {
               child: ListView.builder(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.only(top: topInset(context), bottom: bottomInset(context)),
-                itemCount: 2 + (list.isEmpty ? 1 : list.length),
+                itemCount: 3 + (list.isEmpty ? 1 : list.length),
                 itemBuilder: (context, i) {
+                  // tepada — zametkalar, ularning ostida — filtr tablari
                   if (i == 0) {
-                    return _Filters(tab: _tab, unread: unread, requests: requests, onTab: (t) => setState(() => _tab = t));
-                  }
-                  if (i == 1) {
-                    if (_tab == _Tab.requests) {
-                      return Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                        child: Text(context.t('requests_hint'), style: TextStyle(fontSize: 12.5, color: context.fgMuted)),
-                      );
-                    }
-                    final support = _tab == _Tab.all && q.isEmpty && _support.isNotEmpty;
-                    if (_tab != _Tab.all || q.isNotEmpty) {
-                      return support ? _SupportTile(tickets: _support, unread: _supportUnread, onTap: _openSupport) : const SizedBox(height: 4);
-                    }
-                    final row = NotesRow(
+                    if (q.isNotEmpty) return const SizedBox.shrink();
+                    return NotesRow(
                       mine: _myNote,
                       notes: _notes,
                       online: [for (final c in online) c.members.first],
@@ -325,14 +323,19 @@ class _InboxScreenState extends State<InboxScreen> {
                         if (c != null) _open(c);
                       },
                     );
-                    if (!support) return row;
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        row,
-                        _SupportTile(tickets: _support, unread: _supportUnread, onTap: _openSupport),
-                      ],
-                    );
+                  }
+                  if (i == 1) {
+                    return _Filters(tab: _tab, unread: unread, requests: requests, onTab: (t) => setState(() => _tab = t));
+                  }
+                  if (i == 2) {
+                    if (_tab == _Tab.requests) {
+                      return Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                        child: Text(context.t('requests_hint'), style: TextStyle(fontSize: 12.5, color: context.fgMuted)),
+                      );
+                    }
+                    final support = _tab == _Tab.all && q.isEmpty && _support.isNotEmpty;
+                    return support ? _SupportTile(tickets: _support, unread: _supportUnread, onTap: _openSupport) : const SizedBox(height: 4);
                   }
                   if (list.isEmpty) {
                     return Padding(
@@ -346,7 +349,7 @@ class _InboxScreenState extends State<InboxScreen> {
                             ),
                     );
                   }
-                  final c = list[i - 2];
+                  final c = list[i - 3];
                   return _ConvTile(c: c, typing: _typing.containsKey(c.id), preview: _preview(c), onTap: () => _open(c), onLongPress: () => _convMenu(c));
                 },
               ),

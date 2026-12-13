@@ -57,6 +57,63 @@ void openAuthors(BuildContext context, Post p) {
   ]);
 }
 
+/// Ikki doira bir-birining ustida (hamkorlik: muallif yuqori-chapda, hamkor pastki-o'ngda)
+class StackedAvatars extends StatelessWidget {
+  const StackedAvatars({super.key, required this.first, required this.second, this.size = 32, this.edge, this.onTap});
+  final User first;
+  final User second;
+  final double size;
+
+  /// doiralar orasidagi chegara rangi (null — fon rangi)
+  final Color? edge;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final small = size * 0.72;
+    final e = edge ?? context.bg;
+    Widget dot(User u) => Container(
+      width: small + 3,
+      height: small + 3,
+      padding: const EdgeInsets.all(1.5),
+      decoration: BoxDecoration(color: e, shape: BoxShape.circle),
+      child: Avatar(user: u, size: small, ring: 'none', openStory: false),
+    );
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        width: size + 8,
+        height: size + 2,
+        child: Stack(
+          children: [
+            Positioned(left: 0, top: 0, child: dot(first)),
+            Positioned(right: 0, bottom: 0, child: dot(second)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Muallif avatari; hamkorlar bo'lsa — muallif va birinchi hamkor doiralari
+class PostAuthorAvatars extends StatelessWidget {
+  const PostAuthorAvatars({super.key, required this.post, this.size = 32, this.onMedia = false});
+  final Post post;
+  final double size;
+
+  /// video ustida (chegara qora)
+  final bool onMedia;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = post;
+    final c = p.acceptedCollabs;
+    if (c.isEmpty) return Avatar(user: p.user, size: size, onTap: () => openProfile(context, p.user.username));
+    return StackedAvatars(first: p.user, second: c.first, size: size, edge: onMedia ? Colors.black : null, onTap: () => openAuthors(context, p));
+  }
+}
+
 /// Repost qilgan (obuna bo'lganlarim) avatarlari + "X repost qildi"
 class RepostedBy extends StatelessWidget {
   const RepostedBy({super.key, required this.post, this.onMedia = true});
@@ -101,14 +158,24 @@ class RepostedBy extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          Icon(Icons.repeat_rounded, size: 14, color: color, shadows: onMedia ? const [Shadow(blurRadius: 6)] : null),
+          Icon(
+            Icons.repeat_rounded,
+            size: 14,
+            color: color,
+            shadows: onMedia ? const [Shadow(color: Color(0x99000000), offset: Offset(0, 1))] : null,
+          ),
           const SizedBox(width: 3),
           Flexible(
             child: Text(
               context.t('reposted_by', {'u': name}),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: color, fontSize: 12.5, fontWeight: FontWeight.w600, shadows: onMedia ? const [Shadow(blurRadius: 6)] : null),
+              style: TextStyle(
+                color: color,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                shadows: onMedia ? const [Shadow(color: Color(0x99000000), offset: Offset(0, 1))] : null,
+              ),
             ),
           ),
         ],

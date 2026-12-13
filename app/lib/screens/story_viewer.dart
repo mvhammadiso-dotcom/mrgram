@@ -7,10 +7,12 @@ import 'package:video_player/video_player.dart';
 import '../core/api.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
+import '../core/media_cache.dart';
 import '../core/models.dart';
 import '../core/story_seen.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
+import '../ui/post_social.dart';
 import '../ui/story_layers.dart';
 import 'post_screen.dart';
 import 'profile_screen.dart';
@@ -33,6 +35,30 @@ Future<void> openUserStories(BuildContext context, User u, {VoidCallback? orElse
   } catch (_) {
     if (context.mounted) orElse?.call();
   }
+}
+
+/// Keyingi [count] ta story mediasini oldindan yuklab qo'yish: video — diskka, rasm — keshga.
+/// [index] < 0 bo'lsa — har bir guruhning birinchi ko'rilmagan story'sidan boshlanadi.
+void preloadStories(List<StoryGroup> groups, int group, int index, {int count = 10}) {
+  final videos = <String>[];
+  final images = <String>[];
+  var n = 0;
+  for (var g = group; g < groups.length && n < count; g++) {
+    final st = groups[g].stories;
+    var k = g == group && index >= 0 ? index : st.indexWhere((s) => !s.seen);
+    if (k < 0) k = 0;
+    for (; k < st.length && n < count; k++, n++) {
+      final s = st[k];
+      if (s.isVideo) {
+        videos.add(s.url);
+        if (s.thumb.isNotEmpty) images.add(s.thumb);
+      } else {
+        images.add(s.url);
+      }
+    }
+  }
+  MediaCache.instance.preloadVideos(videos);
+  MediaCache.instance.preloadImages(images);
 }
 
 Future<void> openStories(BuildContext context, List<StoryGroup> groups, int start) {
@@ -101,8 +127,16 @@ class _StoryViewerState extends State<StoryViewer> {
                 controller: _pages,
                 itemCount: widget.groups.length,
                 onPageChanged: (i) => setState(() => _group = i),
-                itemBuilder: (_, i) =>
-                    _GroupView(key: ValueKey(i), group: widget.groups[i], active: i == _group, paused: _drag > 0, onDone: _nextGroup, onBack: _prevGroup),
+                itemBuilder: (_, i) => _GroupView(
+                  key: ValueKey(i),
+                  group: widget.groups[i],
+                  active: i == _group,
+                  paused: _drag > 0,
+                  onDone: _nextGroup,
+                  onBack: _prevGroup,
+                  // ko'rilayotgan story'dan keyingi 10 tasi oldindan yuklanadi
+                  onShow: (k) => preloadStories(widget.groups, i, k + 1),
+                ),
               ),
             ),
           ),
@@ -113,8 +147,9 @@ class _StoryViewerState extends State<StoryViewer> {
 }
 
 class _GroupView extends StatefulWidget {
-  const _GroupView({super.key, required this.group, required this.active, required this.paused, required this.onDone, required this.onBack});
+  const _GroupView({super.key, required this.group, required this.active, required this.paused, required this.onDone, required this.onBack, this.onShow});
   final StoryGroup group;
+  final ValueChanged<int>? onShow;
   final bool active;
   final bool paused;
   final VoidCallback onDone;
@@ -198,6 +233,25 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
       if (mounted) setState(() => _adding = false);
     }
   }
+
+  /// Hamkorlikdagi story: mualliflar ro'yxati — tanlangan profilga o'tish
+  Future<void> _openCollabs(User owner, Story s) => _paused(() async {
+    String? pick;
+    await showActions(context, title: context.t('collaborators'), [
+      for (final u in [owner, ...s.collabs])
+        SheetAction(
+          u.username,
+          Icons.person_outline_rounded,
+          () => pick = u.username,
+          leading: Avatar(user: u, size: 34, ring: 'none'),
+          subtitle: u.name.isEmpty ? null : u.name,
+        ),
+    ]);
+    final name = pick;
+    if (name == null || !mounted) return;
+    Navigator.pop(context);
+    openProfile(context, name);
+  });
 
   /// Asl story (belgilangan odam o'z story'siga qo'shgan bo'lsa — kim belgilagani)
   Future<void> _openOrigin() => _paused(() async {
@@ -340,8 +394,14 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
       s.seen = true;
       Api.instance.post('/stories/${s.id}/view').ignore();
     }
+    widget.onShow?.call(_index);
     if (s.isVideo) {
-      final c = VideoPlayerController.networkUrl(Uri.parse(Api.instance.media(s.url)));
+      // oldindan yuklangan bo'lsa — diskdan, darhol
+      final c = await MediaCache.instance.controller(s.url);
+      if (!mounted || _story.id != s.id || !widget.active) {
+        await c.dispose();
+        return;
+      }
       _video = c;
       setState(() {});
       try {
@@ -430,7 +490,12 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
     context.t(sp.isReel ? 'watch_full_reel' : 'view_full_post'),
     maxLines: 1,
     overflow: TextOverflow.ellipsis,
-    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600, shadows: [Shadow(blurRadius: 8)]),
+    style: const TextStyle(
+      color: Colors.white,
+      fontSize: 13,
+      fontWeight: FontWeight.w600,
+      shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
+    ),
   );
 
   Future<void> _sendReply(String text, {bool reaction = false}) async {
@@ -667,15 +732,18 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
                   padding: const EdgeInsets.fromLTRB(12, 10, 4, 0),
                   child: Row(
                     children: [
-                      Avatar(
-                        user: g.user,
-                        size: 34,
-                        ring: 'none',
-                        onTap: () {
-                          Navigator.pop(context);
-                          openProfile(context, g.user.username);
-                        },
-                      ),
+                      if (s.collabs.isNotEmpty)
+                        StackedAvatars(first: g.user, second: s.collabs.first, size: 34, edge: Colors.black, onTap: () => _openCollabs(g.user, s))
+                      else
+                        Avatar(
+                          user: g.user,
+                          size: 34,
+                          ring: 'none',
+                          onTap: () {
+                            Navigator.pop(context);
+                            openProfile(context, g.user.username);
+                          },
+                        ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Column(
@@ -691,13 +759,20 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
                                             ? g.user.username
                                             : '${g.user.username} ${context.t('and_word')} ${s.collabs.length == 1 ? s.collabs.first.username : '${s.collabs.length}'}'),
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, shadows: [Shadow(blurRadius: 8)]),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
                                 Text(
                                   timeAgo(context, s.createdAt),
-                                  style: const TextStyle(color: Colors.white70, shadows: [Shadow(blurRadius: 8)]),
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
+                                  ),
                                 ),
                                 if (s.closeFriends) ...[
                                   const SizedBox(width: 8),
@@ -719,7 +794,12 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      const Icon(Icons.repeat_rounded, size: 14, color: Colors.white, shadows: [Shadow(blurRadius: 8)]),
+                                      const Icon(
+                                        Icons.repeat_rounded,
+                                        size: 14,
+                                        color: Colors.white,
+                                        shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
+                                      ),
                                       const SizedBox(width: 4),
                                       Flexible(
                                         child: Text(
@@ -730,7 +810,7 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
                                             color: Colors.white,
                                             fontSize: 12.5,
                                             fontWeight: FontWeight.w600,
-                                            shadows: [Shadow(blurRadius: 8)],
+                                            shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
                                           ),
                                         ),
                                       ),
@@ -752,7 +832,7 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
                                         s.post!.isReel ? Icons.play_arrow_rounded : Icons.grid_view_rounded,
                                         size: s.post!.isReel ? 17 : 13,
                                         color: Colors.white,
-                                        shadows: const [Shadow(blurRadius: 8)],
+                                        shadows: const [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
                                       ),
                                       const SizedBox(width: 3),
                                       Flexible(child: _sharedLabel(s.post!)),

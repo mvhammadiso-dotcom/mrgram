@@ -140,7 +140,7 @@ class _Dot extends StatelessWidget {
     decoration: BoxDecoration(
       shape: BoxShape.circle,
       color: color,
-      boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 4)],
+      boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.12), offset: Offset(0, 1))],
     ),
   );
 }
@@ -663,7 +663,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: context.isDark ? const Color(0xFF2C2C2E) : Colors.white,
-                          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.2), blurRadius: 6)],
+                          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.2), offset: Offset(0, 1))],
                         ),
                         child: _emoji.isEmpty
                             ? Icon(Icons.add_reaction_outlined, size: 19, color: context.fg)
