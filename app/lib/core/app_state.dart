@@ -63,7 +63,7 @@ class AppState extends ChangeNotifier {
     try {
       lang = p.getString('lang') ?? _systemLang();
       themeIdx = p.getInt('theme');
-      liquidGlassOn.value = p.getBool('liquid_glass') ?? false;
+      liquidGlassOn.value = p.getBool('liquid_glass') ?? true;
     } catch (_) {
       lang = _systemLang();
     }
@@ -122,7 +122,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Haqiqiy suyuq shisha effekti (sekinroq) — sukut bo'yicha o'chiq
+  /// Haqiqiy suyuq shisha effekti — sukut bo'yicha yoqiq
   bool get liquidGlass => liquidGlassOn.value;
   Future<void> setLiquidGlass(bool v) async {
     liquidGlassOn.value = v;

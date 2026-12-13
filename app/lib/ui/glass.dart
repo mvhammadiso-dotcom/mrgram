@@ -1403,37 +1403,40 @@ Future<T?> showGlassSheet<T>(BuildContext context, Widget Function(BuildContext)
       curve: Curves.easeOutCubic,
       reverseCurve: Curves.easeInCubic,
     ),
-    builder: (ctx) => Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
-      child: _Jelly(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * (full ? 0.92 : 0.85)),
-          child: Glass(
-            radius: 28,
-            blur: 26,
-            strength: 1.45,
-            margin: const EdgeInsets.fromLTRB(6, 0, 6, 6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(height: 7),
-                Container(
-                  width: 36,
-                  height: 4,
-                  decoration: BoxDecoration(color: ctx.isDark ? Colors.white30 : Colors.black26, borderRadius: BorderRadius.circular(2)),
-                ),
-                if (title != null) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-                    child: Text(
-                      title,
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: ctx.fg),
-                    ),
+    // katta oyna: orqa fonni o'qimaydigan shisha (ichida GIF/video o'ynasa ham har kadrda qayta hisoblanmaydi)
+    builder: (ctx) => PlainGlassScope(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+        child: _Jelly(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * (full ? 0.92 : 0.85)),
+            child: Glass(
+              radius: 28,
+              blur: 26,
+              strength: 1.45,
+              margin: const EdgeInsets.fromLTRB(6, 0, 6, 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 7),
+                  Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(color: ctx.isDark ? Colors.white30 : Colors.black26, borderRadius: BorderRadius.circular(2)),
                   ),
-                  Divider(height: 0.5, thickness: 0.5, color: ctx.hairline),
+                  if (title != null) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                      child: Text(
+                        title,
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: ctx.fg),
+                      ),
+                    ),
+                    Divider(height: 0.5, thickness: 0.5, color: ctx.hairline),
+                  ],
+                  Flexible(child: builder(ctx)),
                 ],
-                Flexible(child: builder(ctx)),
-              ],
+              ),
             ),
           ),
         ),

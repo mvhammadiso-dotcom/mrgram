@@ -63,6 +63,7 @@ class LiquidGlassStyle {
     return LiquidGlassStyle(
       glassThickness: 20,
       bezelWidth: 12,
+      blur: 0,
       tint: s.tint,
       innerShadow: s.innerShadow,
       innerShadowBlur: 7,
@@ -127,11 +128,11 @@ class LiquidGlassStyle {
   );
 }
 
-/// Haqiqiy suyuq shisha: orqa fon har kadrda qayta o'qilib sindiriladi. Chiroyli, lekin har bir
-/// shisha bo'lagi telefon GPU'sida alohida o'tish talab qiladi (120 Hz'da ilova sekinlashadi).
-/// Shuning uchun sukut bo'yicha o'chiq — sozlamalardan yoqiladi. O'chiq bo'lsa shisha orqa fonni
-/// o'qimaydi (gradient, yaltiroq qirra), lekin deyarli hech narsa sarflamaydi.
-final liquidGlassOn = ValueNotifier<bool>(false);
+/// Haqiqiy suyuq shisha: orqa fon shishada sinadi. Tez ishlashi uchun suzuvchi bo'laklar (menyu,
+/// yuqori tugmalar) bitta umumiy orqa fon nusxasidan foydalanadi — kadrda bir marta o'qiladi.
+/// Katta oynalar (pastdan chiqadigan) va kamera ustidagilar oddiy shisha bo'ladi.
+/// Sozlamalardan o'chirsa bo'ladi: unda shisha orqa fonni umuman o'qimaydi.
+final liquidGlassOn = ValueNotifier<bool>(true);
 
 /// Shu ostidagi shishalar doim oddiy: kamera yoki video ustida har kadrda qayta hisoblanmasin
 class PlainGlassScope extends InheritedWidget {
