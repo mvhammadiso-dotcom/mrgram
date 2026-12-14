@@ -22,5 +22,7 @@ jobs:
             curl -sS -o /tmp/m -w 'auth/me: HTTP %{http_code}, %{time_total}s\n' --max-time 60 "$URL/api/auth/me" || echo "auth/me: ulanib bo'lmadi"
             head -c 300 /tmp/m 2>/dev/null; echo
             curl -sS -o /dev/null -w 'web: HTTP %{http_code}, %{time_total}s\n' --max-time 60 "$URL/" || echo "web: ulanib bo'lmadi"
+            # rasmlar serverda bormi (faqat sonlar)
+            curl -sS --max-time 120 "$URL/api/app/media-health" || echo "media-health: ulanib bo'lmadi"; echo
             sleep 20
           done

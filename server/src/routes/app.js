@@ -102,5 +102,78 @@ r.get('/web', (_req, res) => {
   }
 });
 
+/**
+ * Media holati — faqat sonlar (nomlar, foydalanuvchilar ko'rsatilmaydi): profil rasmlari va oxirgi postlar
+ * fayllari serverda (diskda yoki bulutda) bormi, qaysi formatda. Webda rasm ko'rinmasa sababini topish uchun.
+ */
+let health = { at: 0, data: null, busy: null };
+function sniff(file) {
+  try {
+    const fd = fs.openSync(file, 'r');
+    const b = Buffer.alloc(16);
+    fs.readSync(fd, b, 0, 16, 0);
+    fs.closeSync(fd);
+    if (b[0] === 0xff && b[1] === 0xd8) return 'jpeg';
+    if (b.slice(0, 4).toString('hex') === '89504e47') return 'png';
+    if (b.slice(0, 4).toString() === 'RIFF' && b.slice(8, 12).toString() === 'WEBP') return 'webp';
+    if (b.slice(0, 3).toString() === 'GIF') return 'gif';
+    if (b.slice(4, 8).toString() === 'ftyp') return b.slice(8, 12).toString().trim() || 'ftyp';
+    return 'other';
+  } catch {
+    return 'unreadable';
+  }
+}
+async function mediaHealth() {
+  const { q } = require('../db');
+  const { MEDIA_DIR } = require('../config');
+  const { storage } = require('../storage');
+  const check = async (urls) => {
+    const out = { total: urls.length, disk: 0, cloud: 0, missing: 0, external: 0, cloudError: 0, ext: {}, bytes: {} };
+    for (const u of urls) {
+      if (!u.startsWith('/media/')) {
+        out.external++;
+        continue;
+      }
+      const name = path.basename(u);
+      const ext = path.extname(name).slice(1) || '-';
+      out.ext[ext] = (out.ext[ext] || 0) + 1;
+      const file = path.join(MEDIA_DIR, name);
+      if (fs.existsSync(file)) {
+        out.disk++;
+        const k = sniff(file);
+        out.bytes[k] = (out.bytes[k] || 0) + 1;
+        continue;
+      }
+      if (!storage.enabled) {
+        out.missing++;
+        continue;
+      }
+      try {
+        if (await storage.exists(`media/${name}`)) out.cloud++;
+        else out.missing++;
+      } catch {
+        out.cloudError++;
+      }
+    }
+    return out;
+  };
+  const avatars = q.all("SELECT avatar FROM users WHERE avatar<>'' ORDER BY id DESC LIMIT 300").map((x) => x.avatar);
+  const media = q.all('SELECT url FROM post_media ORDER BY post_id DESC LIMIT 200').map((x) => x.url);
+  return { at: Date.now(), storage: storage.enabled, avatars: await check(avatars), posts: await check(media) };
+}
+r.get('/media-health', async (_req, res) => {
+  if (health.data && Date.now() - health.at < 2 * 60 * 1000) return res.json(health.data);
+  try {
+    health.busy = health.busy || mediaHealth();
+    health.data = await health.busy;
+    health.at = Date.now();
+    res.json(health.data);
+  } catch (e) {
+    res.status(500).json({ error: String(e.message || e).slice(0, 200) });
+  } finally {
+    health.busy = null;
+  }
+});
+
 module.exports = r;
 module.exports._reset = () => { cache = { at: 0, data: null }; };
