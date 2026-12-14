@@ -170,6 +170,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       text: n.actor.username,
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
+                    if (n.actor.verified) verifiedSpan(),
                     TextSpan(text: ' ${_text(n)} '),
                     TextSpan(
                       text: timeAgo(context, n.createdAt),
@@ -222,10 +223,12 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                   style: TextStyle(color: context.fg, height: 1.3),
                   children: [
                     TextSpan(
-                      text: support ? 'Support ' : 'mrgram ',
+                      text: support ? 'Support' : 'mrgram',
                       style: const TextStyle(fontWeight: FontWeight.w700),
                     ),
-                    TextSpan(text: '${_text(n)} '),
+                    // rasmiy akkauntlar
+                    verifiedSpan(),
+                    TextSpan(text: ' ${_text(n)} '),
                     TextSpan(
                       text: timeAgo(context, n.createdAt),
                       style: TextStyle(color: context.fgMuted),

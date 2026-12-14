@@ -658,6 +658,9 @@ class Conversation {
   /// men yozdim, u hali so'rovni qabul qilmagan
   final bool pending;
 
+  /// shaxsiy chatdagi suhbatdosh tasdiqlanganmi (sarlavha yonida belgi uchun)
+  bool get titleVerified => !isGroup && members.length == 1 && members.first.verified;
+
   String get displayTitle {
     if (title.isNotEmpty) return title;
     if (members.isEmpty) return '—';

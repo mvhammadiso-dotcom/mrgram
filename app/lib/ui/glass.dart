@@ -4,7 +4,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/physics.dart' show SpringDescription, SpringSimulation;
-import 'package:flutter/services.dart' show TextInputFormatter;
+import 'package:flutter/services.dart' show HapticFeedback, TextInputFormatter;
 import 'package:cupertino_ui/cupertino_ui.dart' show CupertinoPageTransitionsBuilder;
 import 'package:material_ui/material_ui.dart';
 
@@ -769,8 +769,12 @@ class GlassTopBar extends StatelessWidget implements PreferredSizeWidget {
     this.large,
     this.titlePadding = const EdgeInsets.symmetric(horizontal: 16),
     this.center,
+    this.titleVerified = false,
   });
   final String? title;
+
+  /// sarlavha — tasdiqlangan akkaunt nomi (yonida belgi)
+  final bool titleVerified;
   final Widget? titleWidget;
   final Widget? leading;
   final List<Widget> actions;
@@ -824,10 +828,9 @@ class GlassTopBar extends StatelessWidget implements PreferredSizeWidget {
             widthFactor: 1,
             child:
                 titleWidget ??
-                Text(
+                NameBadge(
                   title!,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  verified: titleVerified,
                   style: TextStyle(
                     fontSize: big ? 20 : 17,
                     fontWeight: big ? FontWeight.w800 : FontWeight.w700,
@@ -1304,6 +1307,79 @@ class NetImage extends StatelessWidget {
 /// Avatar: story bo'lsa atrofida gradient halqa (ko'rilmagan) yoki kulrang (ko'rilgan).
 /// Halqa bo'lsa, avatar bosilganda shu odamning story'lari ochiladi (izoh, reels, chat, ro'yxatlar — hamma joyda);
 /// halqa bo'lmasa — [onTap] (odatda profil).
+/// Profil rasmi qo'yilmagan akkauntlar uchun standart avatar (shisha odamcha)
+const defaultAvatar = AssetImage('assets/default_avatar.webp');
+
+/// Profil rasmini kattalashtirib ko'rsatish (rasm bosib turilganda) — o'zimniki ham, boshqalarniki ham
+Future<void> showAvatarZoom(BuildContext context, User u) {
+  HapticFeedback.mediumImpact();
+  return Navigator.of(context, rootNavigator: true).push(
+    PageRouteBuilder<void>(
+      opaque: false,
+      barrierDismissible: true,
+      barrierColor: Colors.black.withValues(alpha: 0.35),
+      transitionDuration: const Duration(milliseconds: 260),
+      reverseTransitionDuration: const Duration(milliseconds: 180),
+      pageBuilder: (_, _, _) => _AvatarZoom(user: u),
+      transitionsBuilder: (_, a, _, child) {
+        final c = CurvedAnimation(parent: a, curve: Curves.easeOutBack, reverseCurve: Curves.easeInCubic);
+        return FadeTransition(
+          opacity: a,
+          child: ScaleTransition(scale: Tween(begin: 0.55, end: 1.0).animate(c), child: child),
+        );
+      },
+    ),
+  );
+}
+
+class _AvatarZoom extends StatelessWidget {
+  const _AvatarZoom({required this.user});
+  final User user;
+  @override
+  Widget build(BuildContext context) {
+    final side = math.min(MediaQuery.sizeOf(context).width * 0.78, 360.0);
+    return Material(
+      type: MaterialType.transparency,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => Navigator.pop(context),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: side,
+                  height: side,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    boxShadow: [BoxShadow(color: Color(0x66000000), blurRadius: 30, offset: Offset(0, 12))],
+                  ),
+                  child: ClipOval(
+                    child: user.avatar.isNotEmpty ? NetImage(user.avatar) : const Image(image: defaultAvatar, fit: BoxFit.cover),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                NameBadge(
+                  user.username,
+                  verified: user.verified,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    shadows: [Shadow(color: Color(0x99000000), blurRadius: 8)],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class Avatar extends StatelessWidget {
   const Avatar({
     super.key,
@@ -1351,22 +1427,8 @@ class Avatar extends StatelessWidget {
       child: SizedBox(
         width: photo,
         height: photo,
-        child: (u != null && u.avatar.isNotEmpty)
-            ? NetImage(u.avatar)
-            : Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: context.isDark ? const [Color(0xFF3A3A3C), Color(0xFF1C1C1E)] : const [Color(0xFFEDEDF0), Color(0xFFD8D8DD)],
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  (u?.username.isNotEmpty ?? false) ? u!.username[0].toUpperCase() : '?',
-                  style: TextStyle(color: context.isDark ? Colors.white : const Color(0xFF3A3A3C), fontWeight: FontWeight.w700, fontSize: photo * 0.42),
-                ),
-              ),
+        // rasm qo'ymaganlar uchun — mrgram'ning shisha avatari
+        child: (u != null && u.avatar.isNotEmpty) ? NetImage(u.avatar) : const Image(image: defaultAvatar, fit: BoxFit.cover, gaplessPlayback: true),
       ),
     );
     Widget w = inner;
@@ -1416,6 +1478,39 @@ class VerifiedBadge extends StatelessWidget {
     );
   }
 }
+
+/// Ism yonida tasdiqlangan belgisi — hamma joyda bir xil. Ism uzun bo'lsa qisqaradi, belgi doim ko'rinadi.
+class NameBadge extends StatelessWidget {
+  const NameBadge(this.text, {super.key, required this.verified, this.style, this.badgeSize, this.maxLines = 1, this.textAlign});
+  final String text;
+  final TextAlign? textAlign;
+  final bool verified;
+  final TextStyle? style;
+  final double? badgeSize;
+  final int maxLines;
+  @override
+  Widget build(BuildContext context) {
+    final t = Text(text, maxLines: maxLines, overflow: TextOverflow.ellipsis, style: style, textAlign: textAlign);
+    if (!verified) return t;
+    final fs = style?.fontSize ?? DefaultTextStyle.of(context).style.fontSize ?? 14;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: t),
+        VerifiedBadge(size: badgeSize ?? (fs * 0.95).clamp(10.0, 22.0)),
+      ],
+    );
+  }
+}
+
+/// Matn ichida (RichText) ismdan keyin qo'yiladigan tasdiqlangan belgisi
+InlineSpan verifiedSpan({double size = 13}) => WidgetSpan(
+  alignment: PlaceholderAlignment.middle,
+  child: Padding(
+    padding: const EdgeInsets.only(right: 1),
+    child: VerifiedBadge(size: size),
+  ),
+);
 
 /// Ko'rilmagan story halqasi: aralash rangli — mrgram'ning o'z sovuq "aurora" ranglari
 /// (zumrad → moviy → ko'k → binafsha). Ko'rilgani — rangsiz kulrang halqa.
@@ -1511,8 +1606,11 @@ class _Jelly extends StatelessWidget {
 
 /// Amallar ro'yxatidagi bitta qator. Ro'yxatda `null` — guruhlar orasidagi chiziq.
 class SheetAction {
-  const SheetAction(this.label, this.icon, this.onTap, {this.danger = false, this.subtitle, this.trailing, this.leading});
+  const SheetAction(this.label, this.icon, this.onTap, {this.danger = false, this.subtitle, this.trailing, this.leading, this.verified = false});
   final String label;
+
+  /// nom — tasdiqlangan akkaunt (yonida belgi)
+  final bool verified;
   final IconData icon;
   final VoidCallback onTap;
   final bool danger;
@@ -1549,10 +1647,10 @@ class _ActionRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
+                      NameBadge(
                         a.label,
+                        verified: a.verified,
                         maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 15, color: c, fontWeight: FontWeight.w500),
                       ),
                       if (a.subtitle != null)

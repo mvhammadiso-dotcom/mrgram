@@ -245,8 +245,14 @@ function pushClear(uid, convId) {
   }
 }
 
+/** Bildirishnomadagi ism: tasdiqlangan akkauntda yonida ✓ */
+function shownName(u) {
+  if (!u) return '';
+  return u.verified ? `${u.username} ✓` : u.username;
+}
+
 function pushNotification(userId, n, actor) {
-  const name = actor ? actor.username : '';
+  const name = shownName(actor);
   sendToUser(userId, (lang) => ({ title: 'mrgram', body: notificationBody(lang, name, n.type, n.text) }), {
     // Support javobi — Xabarlar'dagi Support oynasi; tasdiqlash — tasdiqlash sahifasi
     payload: n.type === 'support_reply' ? 'support' : n.type.startsWith('verify_') ? 'verify' : 'notifications',
@@ -256,7 +262,7 @@ function pushNotification(userId, n, actor) {
 }
 
 function pushMessage(userId, conv, msg, sender, opts = {}) {
-  const name = sender ? sender.username : '';
+  const name = shownName(sender);
   const title = conv.title || name || 'mrgram';
   const prefix = conv.is_group && name ? `${name}: ` : '';
   sendToUser(userId, (lang) => ({ title, body: prefix + messageBody(lang, msg), plain: messageBody(lang, msg) }), {

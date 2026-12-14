@@ -116,7 +116,10 @@ class _KeepHeroState extends State<KeepHero> {
 
 /// Matndagi #hashtag va @mention'larni bosiladigan qiladi
 class RichCaption extends StatefulWidget {
-  const RichCaption({super.key, required this.text, this.username, this.maxLines, this.style});
+  const RichCaption({super.key, required this.text, this.username, this.maxLines, this.style, this.verified = false});
+
+  /// muallif tasdiqlangan — nomidan keyin belgi
+  final bool verified;
   final String text;
   final String? username;
   final int? maxLines;
@@ -176,11 +179,12 @@ class _RichCaptionState extends State<RichCaption> {
     if (widget.username != null) {
       spans.add(
         TextSpan(
-          text: '${widget.username} ',
+          text: widget.verified ? widget.username : '${widget.username} ',
           style: base.copyWith(fontWeight: FontWeight.w700),
           recognizer: _tap(() => openProfile(context, widget.username!)),
         ),
       );
+      if (widget.verified) spans.addAll([verifiedSpan(size: (base.fontSize ?? 14) * 0.9), const TextSpan(text: ' ')]);
     }
     var last = 0;
     for (final m in _tokenRe.allMatches(widget.text)) {

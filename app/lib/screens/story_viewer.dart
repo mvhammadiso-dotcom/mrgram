@@ -262,6 +262,7 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
           () => pick = u.username,
           leading: Avatar(user: u, size: 34, ring: 'none'),
           subtitle: u.name.isEmpty ? null : u.name,
+          verified: u.verified,
         ),
     ]);
     final name = pick;
@@ -769,12 +770,13 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
                             Row(
                               children: [
                                 Flexible(
-                                  child: Text(
+                                  child: NameBadge(
                                     g.title ??
                                         (s.collabs.isEmpty
                                             ? g.user.username
                                             : '${g.user.username} ${context.t('and_word')} ${s.collabs.length == 1 ? s.collabs.first.username : '${s.collabs.length}'}'),
-                                    overflow: TextOverflow.ellipsis,
+                                    // highlight nomida emas, faqat akkaunt nomida
+                                    verified: g.title == null && s.collabs.isEmpty && g.user.verified,
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontWeight: FontWeight.w700,
@@ -912,10 +914,9 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
                       const SizedBox(width: 6),
                       ConstrainedBox(
                         constraints: BoxConstraints(maxWidth: width * 0.5),
-                        child: Text(
+                        child: NameBadge(
                           s.post!.user.username,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          verified: s.post!.user.verified,
                           style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                         ),
                       ),

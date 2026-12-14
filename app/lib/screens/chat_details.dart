@@ -292,8 +292,9 @@ class _ChatDetailsScreenState extends State<ChatDetailsScreen> {
             for (final (u, nick) in people)
               ListTile(
                 leading: Avatar(user: u, size: 40, ring: 'none', openStory: false),
-                title: Text(
+                title: NameBadge(
                   nick.isNotEmpty ? nick : u.displayName,
+                  verified: u.verified,
                   style: TextStyle(fontWeight: FontWeight.w600, color: ctx.fg),
                 ),
                 subtitle: Text(nick.isNotEmpty ? u.username : ctx.t('set_nickname'), style: TextStyle(color: ctx.fgMuted)),
@@ -541,9 +542,12 @@ class _ChatDetailsScreenState extends State<ChatDetailsScreen> {
                         child: Icon(Icons.group_rounded, size: 40, color: context.fg),
                       ),
                     const SizedBox(height: 10),
-                    Text(
+                    NameBadge(
                       u?.chatName ?? _c.displayTitle,
+                      verified: u?.verified ?? false,
+                      maxLines: 2,
                       textAlign: TextAlign.center,
+                      badgeSize: 19,
                       style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: context.fg),
                     ),
                     Text(
@@ -780,8 +784,9 @@ class _ChatSearchScreenState extends State<ChatSearchScreen> {
                 final at = term.isEmpty ? -1 : text.toLowerCase().indexOf(term);
                 return ListTile(
                   leading: u == null ? null : Avatar(user: u, size: 40, ring: 'none', openStory: false),
-                  title: Text(
+                  title: NameBadge(
                     m.userId == me.id ? context.t('you') : (u?.chatName ?? ''),
+                    verified: m.userId != me.id && (u?.verified ?? false),
                     style: TextStyle(fontWeight: FontWeight.w700, color: context.fg),
                   ),
                   subtitle: Text.rich(

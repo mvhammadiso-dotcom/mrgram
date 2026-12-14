@@ -386,17 +386,26 @@ class _StoryBubble extends StatelessWidget {
             const SizedBox(height: 6),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.15),
-                style: TextStyle(
-                  fontSize: 12,
-                  color: ring == 'seen' ? context.fgMuted : context.fg,
-                  fontWeight: ring == 'unseen' ? FontWeight.w600 : FontWeight.w400,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.15),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: ring == 'seen' ? context.fgMuted : context.fg,
+                        fontWeight: ring == 'unseen' ? FontWeight.w600 : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                  // o'zimning "Sizning story" yozuvida emas
+                  if (!add && user.verified) const VerifiedBadge(size: 11),
+                ],
               ),
             ),
           ],
@@ -474,10 +483,9 @@ class _SuggestionsRow extends StatelessWidget {
                       children: [
                         Avatar(user: u, size: 64, onTap: () => openProfile(context, u.username)),
                         const SizedBox(height: 8),
-                        Text(
+                        NameBadge(
                           u.username,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+                          verified: u.verified,
                           style: TextStyle(fontWeight: FontWeight.w700, color: context.fg),
                         ),
                         Text(

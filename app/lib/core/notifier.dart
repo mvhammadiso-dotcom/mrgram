@@ -124,7 +124,9 @@ class Notifier {
   // ----- matnlar -----
 
   static String notificationText(String lang, Json n) {
-    final actor = '${(n['actor'] as Map?)?['username'] ?? ''}';
+    final a = n['actor'] as Map?;
+    // tasdiqlangan akkaunt — ism yonida ✓
+    final actor = '${a?['username'] ?? ''}${a?['verified'] == true ? ' ✓' : ''}';
     final type = '${n['type']}';
     var s = '$actor ${tr(lang, 'n_$type')}';
     final text = '${n['text'] ?? ''}';

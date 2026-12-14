@@ -40,7 +40,7 @@ function systemNotify(userId, type, text = '') {
   const r = q.run('INSERT INTO notifications(user_id,actor_id,type,text,created_at) VALUES(?,?,?,?,?)', userId, actor, type, String(text).slice(0, 500), now());
   const n = q.get('SELECT * FROM notifications WHERE id=?', r.lastInsertRowid);
   push(userId, 'notification', serializeNotification(userId, n));
-  pushes.pushNotification(userId, n, q.get('SELECT id, username, avatar FROM users WHERE id=?', actor));
+  pushes.pushNotification(userId, n, q.get('SELECT id, username, avatar, verified FROM users WHERE id=?', actor));
 }
 
 /**

@@ -354,7 +354,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Widget _avatar(User u) {
     final ring = u.story != 'none';
-    final av = Avatar(user: u, size: 76, openStory: false, onTap: ring ? _openStory : (_isMe ? _addStory : null));
+    // bosib turilsa — rasm kattalashib ko'rinadi (o'zimniki ham, boshqalarniki ham)
+    final av = GestureDetector(
+      onLongPress: () => showAvatarZoom(context, u),
+      child: Avatar(user: u, size: 76, openStory: false, onTap: ring ? _openStory : (_isMe ? _addStory : null)),
+    );
     if (!_hasBubble(u)) return _avatarCore(u, av);
     // pufak avatar ustida (bosiladigan joyi ham Stack ichida bo'lishi uchun avatar pastga suriladi)
     return Stack(

@@ -866,8 +866,9 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
                                   children: [
                                     Avatar(user: u, size: 28, ring: 'none'),
                                     const SizedBox(width: 6),
-                                    Text(
+                                    NameBadge(
                                       u.username,
+                                      verified: u.verified,
                                       style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
                                     ),
                                   ],

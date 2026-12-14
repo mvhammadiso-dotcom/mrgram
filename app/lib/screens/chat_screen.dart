@@ -686,10 +686,9 @@ class _ChatScreenState extends State<ChatScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
+                      NameBadge(
                         _conv.displayTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        verified: _conv.titleVerified,
                         style: TextStyle(fontWeight: FontWeight.w700, color: context.fg),
                       ),
                       if (_otherTyping != null)
@@ -1148,10 +1147,9 @@ class _ForwardSheetState extends State<_ForwardSheet> {
                               child: Icon(Icons.group_rounded, color: context.fg),
                             )
                           : Avatar(user: c.members.first, size: 44, ring: 'none'),
-                      title: Text(
+                      title: NameBadge(
                         c.displayTitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        verified: c.titleVerified,
                         style: TextStyle(color: context.fg, fontWeight: FontWeight.w600),
                       ),
                       trailing: AnimatedSwitcher(
@@ -1193,8 +1191,10 @@ class _ChatHeader extends StatelessWidget {
         children: [
           Avatar(user: user, size: 76),
           const SizedBox(height: 10),
-          Text(
+          NameBadge(
             user.displayName,
+            verified: user.verified,
+            badgeSize: 17,
             style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: context.fg),
           ),
           Text('${user.username} · mrgram', style: TextStyle(color: context.fgMuted)),
@@ -1472,10 +1472,9 @@ class _BubbleState extends State<_Bubble> {
                                 Avatar(user: p.user, size: 26, ring: 'none'),
                                 const SizedBox(width: 8),
                                 Flexible(
-                                  child: Text(
+                                  child: NameBadge(
                                     p.user.username,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                                    verified: p.user.verified,
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w700,
                                       color: Colors.white,
@@ -1524,7 +1523,7 @@ class _BubbleState extends State<_Bubble> {
                   if (p.caption.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-                      child: RichCaption(text: p.caption, username: p.user.username, maxLines: 2),
+                      child: RichCaption(text: p.caption, username: p.user.username, verified: p.user.verified, maxLines: 2),
                     ),
                 ],
               ),
@@ -1614,7 +1613,11 @@ class _BubbleState extends State<_Bubble> {
                   if (widget.sender != null)
                     Padding(
                       padding: const EdgeInsets.only(left: 12, bottom: 2, top: 6),
-                      child: Text(widget.sender!.username, style: TextStyle(fontSize: 12, color: context.fgMuted)),
+                      child: NameBadge(
+                        widget.sender!.username,
+                        verified: widget.sender!.verified,
+                        style: TextStyle(fontSize: 12, color: context.fgMuted),
+                      ),
                     ),
                   if (reply != null)
                     Container(

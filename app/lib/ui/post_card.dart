@@ -417,13 +417,14 @@ class _PostCardState extends State<PostCard> {
                               text: p.likedBy!.username,
                               style: const TextStyle(fontWeight: FontWeight.w700),
                             ),
+                            if (p.likedBy!.verified) verifiedSpan(size: 12),
                             TextSpan(text: ' ${context.t('and_others')} ${context.t('liked_by')}'),
                           ],
                         ),
                       ),
                     ),
                   ),
-                if (p.caption.isNotEmpty) RichCaption(text: p.caption, username: p.user.username, maxLines: 2),
+                if (p.caption.isNotEmpty) RichCaption(text: p.caption, username: p.user.username, verified: p.user.verified, maxLines: 2),
                 if (p.commentCount > 0 && !p.commentsOff)
                   GestureDetector(
                     onTap: _comments,

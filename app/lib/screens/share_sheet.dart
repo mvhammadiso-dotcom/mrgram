@@ -168,11 +168,12 @@ class _ShareViewState extends State<_ShareView> {
                         ],
                       ),
                       const SizedBox(height: 6),
-                      Text(
+                      NameBadge(
                         u.displayName,
+                        verified: u.verified,
                         maxLines: 2,
                         textAlign: TextAlign.center,
-                        overflow: TextOverflow.ellipsis,
+                        badgeSize: 12,
                         style: TextStyle(fontSize: 12, color: context.fg),
                       ),
                     ],

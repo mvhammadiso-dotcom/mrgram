@@ -286,7 +286,7 @@ class AppState extends ChangeNotifier {
       'payload': 'notifications',
       'tag': 'n$id',
       'nid': '$id',
-      'sender': '${actor['username'] ?? ''}',
+      'sender': '${actor['username'] ?? ''}${actor['verified'] == true ? ' ✓' : ''}',
       'avatar': Api.instance.media('${actor['avatar'] ?? ''}'),
     });
     if (!shown) await Notifier.instance.show(id: id, title: 'mrgram', body: body, payload: 'notifications', lang: lang);
@@ -297,7 +297,7 @@ class AppState extends ChangeNotifier {
       (u) => (u['id'] as num).toInt() == (m['userId'] as num?)?.toInt(),
       orElse: () => <String, dynamic>{},
     );
-    final sender = '${from['username'] ?? ''}';
+    final sender = '${from['username'] ?? ''}${from['verified'] == true ? ' ✓' : ''}';
     final group = c['isGroup'] == true;
     final title = '${c['title'] ?? ''}'.isNotEmpty ? '${c['title']}' : (sender.isEmpty ? 'mrgram' : sender);
     final text = Notifier.messageText(lang, m);

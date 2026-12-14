@@ -850,8 +850,9 @@ class _SignupScreenState extends State<SignupScreen> {
             ListTile(
               onTap: () => setState(() => _picked.contains(u.id) ? _picked.remove(u.id) : _picked.add(u.id)),
               leading: Avatar(user: u, size: 44, ring: 'none'),
-              title: Text(
+              title: NameBadge(
                 u.username,
+                verified: u.verified,
                 style: TextStyle(color: context.fg, fontWeight: FontWeight.w700),
               ),
               subtitle: u.name.isEmpty ? null : Text(u.name, style: TextStyle(color: context.fgMuted, fontSize: 12.5)),

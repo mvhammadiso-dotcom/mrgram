@@ -324,7 +324,7 @@ class _CommentsViewState extends State<CommentsView> {
                               Avatar(user: p.user, size: 36),
                               const SizedBox(width: 10),
                               Expanded(
-                                child: RichCaption(text: p.caption, username: p.user.username),
+                                child: RichCaption(text: p.caption, username: p.user.username, verified: p.user.verified),
                               ),
                             ],
                           ),

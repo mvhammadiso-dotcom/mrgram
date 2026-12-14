@@ -53,6 +53,7 @@ void openAuthors(BuildContext context, Post p) {
         () => openProfile(context, u.username),
         leading: Avatar(user: u, size: 34, ring: 'none'),
         subtitle: u.name.isEmpty ? null : u.name,
+        verified: u.verified,
       ),
   ]);
 }
@@ -203,6 +204,7 @@ Future<void> showReposters(BuildContext context, Post p) async {
         () => openProfile(context, u.username),
         leading: Avatar(user: u, size: 34),
         subtitle: u.name.isEmpty ? null : u.name,
+        verified: u.verified,
       ),
   ]);
 }

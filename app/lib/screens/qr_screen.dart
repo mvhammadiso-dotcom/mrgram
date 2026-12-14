@@ -242,15 +242,23 @@ class _QrCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 18),
-          ShaderMask(
-            blendMode: BlendMode.srcIn,
-            shaderCallback: (r) => LinearGradient(colors: [colors[0], colors[2], colors[3]]).createShader(r),
-            child: Text(
-              '@${user.username}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: -0.3),
-            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: ShaderMask(
+                  blendMode: BlendMode.srcIn,
+                  shaderCallback: (r) => LinearGradient(colors: [colors[0], colors[2], colors[3]]).createShader(r),
+                  child: Text(
+                    '@${user.username}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, letterSpacing: -0.3),
+                  ),
+                ),
+              ),
+              if (user.verified) const VerifiedBadge(size: 20),
+            ],
           ),
           const SizedBox(height: 4),
           const Text(

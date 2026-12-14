@@ -280,10 +280,10 @@ class _NoteTile extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 4),
-            Text(
+            NameBadge(
               label ?? user.username,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+              verified: label == null && user.verified,
+              badgeSize: 11,
               style: TextStyle(fontSize: 12, color: label != null ? context.fgMuted : context.fg),
             ),
           ],
@@ -386,8 +386,9 @@ class _NoteSheetState extends State<_NoteSheet> {
               child: NoteAvatar(user: n.user, gif: n.gifUrl, size: 96),
             ),
             const SizedBox(height: 10),
-            Text(
+            NameBadge(
               _mine ? context.t('your_note') : n.user.displayName,
+              verified: !_mine && n.user.verified,
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: context.fg),
             ),
             const SizedBox(height: 2),

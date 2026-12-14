@@ -275,6 +275,7 @@ class _InboxScreenState extends State<InboxScreen> {
       extendBodyBehindAppBar: true,
       appBar: GlassTopBar(
         title: _searching ? null : me.username,
+        titleVerified: me.verified,
         titleWidget: _searching
             ? SizedBox(
                 width: double.infinity,
@@ -467,10 +468,9 @@ class _ConvTile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  NameBadge(
                     c.displayTitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    verified: c.titleVerified,
                     style: TextStyle(fontWeight: bold ? FontWeight.w800 : FontWeight.w600, color: context.fg),
                   ),
                   const SizedBox(height: 2),

@@ -87,6 +87,7 @@ dev_dependencies:
 flutter:
   assets:
     - assets/icon.png
+    - assets/default_avatar.webp
   shaders:
     - assets/shaders/liquid_glass.frag
 

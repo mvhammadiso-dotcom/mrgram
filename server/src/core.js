@@ -394,7 +394,7 @@ function notify(userId, actorId, type, extra = {}) {
   const n = q.get('SELECT * FROM notifications WHERE id=?', r.lastInsertRowid);
   push(userId, 'notification', serializeNotification(userId, n));
   // ilova yopiq bo'lsa ham telefonga
-  const actor = q.get('SELECT id, username, avatar FROM users WHERE id=?', actorId);
+  const actor = q.get('SELECT id, username, avatar, verified FROM users WHERE id=?', actorId);
   pushes.pushNotification(userId, n, actor);
 }
 function unnotify(userId, actorId, type, extra = {}) {
