@@ -429,6 +429,17 @@ test("reels: qiziqishga qarab saralash, ko'rilganlar oxirida, 'qiziq emas'", asy
   assert.ok(ids.indexOf(cat2.id) < ids.indexOf(cat1.id), "ko'rilgan video oxiroqda");
   const again = await api('GET', '/api/posts/reels?seed=1', viewer.token);
   assert.deepEqual(again.posts.map((p) => p.id), ids, 'bir xil seed — bir xil tartib');
+
+  // ko'rishlar soni: bir odam necha marta ko'rsa ham 1, muallif va faqat "qiziq emas" hisoblanmaydi
+  await api('POST', `/api/posts/${cat1.id}/view`, viewer.token, { ms: 3000 });
+  await api('POST', `/api/posts/${cat1.id}/view`, viewer.token, { ms: 3000 });
+  await api('POST', `/api/posts/${cat1.id}/view`, cat.token, { ms: 3000 });
+  await api('POST', `/api/posts/${cat2.id}/interest`, viewer.token, { value: 1 });
+  const v1 = (await api('GET', `/api/posts/${cat1.id}`, cat.token)).post;
+  assert.equal(v1.viewCount, 1, JSON.stringify(v1));
+  await api('POST', `/api/posts/${cat1.id}/view`, car.token, { ms: 3000 });
+  assert.equal((await api('GET', `/api/posts/${cat1.id}`, cat.token)).post.viewCount, 2);
+  assert.equal((await api('GET', `/api/posts/${cat2.id}`, cat.token)).post.viewCount, 0);
 });
 
 test('kirilgan qurilmalar: ro\'yxat va boshqa qurilmadan chiqarish', async () => {

@@ -217,7 +217,7 @@ function serializePost(viewer, p) {
             (SELECT COUNT(*) FROM comments WHERE post_id=? AND hidden=0) AS comments,
             EXISTS(SELECT 1 FROM likes WHERE post_id=? AND user_id=?) AS liked,
             EXISTS(SELECT 1 FROM saves WHERE post_id=? AND user_id=?) AS saved,
-            (SELECT COALESCE(SUM(count),0) FROM post_views WHERE post_id=? AND user_id<>?) AS views,
+            (SELECT COUNT(*) FROM post_views WHERE post_id=? AND user_id<>? AND count>0) AS views,
             (SELECT COUNT(*) FROM messages WHERE post_id=? AND kind='post' AND deleted=0)
               + (SELECT COUNT(*) FROM stories WHERE post_id=?) AS shares`,
     p.id, p.id, p.id, viewer, p.id, viewer, p.id, p.user_id, p.id, p.id,
