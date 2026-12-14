@@ -248,6 +248,7 @@ class Post {
     required this.createdAt,
     this.repostCount = 0,
     this.feedTs = 0,
+    this.suggested = false,
     this.reposted = false,
     this.repostedBy = const [],
     this.collabs = const [],
@@ -262,6 +263,9 @@ class Post {
 
   /// Lentadagi o'rni: post vaqti yoki obuna bo'lganim repost qilgan vaqt (sahifalash uchun)
   final int feedTs;
+
+  /// Lentadagi tavsiya video (obuna bo'linmagan akkauntdan)
+  final bool suggested;
   bool reposted;
   List<User> repostedBy;
 
@@ -315,6 +319,7 @@ class Post {
     createdAt: _i(j['createdAt']),
     repostCount: _i(j['repostCount']),
     feedTs: _i(j['feedTs']),
+    suggested: _b(j['suggested']),
     reposted: _b(j['reposted']),
     repostedBy: _l(j['repostedBy']).map(User.fromJson).toList(),
     collabs: _l(j['collabs']).map(User.fromJson).toList(),

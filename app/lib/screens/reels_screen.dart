@@ -27,13 +27,13 @@ class ReelsScreen extends StatefulWidget {
   /// To'rdan ochilganda kattalashish animatsiyasi uchun
   final String? heroTag;
   @override
-  State<ReelsScreen> createState() => _ReelsScreenState();
+  State<ReelsScreen> createState() => ReelsScreenState();
 }
 
 /// Videoni oxirigacha ko'rgach keyingisiga avtomatik o'tish
 final reelsAutoScroll = ValueNotifier<bool>(false);
 
-class _ReelsScreenState extends State<ReelsScreen> {
+class ReelsScreenState extends State<ReelsScreen> {
   /// ikki barmoq bilan kattalashtirilayotganda sahifa almashmaydi
   bool _zooming = false;
   final List<Post> _reels = [];
@@ -45,6 +45,16 @@ class _ReelsScreenState extends State<ReelsScreen> {
   bool _loadingMore = false;
   String _seed = '';
   final _rnd = math.Random();
+
+  /// 'for_you' — ko'rganlariga o'xshash; 'fresh' — qiziqishdan qat'i nazar ko'rilmaganlar
+  String _mode = 'for_you';
+  String? _pendingMode;
+  int _loadId = 0;
+
+  /// Shu safar ekranda ko'rsatilgan videolar — yangilaganda ular oxirga suriladi
+  /// (oxirigacha ko'rilmagan bo'lsa ham bir xil video tepada qolmasin)
+  final _shown = <int>{};
+  final _refreshKey = GlobalKey<RefreshIndicatorState>();
 
   bool get _isTab => widget.tabIndex != null;
 
@@ -82,17 +92,37 @@ class _ReelsScreenState extends State<ReelsScreen> {
     super.dispose();
   }
 
+  /// Pastki menyudagi Reels tugmasi: bir marta bosilsa — ko'rganlariga o'xshash yangi tavsiyalar,
+  /// bosib turilsa ([fresh]) — qiziqishlardan qat'i nazar hali ko'rilmagan videolar
+  void refresh({bool fresh = false}) {
+    if (!_isTab) return;
+    _pendingMode = fresh ? 'fresh' : 'for_you';
+    if (fresh) toast(context, context.t('reels_fresh'));
+    final ind = _refreshKey.currentState;
+    if (ind != null && !_loading) {
+      ind.show();
+    } else {
+      _load();
+    }
+  }
+
   /// Yangi tavsiyalar to'plami (yangi seed — boshqa tartib)
   Future<void> _load() async {
+    _mode = _pendingMode ?? 'for_you';
+    _pendingMode = null;
     _seed = '${DateTime.now().millisecondsSinceEpoch}${_rnd.nextInt(999)}';
+    final id = ++_loadId;
     try {
-      final r = await Api.instance.get('/posts/reels', {'seed': _seed, 'offset': 0});
+      final r = await Api.instance.get('/posts/reels', {'seed': _seed, 'offset': 0, 'mode': _mode});
       final list = (r['posts'] as List).cast<Json>().map(Post.fromJson).toList();
-      if (!mounted) return;
+      // eskiroq so'rov kech qaytsa, yangisining ustiga yozmaydi
+      if (!mounted || id != _loadId) return;
+      if (_isTab && _reels.isNotEmpty) _shown.add(_reels[_index.clamp(0, _reels.length - 1)].id);
+      final fresh = [...list.where((p) => !_shown.contains(p.id)), ...list.where((p) => _shown.contains(p.id))];
       setState(() {
         _reels
           ..clear()
-          ..addAll(list);
+          ..addAll(fresh);
         _more = r['more'] == true;
         _loading = false;
         _index = 0;
@@ -116,7 +146,9 @@ class _ReelsScreenState extends State<ReelsScreen> {
     _loadingMore = true;
     var added = 0;
     try {
-      final r = await Api.instance.get('/posts/reels', {'seed': _seed, 'offset': _reels.length});
+      final id = _loadId;
+      final r = await Api.instance.get('/posts/reels', {'seed': _seed, 'offset': _reels.length, 'mode': _mode});
+      if (id != _loadId) return;
       final list = (r['posts'] as List).cast<Json>().map(Post.fromJson).toList();
       if (mounted) {
         setState(() {
@@ -202,6 +234,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
                     )
                   else
                     RefreshIndicator(
+                      key: _refreshKey,
                       // birinchi videoda pastga tortilsa — yangi tavsiyalar
                       onRefresh: _isTab ? _load : () async {},
                       notificationPredicate: (n) => _isTab && n.depth == 0,
@@ -214,6 +247,7 @@ class _ReelsScreenState extends State<ReelsScreen> {
                         physics: _zooming ? const NeverScrollableScrollPhysics() : const PageScrollPhysics(parent: ClampingScrollPhysics()),
                         itemCount: _reels.length,
                         onPageChanged: (i) {
+                          if (_isTab && _index < _reels.length) _shown.add(_reels[_index].id);
                           setState(() => _index = i);
                           _preloadAhead();
                         },

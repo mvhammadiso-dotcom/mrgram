@@ -30,6 +30,14 @@ class FeedScreenState extends State<FeedScreen> {
   int _seenVersion = -1;
   int _activeIndex = 0;
 
+  /// Tavsiya videolar: har pastga tortishda yangi seed — boshqa videolar. Sahifalash: obunalar
+  /// kursori (_cursor/_cid) va shu paytgacha olingan tavsiyalar soni (_sug)
+  String _seed = '';
+  int _since = 0;
+  int _sug = 0;
+  int _cursor = 0;
+  int _cid = 0;
+
   /// Har bir post kartasining kaliti — ekrandagi haqiqiy o'rnini o'lchash uchun
   final Map<int, GlobalKey> _cardKeys = {};
   bool _pickScheduled = false;
@@ -38,8 +46,11 @@ class FeedScreenState extends State<FeedScreen> {
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    _restore();
-    _load();
+    // diskdagi lenta avval qo'yiladi: undagi eng yangi post bilan solishtirib, obunalarda yangi
+    // narsa bo'lmasa tepaga yangi tavsiya video chiqadi
+    _restore().whenComplete(() {
+      if (mounted) _load(fresh: true);
+    });
   }
 
   String? get _diskKey {
@@ -66,11 +77,27 @@ class FeedScreenState extends State<FeedScreen> {
         ..addAll(posts);
       _tray = (tray['tray'] as List).cast<Json>().map(StoryGroup.fromJson).toList();
       _suggest = (suggest['users'] as List).cast<Json>().map(User.fromJson).toList();
-      _more = posts.length >= 15;
+      _readPaging(feed, posts);
       _loading = false;
       _error = null;
       _activeIndex = 0;
     });
+  }
+
+  /// Server javobidagi sahifalash ma'lumoti (eski server: faqat postlar soni)
+  void _readPaging(Json feed, List<Post> posts) {
+    if (feed['more'] is bool) {
+      _more = feed['more'] == true;
+      _cursor = (feed['cursor'] as num?)?.toInt() ?? 0;
+      _cid = (feed['cid'] as num?)?.toInt() ?? 0;
+      _sug = (feed['sug'] as num?)?.toInt() ?? 0;
+    } else {
+      _more = posts.length >= 15;
+      final own = posts.where((p) => !p.suggested);
+      _cursor = own.isEmpty ? 0 : own.last.feedTs;
+      _cid = own.isEmpty ? 0 : own.last.id;
+      _sug = 0;
+    }
   }
 
   AppState? _app;
@@ -143,9 +170,21 @@ class FeedScreenState extends State<FeedScreen> {
     if (best >= 0 && best != _activeIndex) setState(() => _activeIndex = best);
   }
 
-  Future<void> _load() async {
+  /// [fresh] — pastga tortilganda: yangi seed, ya'ni yangi tavsiya videolar. Obunalarda yangi post
+  /// bo'lmasa server tepaga ko'rilmagan tavsiya videoni qo'yadi. Boshqa paytlarda (story'dan
+  /// qaytish, post qo'shish) tavsiyalar o'zgarmaydi — lentadagi joy yo'qolmaydi.
+  Future<void> _load({bool fresh = false}) async {
+    if (fresh || _seed.isEmpty) {
+      _seed = '${DateTime.now().millisecondsSinceEpoch}';
+      final own = _posts.where((p) => !p.suggested);
+      _since = own.isEmpty ? 0 : own.map((p) => p.feedTs).reduce((a, b) => a > b ? a : b);
+    }
     try {
-      final results = await Future.wait([Api.instance.get('/posts/feed'), Api.instance.get('/stories/tray'), Api.instance.get('/users/suggestions')]);
+      final results = await Future.wait([
+        Api.instance.get('/posts/feed', {'seed': _seed, if (_since > 0) 'since': _since}),
+        Api.instance.get('/stories/tray'),
+        Api.instance.get('/users/suggestions'),
+      ]);
       if (!mounted) return;
       _apply(results[0], results[1], results[2]);
       final key = _diskKey;
@@ -171,15 +210,14 @@ class FeedScreenState extends State<FeedScreen> {
     if (!_more || _loadingMore || _posts.isEmpty) return;
     _loadingMore = true;
     try {
-      final last = _posts.last;
-      // repost qilinganlar ham lentada: tartib post yoki repost vaqtiga qarab
-      final r = await Api.instance.get('/posts/feed', last.feedTs > 0 ? {'cursor': last.feedTs, 'cid': last.id} : {'before': last.id});
+      // repost qilinganlar ham lentada: tartib post yoki repost vaqtiga qarab; orada tavsiya videolar
+      final r = await Api.instance.get('/posts/feed', {'seed': _seed, 'cursor': _cursor, 'cid': _cid, 'sug': _sug});
       final posts = (r['posts'] as List).cast<Json>().map(Post.fromJson).toList();
       if (mounted) {
         setState(() {
           final have = _posts.map((p) => p.id).toSet();
           _posts.addAll(posts.where((p) => !have.contains(p.id)));
-          _more = posts.length >= 15;
+          _readPaging(r, posts);
         });
       }
     } catch (_) {
@@ -231,7 +269,7 @@ class FeedScreenState extends State<FeedScreen> {
   Widget _body(BuildContext context, AppState s, User me, bool hasMine) {
     return RefreshIndicator(
       edgeOffset: topInset(context),
-      onRefresh: _load,
+      onRefresh: () => _load(fresh: true),
       child: CustomScrollView(
         controller: _scroll,
         physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
@@ -298,16 +336,17 @@ class FeedScreenState extends State<FeedScreen> {
                     onDeleted: () => setState(() => _posts.removeWhere((x) => x.id == p.id)),
                   ),
                 );
+                final item = p.suggested ? Column(mainAxisSize: MainAxisSize.min, children: [const _SuggestedLabel(), card]) : card;
                 // 3-postdan keyin tavsiyalar
                 if (i == 2 && _suggest.isNotEmpty) {
                   return Column(
                     children: [
-                      card,
+                      item,
                       _SuggestionsRow(users: _suggest),
                     ],
                   );
                 }
-                return card;
+                return item;
               }, childCount: _posts.length),
             ),
             if (_posts.isNotEmpty && !_more)
@@ -511,3 +550,24 @@ class _SuggestionsRow extends StatelessWidget {
 
 /// Lentadagi "+" tugmasi uchun tez kirish
 Future<void> openStoryCreate(BuildContext context) => openCreate(context, initialMode: CreateMode.story);
+
+/// Tavsiya video kartasi ustidagi kichik yozuv
+class _SuggestedLabel extends StatelessWidget {
+  const _SuggestedLabel();
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+      child: Row(
+        children: [
+          Icon(Icons.auto_awesome_rounded, size: 15, color: context.fgMuted),
+          const SizedBox(width: 6),
+          Text(
+            context.t('suggested_for_you'),
+            style: TextStyle(color: context.fgMuted, fontSize: 12.5, fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    );
+  }
+}

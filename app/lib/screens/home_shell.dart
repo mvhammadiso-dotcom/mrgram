@@ -44,6 +44,7 @@ class HomeShellState extends State<HomeShell> {
   static const profileTab = _profile;
   int _tab = _feed;
   final _feedKey = GlobalKey<FeedScreenState>();
+  final _reelsKey = GlobalKey<ReelsScreenState>();
   final _navKeys = List.generate(5, (_) => GlobalKey<NavigatorState>());
 
   /// Har bo'limning hero boshqaruvchisi bir marta yaratiladi (har qayta qurishda yangisi emas)
@@ -172,6 +173,9 @@ class HomeShellState extends State<HomeShell> {
         nav.popUntil((r) => r.isFirst);
       } else if (i == _feed) {
         _feedKey.currentState?.scrollToTop();
+      } else if (i == _reels) {
+        // Reels'da turib yana bosilsa — ko'rganlariga o'xshash yangi videolar
+        _reelsKey.currentState?.refresh();
       }
       return;
     }
@@ -180,6 +184,20 @@ class HomeShellState extends State<HomeShell> {
       _built.add(i);
     });
     homeTab.value = i;
+  }
+
+  /// Reels tugmasi bosib turilsa — qiziqishlardan qat'i nazar, hali ko'rilmagan videolar
+  void _freshReels() {
+    HapticFeedback.mediumImpact();
+    _navKeys[_reels].currentState?.popUntil((r) => r.isFirst);
+    if (_tab != _reels) _select(_reels);
+    final st = _reelsKey.currentState;
+    if (st != null) {
+      st.refresh(fresh: true);
+    } else {
+      // bo'lim endi qurilyapti — keyingi kadrda
+      WidgetsBinding.instance.addPostFrameCallback((_) => _reelsKey.currentState?.refresh(fresh: true));
+    }
   }
 
   /// Qidiruv tugmasi uzoq bosilsa — qidiruv bo'limi ochiladi va darhol yozishga tayyor
@@ -227,7 +245,7 @@ class HomeShellState extends State<HomeShell> {
           index: _tab,
           children: [
             _tabNav(_feed, () => FeedScreen(key: _feedKey)),
-            _tabNav(_reels, () => const ReelsScreen(tabIndex: _reels)),
+            _tabNav(_reels, () => ReelsScreen(key: _reelsKey, tabIndex: _reels)),
             _tabNav(_inbox, () => const InboxScreen()),
             _tabNav(_explore, () => const ExploreScreen()),
             _tabNav(_profile, () => ProfileScreen(username: me.username, isTab: true)),
@@ -266,6 +284,7 @@ class HomeShellState extends State<HomeShell> {
                   ),
                   onLongPress: (i) {
                     if (i == _profile) showAccountSwitcher(context);
+                    if (i == _reels) _freshReels();
                   },
                 ),
               ),

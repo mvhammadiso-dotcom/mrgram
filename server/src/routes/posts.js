@@ -60,7 +60,44 @@ r.get('/feed', (req, res) => {
      ORDER BY feed_ts DESC, id DESC LIMIT 15`,
     v, v, v, v, v, v, v, v, v, cursor, cursor, cid,
   );
-  res.json({ posts: rows.map((p) => ({ ...serializePost(v, p), feedTs: p.feed_ts })) });
+  const own = rows.map((p) => ({ ...serializePost(v, p), feedTs: p.feed_ts }));
+  // seed'siz (eski ilova) — faqat obunalar lentasi
+  const seed = req.query.seed ? String(req.query.seed).slice(0, 20) : '';
+  if (!seed) return res.json({ posts: own });
+
+  // Tavsiya videolar: obuna bo'linmagan, hali ko'rilmagan, qiziqishga mos (reels tavsiyalari bilan bir xil).
+  // Har 3 postdan keyin bittadan; obunalardan yangi post bo'lmasa — eng tepada ham. Obunalar
+  // tugagach lenta tavsiyalar bilan davom etadi. Yangilaganda yangi seed — boshqa videolar.
+  const firstPage = !req.query.cursor && !req.query.before;
+  const since = int(req.query.since, 0);
+  const sugOffset = Math.max(0, int(req.query.sug, 0));
+  const followees = new Set(q.all("SELECT followee_id AS id FROM follows WHERE follower_id=? AND status='accepted'", v).map((x) => x.id));
+  const pool = rankedReels(v, seed, 'for_you').filter((p) => p.user_id !== v && !followees.has(p.user_id) && !p.my_views);
+  const topSug = firstPage && !(rows.length && rows[0].feed_ts > since);
+  const k = Math.ceil(rows.length / 3) + (topSug ? 1 : 0) + (rows.length < 15 ? 10 : 0);
+  const have = new Set(rows.map((p) => p.id));
+  const sug = [];
+  for (const p0 of pool.slice(sugOffset, sugOffset + k)) {
+    if (have.has(p0.id)) continue;
+    const p = q.get('SELECT * FROM posts WHERE id=? AND archived=0', p0.id);
+    if (p && canSeeUser(v, p.user_id)) sug.push({ ...serializePost(v, p), suggested: true });
+  }
+  const out = [];
+  let si = 0;
+  if (topSug && sug.length) out.push(sug[si++]);
+  own.forEach((p, i) => {
+    out.push(p);
+    if ((i + 1) % 3 === 0 && si < sug.length) out.push(sug[si++]);
+  });
+  while (si < sug.length) out.push(sug[si++]);
+  const last = rows[rows.length - 1];
+  res.json({
+    posts: out,
+    cursor: last ? last.feed_ts : int(req.query.cursor, 0),
+    cid: last ? last.id : int(req.query.cid, 0),
+    sug: sugOffset + k,
+    more: rows.length >= 15 || sugOffset + k < pool.length,
+  });
 });
 
 // Explore: obuna bo'linmagan ochiq akkauntlardagi ommabop postlar
@@ -96,11 +133,9 @@ r.get('/explore', (req, res) => {
  *  - ommaboplik (like, izoh, ko'rishlar) va yangilik
  *  - ko'rilgan videolar oxiriga suriladi, "qiziq emas" deganlari chiqmaydi
  * `seed` — sahifalar orasida tartib o'zgarmasligi uchun; yangilaganda yangi seed beriladi.
+ * `mode=fresh` — qiziqishlarga qaramay, hali ko'rilmagan videolar (Reels tugmasi bosib turilganda).
  */
-r.get('/reels', (req, res) => {
-  const v = req.uid;
-  const offset = Math.max(0, int(req.query.offset, 0));
-  const seed = String(req.query.seed || '0').slice(0, 20);
+function rankReels(v, seed, mode) {
   const t = now();
   const cands = q.all(
     `SELECT p.*,
@@ -146,7 +181,7 @@ r.get('/reels', (req, res) => {
       v, v, v, v, v, v,
     )) cands.push(p);
   }
-  if (!cands.length) return res.json({ posts: [], more: false });
+  if (!cands.length) return [];
 
   // foydalanuvchining qiziqishlari
   const authorAff = new Map();
@@ -187,6 +222,14 @@ r.get('/reels', (req, res) => {
     const pop = Math.log1p(p.lc * 2 + p.cc * 3 + p.vc);
     const ageH = (t - p.created_at) / 3600000;
     const fresh = Math.exp(-ageH / 96);
+    if (mode === 'fresh') {
+      // "yangi": qiziqishlardan qat'i nazar, hali ko'rilmagan videolar; tanish mualliflar biroz pastroq
+      let score = jitter(p.id) * 4 + fresh * 1.5 + pop * 0.4 - Math.log1p(Math.max(0, aff)) * 0.6;
+      if (p.user_id === v) score -= 3;
+      if (p.my_views) score -= 20 + Math.min(4, p.my_views); // ko'rilganlar faqat eng oxirida
+      scored.push({ p, score });
+      continue;
+    }
     let score = Math.log1p(Math.max(0, aff)) * 1.6 + Math.log1p(Math.max(0, tagScore)) * 1.3 + pop * 0.8 + fresh * 2.2 + jitter(p.id) * 1.4;
     if (aff < 0) score += aff * 0.4;
     if (tagScore < 0) score += Math.max(-4, tagScore) * 0.4;
@@ -206,9 +249,37 @@ r.get('/reels', (req, res) => {
     if (i < 0 || i > 6) i = 0;
     out.push(pool.splice(i, 1)[0]);
   }
-  const page = out.slice(offset, offset + 10).map((x) => serializePost(v, x.p));
-  res.json({ posts: page, more: offset + 10 < out.length });
+  return out.map((x) => x.p);
+}
+
+// bir xil seed bilan keyingi sahifalar qayta hisoblanmaydi (tartib ham o'zgarmaydi)
+const rankCache = new Map();
+function rankedReels(v, seed, mode) {
+  if (seed === '0') return rankReels(v, seed, mode); // seed'siz (eski ilova) — keşsiz
+  const key = `${v}:${mode}:${seed}`;
+  const hit = rankCache.get(key);
+  if (hit && now() - hit.at < 5 * 60 * 1000) return hit.list;
+  const list = rankReels(v, seed, mode);
+  rankCache.set(key, { at: now(), list });
+  if (rankCache.size > 300) rankCache.delete(rankCache.keys().next().value);
+  return list;
+}
+
+r.get('/reels', (req, res) => {
+  const v = req.uid;
+  const offset = Math.max(0, int(req.query.offset, 0));
+  const seed = String(req.query.seed || '0').slice(0, 20);
+  const mode = req.query.mode === 'fresh' ? 'fresh' : 'for_you';
+  const list = rankedReels(v, seed, mode);
+  // kesh paytida arxivlangan/o'chirilganlar chiqmasin
+  const page = [];
+  for (const p0 of list.slice(offset, offset + 10)) {
+    const p = q.get('SELECT * FROM posts WHERE id=? AND archived=0', p0.id);
+    if (p) page.push(serializePost(v, p));
+  }
+  res.json({ posts: page, more: offset + 10 < list.length });
 });
+
 
 /** Ko'rish vaqtini yozish (reels tavsiyalari uchun) */
 r.post('/:id/view', (req, res) => {

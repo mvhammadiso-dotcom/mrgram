@@ -173,4 +173,7 @@ const Map<String, List<String>> kMoreStrings = {
   'bulk_progress': ['Yuklanmoqda: {i} / {n}', 'Загрузка: {i} из {n}', 'Uploading {i} of {n}'],
   'bulk_done': ['{n} ta reels joylandi', 'Опубликовано Reels: {n}', '{n} reels published'],
   'bulk_wait': ['Yuklaş tugaşini kuting', 'Дождитесь окончания загрузки', 'Wait for the upload to finish'],
+  // ---- lenta va reels yangilaş ----
+  'suggested_for_you': ['Siz uçun tavsiya', 'Рекомендуем вам', 'Suggested for you'],
+  'reels_fresh': ['Siz körmagan yangi videolar', 'Новые видео, которые вы ещё не видели', "New videos you haven't seen"],
 };

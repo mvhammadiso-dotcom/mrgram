@@ -1261,3 +1261,55 @@ test("web versiya belgisi: main.dart.js o'zgarsa belgi ham o'zgaradi", async () 
   assert.equal(r.status, 200);
   assert.equal(typeof r.v, 'string');
 });
+
+test("lenta: yangilaganda ko'rilmagan tavsiya videolar; reels 'yangi' rejimi", async () => {
+  const reg = async (u) => (await api('POST', '/api/auth/register', null, { username: u, password: 'secret12', email: `${u}@fd.uz`, phone: ph() }));
+  const fa = await reg('feedviewer');
+  const fb = await reg('feedfriend');
+  const fc = await reg('feedstranger');
+  await api('POST', `/api/users/${fb.user.username}/follow`, fa.token);
+  const img = await api('POST', '/api/media', fb.token, Buffer.from('ffd8ffe000104a464946', 'hex'), { 'Content-Type': 'image/jpeg' });
+  const friendPost = (await api('POST', '/api/posts', fb.token, { caption: 'salom', media: [{ url: img.url, kind: 'image' }] })).post;
+  const reels = [];
+  for (let i = 0; i < 4; i++) {
+    const up = await api('POST', '/api/media', fc.token, Buffer.from('00000018', 'hex'), { 'Content-Type': 'video/mp4' });
+    reels.push((await api('POST', '/api/posts', fc.token, { type: 'reel', caption: `video ${i}`, media: [{ url: up.url, kind: 'video' }] })).post);
+  }
+  // eski ilova (seed'siz): faqat obunalar
+  const old = await api('GET', '/api/posts/feed', fa.token);
+  assert.ok(old.posts.every((p) => !p.suggested));
+
+  // birinchi ochilish: obunadagi yangi post tepada, tavsiyalar orasida
+  const f1 = await api('GET', '/api/posts/feed?seed=a1', fa.token);
+  assert.equal(f1.posts[0].id, friendPost.id);
+  const sug1 = f1.posts.filter((p) => p.suggested);
+  assert.ok(sug1.length > 0, 'tavsiya videolar bor');
+  assert.ok(sug1.every((p) => p.user.id !== fb.user.id && p.user.id !== fa.user.id), "obunalar va o'zim tavsiyada yo'q");
+  assert.equal(typeof f1.sug, 'number');
+
+  // yangilash: obunalarda yangi narsa yo'q — tepada tavsiya video
+  const f2 = await api('GET', `/api/posts/feed?seed=a2&since=${f1.posts[0].feedTs}`, fa.token);
+  assert.ok(f2.posts[0].suggested, 'yangi post bo\'lmasa tepada tavsiya');
+  // ko'rilgan video keyingi yangilashda tavsiyaga chiqmaydi
+  const seen = f2.posts[0];
+  await api('POST', `/api/posts/${seen.id}/view`, fa.token, { ms: 0 });
+  const f3 = await api('GET', `/api/posts/feed?seed=a3&since=${f1.posts[0].feedTs}`, fa.token);
+  assert.ok(!f3.posts.some((p) => p.id === seen.id), "ko'rilgan video qayta chiqmaydi");
+  assert.ok(f3.posts[0].suggested && f3.posts[0].id !== seen.id);
+
+  // keyingi sahifa: kursor va tavsiya hisobi bilan
+  const f4 = await api('GET', `/api/posts/feed?seed=a3&cursor=${f3.cursor}&cid=${f3.cid}&sug=${f3.sug}`, fa.token);
+  assert.equal(f4.status, 200);
+  assert.ok(!f4.posts.some((p) => f3.posts.some((x) => x.id === p.id)), 'sahifalar takrorlanmaydi');
+
+  // reels "yangi" rejimi: ko'rilgan video eng oxirida
+  await api('POST', `/api/posts/${reels[0].id}/view`, fa.token, { ms: 9000 });
+  const all = [];
+  for (let off = 0; off < 400; off += 10) {
+    const r = await api('GET', `/api/posts/reels?seed=f1&mode=fresh&offset=${off}`, fa.token);
+    all.push(...r.posts.map((p) => p.id));
+    if (!r.more) break;
+  }
+  const iSeen = all.indexOf(reels[0].id);
+  for (const p of reels.slice(1)) assert.ok(all.indexOf(p.id) >= 0 && all.indexOf(p.id) < iSeen, "ko'rilmaganlar oldinda");
+});
