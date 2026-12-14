@@ -14,6 +14,7 @@ import 'screens/home_shell.dart';
 import 'ui/common.dart';
 import 'ui/glass.dart';
 import 'ui/liquid_glass.dart';
+import 'ui/web_banner.dart';
 
 /// Ilova bo'ylab navigatsiya (bildirishnoma bosilganda ekran ochish uchun)
 final rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -115,7 +116,9 @@ class _MrgramAppState extends State<MrgramApp> with WidgetsBindingObserver {
           data: mq.copyWith(textScaler: mq.textScaler.clamp(minScaleFactor: 0.9, maxScaleFactor: 1.05)),
           child: LangScope(
             lang: s.lang,
-            child: BackdropGroup(child: GlassBackground(child: child!)),
+            child: WebAppBanner(
+              child: BackdropGroup(child: GlassBackground(child: child!)),
+            ),
           ),
         );
       },

@@ -6,10 +6,14 @@
  *   GITHUB_REPO  — ixtiyoriy, standart: mvhammadiso-dotcom/mrgram
  */
 const express = require('express');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const { Readable } = require('node:stream');
 
 const r = express.Router();
-const CACHE_MS = 10 * 60 * 1000;
+// Yangi build chiqqach bir daqiqa ichida yuklab olish va tekshiruv eng so'nggi versiyani beradi
+const CACHE_MS = 60 * 1000;
 let cache = { at: 0, data: null };
 
 function ghHeaders(extra = {}) {
@@ -55,15 +59,17 @@ r.get('/latest', async (_req, res) => {
   }
 });
 
-r.get('/download', async (_req, res, next) => {
+r.get('/download', async (req, res, next) => {
+  // brauzer (web'dagi tasma) to'g'ridan-to'g'ri ochadi: xato bo'lsa JSON o'rniga saytga qaytariladi
+  const fail = (code, error) => (req.accepts(['json', 'html']) === 'html' ? res.redirect(302, '/') : res.status(code).json({ error }));
   try {
-    const d = await latest();
-    if (!d) return res.status(404).json({ error: 'not_found' });
+    const d = await latest(Date.now() - cache.at > 30 * 1000);
+    if (!d) return fail(404, 'not_found');
     const gh = await fetch(`https://api.github.com/repos/${repo()}/releases/assets/${d.assetId}`, {
       headers: ghHeaders({ accept: 'application/octet-stream' }),
       redirect: 'follow',
     });
-    if (!gh.ok || !gh.body) return res.status(502).json({ error: 'download_failed' });
+    if (!gh.ok || !gh.body) return fail(502, 'download_failed');
     res.set({
       'content-type': 'application/vnd.android.package-archive',
       'content-disposition': `attachment; filename="mrgram-${d.build}.apk"`,
@@ -73,7 +79,26 @@ r.get('/download', async (_req, res, next) => {
     if (len) res.set('content-length', len);
     Readable.fromWeb(gh.body).on('error', next).pipe(res);
   } catch (e) {
-    next(e);
+    if (res.headersSent) return next(e);
+    console.error('APK yuklab berish:', e.message);
+    fail(502, 'download_failed');
+  }
+});
+
+// Web versiyaning joriy nusxasi (main.dart.js mazmunidan). Ochiq sahifa buni solishtirib,
+// yangi web joylangan bo'lsa o'zini yangilaydi.
+const WEB_DIR = process.env.WEB_DIR || path.join(__dirname, '..', '..', 'web');
+let webVer = { mtime: -1, v: '' };
+r.get('/web', (_req, res) => {
+  try {
+    const f = path.join(WEB_DIR, 'main.dart.js');
+    const st = fs.statSync(f);
+    if (st.mtimeMs !== webVer.mtime) {
+      webVer = { mtime: st.mtimeMs, v: crypto.createHash('sha1').update(fs.readFileSync(f)).digest('hex').slice(0, 16) };
+    }
+    res.set('cache-control', 'no-store').json({ v: webVer.v });
+  } catch {
+    res.set('cache-control', 'no-store').json({ v: '' });
   }
 });
 

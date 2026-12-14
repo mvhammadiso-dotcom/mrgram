@@ -147,7 +147,11 @@ const Map<String, List<String>> kMoreStrings = {
   'story_highlight': ['Highlight', 'Актуальное', 'Highlight'],
   'tool_text': ['Matn', 'Текст', 'Text'],
   'tool_stickers': ['Stikerlar', 'Стикеры', 'Stickers'],
-  'tool_draw': ['Chizish', 'Рисовать', 'Draw'],
-  'tool_mention': ['Belgilash', 'Отметить', 'Mention'],
-  'tool_edit': ['Tahrirlash', 'Редактировать', 'Edit'],
+  'tool_draw': ['Çiziş', 'Рисовать', 'Draw'],
+  'tool_mention': ['Belgilaş', 'Отметить', 'Mention'],
+  'tool_edit': ['Tahrirlaş', 'Редактировать', 'Edit'],
+  // ---- web: Android ilovani yuklab oliş tasmasi ----
+  'get_android_app': ['Android uçun ilovani yuklab oling!', 'Скачайте приложение для Android!', 'Get the Android app!'],
+  'android_app_latest': ['Eng söngği versiya: {v}', 'Последняя версия: {v}', 'Latest version: {v}'],
+  'web_refresh': ['Yangilaş', 'Обновить', 'Refresh'],
 };

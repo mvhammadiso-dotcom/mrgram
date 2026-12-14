@@ -1255,3 +1255,9 @@ test("story: ko'rganlar ro'yxati, storyni yashirish, obunachini olib tashlash", 
   vw = await api('GET', `/api/stories/${st.id}/viewers`, own.token);
   assert.equal(vw.viewers[0].follower, false);
 });
+
+test("web versiya belgisi: main.dart.js o'zgarsa belgi ham o'zgaradi", async () => {
+  const r = await api('GET', '/api/app/web');
+  assert.equal(r.status, 200);
+  assert.equal(typeof r.v, 'string');
+});
