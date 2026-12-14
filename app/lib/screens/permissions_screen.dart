@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/i18n.dart';
+import '../core/live_activity.dart';
 import '../core/permissions.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
@@ -13,6 +14,9 @@ class _PermState {
   bool strictMaker = false;
   bool xiaomi = false;
 
+  /// Android 16+: "jonli bildirishnomalar" (orol / Now Bar) ruxsati; eski Android'da null
+  bool? liveUpdates;
+
   Future<void> refresh() async {
     for (final p in AppPermission.values) {
       granted[p] = await Permissions.granted(p);
@@ -23,6 +27,8 @@ class _PermState {
       final m = '${info['manufacturer'] ?? ''}';
       strictMaker = SystemSettings.strictMakers.contains(m);
       xiaomi = const ['xiaomi', 'redmi', 'poco'].contains(m);
+      final live = info['liveUpdates'];
+      liveUpdates = live is bool ? live : null;
     }
   }
 
@@ -104,6 +110,15 @@ class _PermList extends StatelessWidget {
                 'perm_autostart',
                 'perm_autostart_hint',
                 GlassButton(label: context.t('set_up'), expand: false, height: 32, primary: false, onTap: SystemSettings.openAutostart),
+              ),
+            // Android 16+: yuklash jarayoni orol / Now Bar / status bar kapsulasida
+            if (state.liveUpdates != null)
+              _row(
+                context,
+                Icons.view_stream_rounded,
+                'perm_live',
+                'perm_live_hint',
+                _status(context, state.liveUpdates == true, () async => LiveActivity.openSettings()),
               ),
             // Xiaomi'da ekran tepasidagi (va "orol"dagi) bildirishnoma alohida yoqiladi
             if (state.xiaomi)

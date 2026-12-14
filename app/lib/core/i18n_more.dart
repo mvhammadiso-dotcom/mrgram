@@ -211,4 +211,10 @@ const Map<String, List<String>> kMoreStrings = {
   'live_story_title': ['Story joylanmoqda', 'Публикация истории', 'Posting story'],
   'live_uploading': ['Yuklanmoqda…', 'Загрузка…', 'Uploading…'],
   'live_done': ['Joylandi', 'Опубликовано', 'Posted'],
+  'perm_live': ['Jonli bildirişnomalar', 'Live-уведомления', 'Live updates'],
+  'perm_live_hint': [
+    'Post va videolar yuklanayotgani ekran tepasidagi kapsula / orolda körinadi',
+    'Загрузка постов и видео показывается в капсуле / острове вверху экрана',
+    'Post and video uploads show in the status bar chip / island',
+  ],
 };
