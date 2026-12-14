@@ -5,6 +5,7 @@ import '../core/api.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
+import '../core/shake.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
 import '../ui/liquid_glass.dart';
@@ -88,6 +89,14 @@ class SettingsScreen extends StatelessWidget {
               context.t('get_verified'),
               () => push(context, const VerifyScreen()),
               subtitle: me.verified ? context.t('verify_done') : null,
+            ),
+            // hamma uçun: supportga yozish (Android'da telefonni qattiq silkitsa ham chiqadi)
+            _tile(
+              context,
+              Icons.support_agent_rounded,
+              context.t('write_support'),
+              () => showSupportCompose(context),
+              subtitle: context.t(ShakeDetector.supported ? 'write_support_shake' : 'write_support_sub'),
             ),
           ]),
           _section(context, context.t('your_activity'), [

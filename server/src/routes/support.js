@@ -7,6 +7,7 @@ const express = require('express');
 const { q } = require('../db');
 const { now, fail, auth, int, str, push, userMini, userById } = require('../core');
 const staff = require('../staff');
+const pushes = require('../push');
 
 const r = express.Router();
 const HOUR = 3600 * 1000;
@@ -82,16 +83,20 @@ function visibleFor(uid) {
 }
 
 // ---------- xodimlar ---------- (foydalanuvchi yo'llaridan oldin: "auth" ularni to'xtatmasin)
+const OPEN = 'SELECT COUNT(*) AS c FROM reports r LEFT JOIN report_status s ON s.report_id=r.id WHERE IFNULL(s.resolved,0)=0';
 r.get('/staff/summary', staff.staffAuth, (_req, res) => {
   res.json({
     verify: q.get("SELECT COUNT(*) AS c FROM verify_requests WHERE status='pending'").c,
-    reports: q.get('SELECT COUNT(*) AS c FROM reports r LEFT JOIN report_status s ON s.report_id=r.id WHERE IFNULL(s.resolved,0)=0').c,
+    reports: q.get(`${OPEN} AND r.target_type<>'support'`).c,
+    support: q.get(`${OPEN} AND r.target_type='support'`).c,
   });
 });
 
+/** kind=support — Supportga yozilgan xabarlar; kind=reports — shikoyatlar; berilmasa — hammasi */
 r.get('/staff', staff.staffAuth, (req, res) => {
   const open = req.query.status !== 'resolved';
-  const rows = q.all(`${SELECT} WHERE IFNULL(s.resolved,0)=? ORDER BY r.id ${open ? 'ASC' : 'DESC'} LIMIT 200`, open ? 0 : 1);
+  const kind = req.query.kind === 'support' ? " AND r.target_type='support'" : req.query.kind === 'reports' ? " AND r.target_type<>'support'" : '';
+  const rows = q.all(`${SELECT} WHERE IFNULL(s.resolved,0)=?${kind} ORDER BY r.id ${open ? 'ASC' : 'DESC'} LIMIT 200`, open ? 0 : 1);
   res.json({ tickets: rows.map((x) => ticket(x, true)) });
 });
 
@@ -127,6 +132,26 @@ r.post('/staff/:id/resolve', staff.staffAuth, (req, res) => {
 });
 
 // ---------- foydalanuvchi ----------
+/** Supportga yozish: sozlamalardan yoki telefonni silkitganda. Xodimlar (admin, @mrgram) javob beradi */
+r.post('/', auth, (req, res) => {
+  const text = str(req.body && req.body.text, 2000).trim();
+  if (!text) fail(400, 'empty');
+  // spam bo'lmasin: soatiga 10 tagacha
+  const recent = q.get("SELECT COUNT(*) AS c FROM reports WHERE user_id=? AND target_type='support' AND created_at>?", req.uid, now() - HOUR).c;
+  if (recent >= 10) fail(429, 'too_many_requests');
+  const info = q.run("INSERT INTO reports(user_id,target_type,target_id,reason,created_at) VALUES(?,'support',0,?,?)", req.uid, text, now());
+  const me = q.get('SELECT username FROM users WHERE id=?', req.uid);
+  for (const sid of staff.staffUserIds()) {
+    if (sid === req.uid) continue;
+    pushes.sendToUser(sid, () => ({ title: 'mrgram Support', body: `${me.username}: ${text.slice(0, 120)}` }), {
+      payload: 'staff:support',
+      tag: `support${info.lastInsertRowid}`,
+    });
+    push(sid, 'support_staff', { ticketId: info.lastInsertRowid });
+  }
+  res.json({ ticket: ticket(loadTicket(info.lastInsertRowid), false) });
+});
+
 r.get('/', auth, (req, res) => {
   const list = visibleFor(req.uid);
   res.json({ tickets: list.map((x) => ticket(x, false)), unread: list.filter((x) => x.last_reply_at > x.user_read_at).length });

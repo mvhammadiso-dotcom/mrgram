@@ -22,7 +22,10 @@ class InboxScreen extends StatefulWidget {
 }
 
 /// Xabarlar filtri: hammasi, General papkasi, guruhlar, o'qilmaganlar, so'rovlar
-enum _Tab { all, general, groups, unread, requests }
+enum _Tab { all, general, groups, unread, requests, support }
+
+/// Bildirishnomadan (yangi Support xabari) — xodimning Xabarlar'ida "Support" tabi ochiladi
+final inboxSupportRequest = ValueNotifier<int>(0);
 
 class _InboxScreenState extends State<InboxScreen> {
   List<Conversation>? _convs;
@@ -34,6 +37,9 @@ class _InboxScreenState extends State<InboxScreen> {
   Note? _myNote;
   List<Note> _notes = const [];
   int _supportUnread = 0;
+
+  /// xodim (@mrgram): Supportga yozganlar — ochiq xabarlar soni
+  int _staffSupport = 0;
   final _q = TextEditingController();
   final _qFocus = FocusNode();
   bool _searching = false;
@@ -43,9 +49,21 @@ class _InboxScreenState extends State<InboxScreen> {
   Timer? _tick;
   Timer? _reload;
 
+  /// bildirishnoma bosilib Support tabi so'ralgan (bo'lim keyin qurilgan bo'lsa ham ochiladi)
+  static int _supportHandled = 0;
+  void _onSupportRequest() {
+    _supportHandled = inboxSupportRequest.value;
+    if (mounted) setState(() => _tab = _Tab.support);
+  }
+
   @override
   void initState() {
     super.initState();
+    inboxSupportRequest.addListener(_onSupportRequest);
+    if (inboxSupportRequest.value != _supportHandled) {
+      _supportHandled = inboxSupportRequest.value;
+      _tab = _Tab.support;
+    }
     _load();
     _sub = Realtime.instance.stream.listen((e) {
       if (e.event == 'message' || e.event == 'read') {
@@ -54,6 +72,7 @@ class _InboxScreenState extends State<InboxScreen> {
         _reload = Timer(const Duration(milliseconds: 500), _loadConvs);
       }
       if (e.event == 'support') _loadSupport();
+      if (e.event == 'support_staff') _loadStaffSupport();
       if (e.event == 'typing') {
         setState(() => _typing[(e.data['conversationId'] as num).toInt()] = DateTime.now());
       }
@@ -68,6 +87,7 @@ class _InboxScreenState extends State<InboxScreen> {
 
   @override
   void dispose() {
+    inboxSupportRequest.removeListener(_onSupportRequest);
     _sub.cancel();
     _tick?.cancel();
     _reload?.cancel();
@@ -100,6 +120,7 @@ class _InboxScreenState extends State<InboxScreen> {
     _Tab.groups => !c.request && c.isGroup,
     _Tab.unread => !c.request && c.unread > 0,
     _Tab.requests => c.request,
+    _Tab.support => false,
   };
 
   /// Chatni bosib turish: ovozsiz qilish / o'chirish (faqat o'zi uchun)
@@ -164,8 +185,17 @@ class _InboxScreenState extends State<InboxScreen> {
     } catch (_) {}
   }
 
+  Future<void> _loadStaffSupport() async {
+    if (AppScope.read(context).me?.staff != true) return;
+    try {
+      final r = await Api.instance.get('/support/staff/summary');
+      if (mounted) setState(() => _staffSupport = (r['support'] as num?)?.toInt() ?? 0);
+    } catch (_) {}
+  }
+
   Future<void> _load() async {
     _loadSupport();
+    _loadStaffSupport();
     _loadNotes();
     await _loadConvs();
   }
@@ -311,7 +341,7 @@ class _InboxScreenState extends State<InboxScreen> {
               child: ListView.builder(
                 physics: const AlwaysScrollableScrollPhysics(),
                 padding: EdgeInsets.only(top: topInset(context), bottom: bottomInset(context)),
-                itemCount: 3 + (list.isEmpty ? 1 : list.length),
+                itemCount: 3 + (_tab == _Tab.support || list.isEmpty ? 1 : list.length),
                 itemBuilder: (context, i) {
                   // tepada — zametkalar, ularning ostida — filtr tablari
                   if (i == 0) {
@@ -328,7 +358,17 @@ class _InboxScreenState extends State<InboxScreen> {
                     );
                   }
                   if (i == 1) {
-                    return _Filters(tab: _tab, unread: unread, requests: requests, onTab: (t) => setState(() => _tab = t));
+                    return _Filters(
+                      tab: _tab,
+                      unread: unread,
+                      requests: requests,
+                      support: me.staff ? _staffSupport : null,
+                      onTab: (t) => setState(() => _tab = t),
+                    );
+                  }
+                  if (_tab == _Tab.support) {
+                    // xodim: Supportga yozganlar
+                    return i == 2 ? const SizedBox(height: 4) : StaffSupportPanel(onCount: (n) => setState(() => _staffSupport = n));
                   }
                   if (i == 2) {
                     if (_tab == _Tab.requests) {
@@ -365,10 +405,13 @@ class _InboxScreenState extends State<InboxScreen> {
 
 /// Filtr tablari: Hammasi | General | Guruhlar | O'qilmaganlar | So'rovlar
 class _Filters extends StatelessWidget {
-  const _Filters({required this.tab, required this.unread, required this.requests, required this.onTab});
+  const _Filters({required this.tab, required this.unread, required this.requests, required this.onTab, this.support});
   final _Tab tab;
   final int unread;
   final int requests;
+
+  /// faqat xodimda (@mrgram): oxirida "Support" tabi, ochiq xabarlar soni bilan
+  final int? support;
   final ValueChanged<_Tab> onTab;
 
   @override
@@ -379,6 +422,7 @@ class _Filters extends StatelessWidget {
       (_Tab.groups, context.t('f_groups'), 0),
       (_Tab.unread, context.t('f_unread'), unread),
       (_Tab.requests, context.t('f_requests'), requests),
+      if (support != null) (_Tab.support, 'Support', support!),
     ];
     return SizedBox(
       height: 46,

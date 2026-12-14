@@ -176,4 +176,33 @@ const Map<String, List<String>> kMoreStrings = {
   // ---- lenta va reels yangilaş ----
   'suggested_for_you': ['Siz uçun tavsiya', 'Рекомендуем вам', 'Suggested for you'],
   'reels_fresh': ['Siz körmagan yangi videolar', 'Новые видео, которые вы ещё не видели', "New videos you haven't seen"],
+  // ---- support va tasdiqlaş taklifi ----
+  'write_support': ['Supportga yoziş', 'Написать в поддержку', 'Contact support'],
+  'write_support_sub': ['Muammo, savol yoki taklifingizni yozing', 'Опишите проблему, вопрос или предложение', 'Describe a problem, question or idea'],
+  'write_support_shake': ['Yoki telefonni qattiq silkiting', 'Или сильно встряхните телефон', 'Or shake your phone hard'],
+  'write_support_hint': [
+    "Xabaringizni mrgram jamoasi öqiydi va Xabarlar'dagi Support bölimida javob beradi.",
+    'Ваше сообщение прочитает команда mrgram и ответит в разделе Support во Входящих.',
+    'The mrgram team will read your message and reply in Support in your Messages.',
+  ],
+  'write_support_field': ['Nima bölganini yozing…', 'Опишите, что случилось…', 'Tell us what happened…'],
+  'st_support': ['Supportga yozganlar', 'Обращения в поддержку', 'Support requests'],
+  'support_sent': ['Supportga yuborildi', 'Отправлено в поддержку', 'Sent to support'],
+  'support_your_msg': ['Sizning xabaringiz', 'Ваше сообщение', 'Your message'],
+  'staff_no_support': ['Supportga yozganlar yöq', 'Обращений нет', 'No support messages'],
+  'shake_support_q': ['Supportga yozasizmi?', 'Написать в поддержку?', 'Write to support?'],
+  'shake_support_sub': [
+    'Telefonni silkitdingiz — biror muammo bölsa, bizga yozing',
+    'Вы встряхнули телефон — если что-то не так, напишите нам',
+    'You shook your phone — if something is wrong, let us know',
+  ],
+  'no_thanks': ['Yöq, rahmat', 'Нет, спасибо', 'No, thanks'],
+  'verify_prompt_title': ['Tasdiqlaş nişonini oling', 'Получите значок подтверждения', 'Get the verified badge'],
+  'verify_prompt_body': [
+    'Profilingiz yoniga kök nişon qöyiladi — odamlar haqiqiy siz ekanligingizni biladi.',
+    'Рядом с профилем появится синий значок — люди будут знать, что это действительно вы.',
+    'A blue badge appears next to your name so people know it is really you.',
+  ],
+  'verify_get': ['Oliş', 'Получить', 'Get it'],
+  'dont_show_again': ['Boşqa körsatmaslik', 'Больше не показывать', "Don't show again"],
 };

@@ -66,7 +66,7 @@ class StaffTiles extends StatefulWidget {
 }
 
 class _StaffTilesState extends State<StaffTiles> {
-  int _verify = 0, _reports = 0;
+  int _verify = 0, _reports = 0, _support = 0;
 
   @override
   void initState() {
@@ -81,6 +81,7 @@ class _StaffTilesState extends State<StaffTiles> {
         setState(() {
           _verify = _n(r['verify']);
           _reports = _n(r['reports']);
+          _support = _n(r['support']);
         });
       }
     } catch (_) {}
@@ -107,6 +108,7 @@ class _StaffTilesState extends State<StaffTiles> {
     children: [
       _tile(Icons.verified_outlined, context.t('staff_verify'), _verify, const StaffVerifyScreen()),
       _tile(Icons.flag_outlined, context.t('staff_reports'), _reports, const StaffReportsScreen()),
+      _tile(Icons.support_agent_rounded, 'Support', _support, const StaffSupportScreen()),
     ],
   );
 }
@@ -594,7 +596,8 @@ Future<bool> showSupportReply(BuildContext context, int reportId) async {
     ),
   );
   final text = c.text.trim();
-  c.dispose();
+  // oyna yopilish animatsiyasi tugagach
+  Future.delayed(const Duration(seconds: 1), c.dispose);
   if (ok != true || text.isEmpty) return false;
   try {
     await Api.instance.post('/support/staff/$reportId/reply', {'text': text, 'resolve': resolve});
@@ -624,7 +627,7 @@ class _StaffReportsScreenState extends State<StaffReportsScreen> {
 
   Future<void> _load() async {
     try {
-      final r = await Api.instance.get('/support/staff', {'status': _status});
+      final r = await Api.instance.get('/support/staff', {'status': _status, 'kind': 'reports'});
       if (mounted) {
         setState(() {
           _items = (r['tickets'] as List).cast<Json>();
@@ -739,6 +742,7 @@ class TicketCard extends StatelessWidget {
     final media = '${target['media'] ?? ''}';
     final text = '${target['text'] ?? ''}';
     final type = '${target['type'] ?? ''}';
+    if (type == 'support') return _supportCard(context, t, reporter, replies);
     return Glass(
       radius: 20,
       padding: const EdgeInsets.all(12),
@@ -812,36 +816,94 @@ class TicketCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text('${context.t('report_reason')}: ${t['reason']}', style: TextStyle(color: context.fg, fontSize: 13.5)),
           ],
-          for (final r in replies)
-            Container(
-              margin: const EdgeInsets.only(top: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(color: Brand.verified.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(14)),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.support_agent_rounded, size: 16, color: Brand.verified),
-                      const SizedBox(width: 5),
-                      Text(
-                        'mrgram Support',
-                        style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: context.fg),
-                      ),
-                      const Spacer(),
-                      Text(_date(_n(r['createdAt'])), style: TextStyle(fontSize: 11, color: context.fgMuted)),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text('${r['text']}', style: TextStyle(color: context.fg, fontSize: 14, height: 1.3)),
-                ],
-              ),
-            ),
+          for (final r in replies) _reply(context, r),
           if (actions != null) ...[const SizedBox(height: 10), actions!],
         ],
       ),
     );
   }
+
+  /// Supportga yozilgan xabar: kim yozgani (xodimga), xabarning o'zi va javoblar
+  Widget _supportCard(BuildContext context, Json t, User? reporter, List<Json> replies) {
+    final resolved = t['resolved'] == true;
+    return Glass(
+      radius: 20,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (staff && reporter != null) ...[
+                GestureDetector(
+                  onTap: () => openProfile(context, reporter.username),
+                  child: Avatar(user: reporter, size: 34),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => openProfile(context, reporter.username),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        NameBadge(
+                          reporter.username,
+                          verified: reporter.verified,
+                          style: TextStyle(color: context.fg, fontWeight: FontWeight.w700, fontSize: 14),
+                        ),
+                        if (reporter.name.isNotEmpty) Text(reporter.name, style: TextStyle(color: context.fgMuted, fontSize: 12.5)),
+                      ],
+                    ),
+                  ),
+                ),
+              ] else ...[
+                const Icon(Icons.support_agent_rounded, size: 19, color: Brand.verified),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    context.t('support_your_msg'),
+                    style: TextStyle(fontWeight: FontWeight.w800, color: context.fg),
+                  ),
+                ),
+              ],
+              if (resolved) GlassChip(context.t('resolved')),
+              const SizedBox(width: 6),
+              Text(_date(_n(t['createdAt'])), style: TextStyle(fontSize: 11.5, color: context.fgMuted)),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text('${t['reason'] ?? ''}', style: TextStyle(color: context.fg, fontSize: 14.5, height: 1.3)),
+          for (final r in replies) _reply(context, r),
+          if (actions != null) ...[const SizedBox(height: 10), actions!],
+        ],
+      ),
+    );
+  }
+
+  Widget _reply(BuildContext context, Json r) => Container(
+    margin: const EdgeInsets.only(top: 8),
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+    decoration: BoxDecoration(color: Brand.verified.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(14)),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.support_agent_rounded, size: 16, color: Brand.verified),
+            const SizedBox(width: 5),
+            Text(
+              'mrgram Support',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: context.fg),
+            ),
+            const Spacer(),
+            Text(_date(_n(r['createdAt'])), style: TextStyle(fontSize: 11, color: context.fgMuted)),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text('${r['text']}', style: TextStyle(color: context.fg, fontSize: 14, height: 1.3)),
+      ],
+    ),
+  );
 }
 
 // ======================= foydalanuvchi: Support =======================
@@ -919,6 +981,16 @@ class _SupportScreenState extends State<SupportScreen> {
                     padding: const EdgeInsets.fromLTRB(6, 0, 6, 12),
                     child: Text(context.t('support_hint'), style: TextStyle(color: context.fgMuted, fontSize: 12.5)),
                   ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: GlassButton(
+                      label: context.t('write_support'),
+                      icon: Icons.edit_rounded,
+                      onTap: () async {
+                        if (await showSupportCompose(context)) _load();
+                      },
+                    ),
+                  ),
                   if (list.isEmpty) EmptyState(icon: Icons.support_agent_rounded, title: context.t('support_empty')),
                   for (final t in list)
                     Padding(
@@ -930,4 +1002,191 @@ class _SupportScreenState extends State<SupportScreen> {
             ),
     );
   }
+}
+
+// ======================= Supportga yozish =======================
+
+/// Supportga xabar yozish oynasi (sozlamalar, telefonni silkitish, Support oynasi). true — yuborildi
+Future<bool> showSupportCompose(BuildContext context) async {
+  final c = TextEditingController();
+  final ok = await showGlassSheet<bool>(
+    context,
+    (ctx) => Padding(
+      padding: EdgeInsets.fromLTRB(20, 16, 20, 20 + MediaQuery.viewInsetsOf(ctx).bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.support_agent_rounded, color: Brand.verified, size: 24),
+              const SizedBox(width: 8),
+              Text(
+                ctx.t('write_support'),
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: ctx.fg),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(ctx.t('write_support_hint'), style: TextStyle(color: ctx.fgMuted, fontSize: 13)),
+          const SizedBox(height: 12),
+          GlassField(controller: c, hint: ctx.t('write_support_field'), maxLines: 6, maxLength: 2000, autofocus: true),
+          const SizedBox(height: 8),
+          GlassButton(label: ctx.t('send'), icon: Icons.send_rounded, onTap: () => Navigator.pop(ctx, true)),
+        ],
+      ),
+    ),
+  );
+  final text = c.text.trim();
+  // oyna yopilish animatsiyasi tugagach
+  Future.delayed(const Duration(seconds: 1), c.dispose);
+  if (ok != true || text.isEmpty) return false;
+  try {
+    await Api.instance.post('/support', {'text': text});
+    if (context.mounted) toast(context, context.t('support_sent'));
+    return true;
+  } catch (e) {
+    if (context.mounted) toast(context, context.err(e));
+    return false;
+  }
+}
+
+// ======================= Support (xodim) =======================
+
+/// Supportga yozganlar ro'yxati (ochiq | hal qilingan), javob va "hal qilindi" tugmalari bilan.
+/// O'zi aylantirilmaydi — @mrgram'ning Xabarlar ro'yxati ichida ham, alohida oynada ham ishlatiladi.
+class StaffSupportPanel extends StatefulWidget {
+  const StaffSupportPanel({super.key, this.onCount});
+
+  /// ochiq xabarlar soni o'zgarganda (Xabarlar'dagi "Support" tabi uchun)
+  final ValueChanged<int>? onCount;
+  @override
+  State<StaffSupportPanel> createState() => _StaffSupportPanelState();
+}
+
+class _StaffSupportPanelState extends State<StaffSupportPanel> {
+  String _status = 'open';
+  List<Json>? _items;
+  String? _error;
+  late final StreamSubscription<RtEvent> _sub = Realtime.instance.on('support_staff').listen((_) => _load());
+
+  @override
+  void initState() {
+    super.initState();
+    _sub;
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _sub.cancel();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final r = await Api.instance.get('/support/staff', {'status': _status, 'kind': 'support'});
+      final list = (r['tickets'] as List).cast<Json>();
+      if (!mounted) return;
+      setState(() {
+        _items = list;
+        _error = null;
+      });
+      if (_status == 'open') widget.onCount?.call(list.length);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _items ??= [];
+          _error = context.err(e);
+        });
+      }
+    }
+  }
+
+  Future<void> _resolve(Json t) async {
+    try {
+      await Api.instance.post('/support/staff/${t['id']}/resolve');
+      _load();
+    } catch (e) {
+      if (mounted) toast(context, context.err(e));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = _items;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _Segments(
+          items: [('open', context.t('st_open')), ('resolved', context.t('resolved'))],
+          selected: _status,
+          onSelect: (s) {
+            setState(() {
+              _status = s;
+              _items = null;
+            });
+            _load();
+          },
+        ),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(_error!, style: const TextStyle(color: Brand.like)),
+          ),
+        if (list == null)
+          const Padding(padding: EdgeInsets.only(top: 60), child: Loader())
+        else if (list.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 40),
+            child: EmptyState(icon: Icons.support_agent_rounded, title: context.t('staff_no_support')),
+          )
+        else
+          for (final t in list)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+              child: TicketCard(
+                ticket: t,
+                staff: true,
+                actions: Row(
+                  children: [
+                    Expanded(
+                      child: GlassButton(
+                        label: context.t('staff_reply'),
+                        icon: Icons.reply_rounded,
+                        height: 36,
+                        onTap: () async {
+                          if (await showSupportReply(context, _n(t['id']))) _load();
+                        },
+                      ),
+                    ),
+                    if (t['resolved'] != true) ...[
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: GlassButton(label: context.t('resolve'), primary: false, height: 36, onTap: () => _resolve(t)),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+}
+
+/// Alohida oyna: admin ("o") bo'limi va bildirishnomadan ochilganda
+class StaffSupportScreen extends StatelessWidget {
+  const StaffSupportScreen({super.key, this.appBar});
+  final PreferredSizeWidget? appBar;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    extendBodyBehindAppBar: true,
+    appBar: appBar ?? GlassTopBar(title: 'Support'),
+    body: ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.only(top: topInset(context), bottom: bottomInset(context)),
+      children: const [StaffSupportPanel()],
+    ),
+  );
 }

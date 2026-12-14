@@ -20,7 +20,7 @@ class AdminShell extends StatefulWidget {
 
 class _AdminShellState extends State<AdminShell> {
   int _tab = 0;
-  final _navKeys = List.generate(5, (_) => GlobalKey<NavigatorState>());
+  final _navKeys = List.generate(6, (_) => GlobalKey<NavigatorState>());
 
   Widget _nav(int i, Widget root) => Navigator(key: _navKeys[i], onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => root));
 
@@ -31,6 +31,7 @@ class _AdminShellState extends State<AdminShell> {
       (Icons.people_alt_rounded, context.t('users')),
       (Icons.flag_rounded, context.t('reports')),
       (Icons.verified_rounded, context.t('staff_verify_short')),
+      (Icons.support_agent_rounded, 'Support'),
       (Icons.receipt_long_rounded, context.t('audit')),
     ];
     return PopScope(
@@ -43,11 +44,19 @@ class _AdminShellState extends State<AdminShell> {
       child: Scaffold(
         extendBody: true,
         body: IndexedStack(index: _tab, children: [
-          _nav(0, _Dashboard(onOpenUsers: () => setState(() => _tab = 1), onOpenReports: () => setState(() => _tab = 2))),
+          _nav(
+            0,
+            _Dashboard(
+              onOpenUsers: () => setState(() => _tab = 1),
+              onOpenReports: () => setState(() => _tab = 2),
+              onOpenSupport: () => setState(() => _tab = 4),
+            ),
+          ),
           _nav(1, const _UsersScreen()),
           _nav(2, const _ReportsScreen()),
           _nav(3, const StaffVerifyScreen()),
-          _nav(4, const _AuditScreen()),
+          _nav(4, StaffSupportScreen(appBar: _adminBar(context, 'Support'))),
+          _nav(5, const _AuditScreen()),
         ]),
         bottomNavigationBar: SafeArea(
           child: Center(
@@ -71,7 +80,7 @@ class _AdminShellState extends State<AdminShell> {
                       child: SelectPill(
                         selected: _tab == i,
                         radius: 22,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
                         child: AnimatedSize(
                           duration: const Duration(milliseconds: 220),
                           curve: Curves.easeOutCubic,
@@ -115,9 +124,10 @@ String _date(int ms) {
 
 // ======================= statistika =======================
 class _Dashboard extends StatefulWidget {
-  const _Dashboard({required this.onOpenUsers, required this.onOpenReports});
+  const _Dashboard({required this.onOpenUsers, required this.onOpenReports, required this.onOpenSupport});
   final VoidCallback onOpenUsers;
   final VoidCallback onOpenReports;
+  final VoidCallback onOpenSupport;
   @override
   State<_Dashboard> createState() => _DashboardState();
 }
@@ -154,6 +164,7 @@ class _DashboardState extends State<_Dashboard> {
       ('st_comments', 'comments', Icons.mode_comment_rounded, null),
       ('st_banned', 'banned', Icons.block_rounded, widget.onOpenUsers),
       ('st_reports', 'openReports', Icons.flag_rounded, widget.onOpenReports),
+      ('st_support', 'openSupport', Icons.support_agent_rounded, widget.onOpenSupport),
     ];
     return Scaffold(
       extendBodyBehindAppBar: true,
@@ -187,8 +198,8 @@ class _DashboardState extends State<_Dashboard> {
                         radius: 24,
                         padding: const EdgeInsets.all(14),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                          Icon(t.$3, color: t.$2 == 'openReports' && (s[t.$2] as num) > 0 ? Brand.like : context.fg),
-                          Text(compactNum((s[t.$2] as num).toInt()),
+                          Icon(t.$3, color: (t.$2 == 'openReports' || t.$2 == 'openSupport') && ((s[t.$2] as num?) ?? 0) > 0 ? Brand.like : context.fg),
+                          Text(compactNum(((s[t.$2] as num?) ?? 0).toInt()),
                               style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: context.fg)),
                           Text(context.t(t.$1), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: context.fgMuted)),
                         ]),

@@ -85,7 +85,8 @@ r.get('/stats', (_req, res) => {
     (SELECT COUNT(*) FROM stories WHERE expires_at>?) AS activeStories,
     (SELECT COUNT(*) FROM messages) AS messages,
     (SELECT COUNT(*) FROM comments) AS comments,
-    (SELECT COUNT(*) FROM reports r WHERE NOT EXISTS(SELECT 1 FROM report_status s WHERE s.report_id=r.id AND s.resolved=1)) AS openReports`,
+    (SELECT COUNT(*) FROM reports r WHERE r.target_type<>'support' AND NOT EXISTS(SELECT 1 FROM report_status s WHERE s.report_id=r.id AND s.resolved=1)) AS openReports,
+    (SELECT COUNT(*) FROM reports r WHERE r.target_type='support' AND NOT EXISTS(SELECT 1 FROM report_status s WHERE s.report_id=r.id AND s.resolved=1)) AS openSupport`,
   day, day, now()));
 });
 
@@ -345,6 +346,7 @@ r.delete('/gifs/:id', (req, res) => {
 r.get('/reports', (_req, res) => {
   const rows = q.all(
     `SELECT r.*, IFNULL(s.resolved,0) AS resolved FROM reports r LEFT JOIN report_status s ON s.report_id=r.id
+     WHERE r.target_type<>'support' -- Supportga yozilganlar alohida bo'limda
      ORDER BY resolved ASC, r.id DESC LIMIT 300`,
   );
   res.json({

@@ -1014,6 +1014,20 @@ test('tasdiqlash arizasi va Support: xodim ko\'rib chiqadi, javob foydalanuvchid
   assert.equal((await api('GET', '/api/support', user.token)).tickets.length, 0, "hal qilingan va o'qilgan — foydalanuvchida yo'qoladi");
   assert.ok((await api('GET', '/api/support/staff?status=resolved', off.token)).tickets.some((t) => t.id === tid), 'xodimda qoladi');
 
+  // Supportga yozish (sozlamalar / silkitish): alohida "Support" bo'limiga tushadi, shikoyatlar bilan aralashmaydi
+  const supMsg = await api('POST', '/api/support', user.token, { text: 'Ilovada video ochilmayapti' });
+  assert.equal(supMsg.ticket.target.type, 'support');
+  assert.equal(supMsg.ticket.reason, 'Ilovada video ochilmayapti');
+  assert.equal((await api('GET', '/api/support/staff/summary', off.token)).support, 1);
+  const sk = await api('GET', '/api/support/staff?kind=support', off.token);
+  assert.deepEqual(sk.tickets.map((t) => t.id), [supMsg.ticket.id]);
+  assert.equal(sk.tickets[0].reporter.username, 'verifyme1');
+  assert.ok(!(await api('GET', '/api/support/staff?kind=reports', off.token)).tickets.some((t) => t.id === supMsg.ticket.id));
+  assert.ok((await api('GET', '/api/support', user.token)).tickets.some((t) => t.id === supMsg.ticket.id), "foydalanuvchi o'z xabarini ko'radi");
+  await api('POST', `/api/support/staff/${supMsg.ticket.id}/reply`, off.token, { text: 'Tuzatdik', resolve: true });
+  assert.equal((await api('GET', '/api/support/staff/summary', off.token)).support, 0);
+  assert.equal((await api('POST', '/api/support', user.token, { text: '   ' })).status, 400);
+
   // bitta story (chatdagi story javobi uchun)
   const sm = await api('POST', '/api/media', other.token, png, { 'Content-Type': 'image/png' });
   const story = (await api('POST', '/api/stories', other.token, { url: sm.url, kind: 'image' })).story;

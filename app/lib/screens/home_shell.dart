@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/physics.dart' show SpringDescription, SpringSimulation;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api.dart';
 import '../core/app_state.dart';
@@ -12,6 +13,7 @@ import '../core/i18n.dart';
 import '../core/links.dart';
 import '../core/models.dart';
 import '../core/notifier.dart';
+import '../core/shake.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
 import '../ui/liquid_glass.dart';
@@ -82,6 +84,63 @@ class HomeShellState extends State<HomeShell> {
       _askOnce();
     });
     _prebuild();
+    _shake.start();
+    _life = AppLifecycleListener(onHide: _shake.stop, onShow: _shake.start);
+    _verifyTimer = Timer(const Duration(milliseconds: 2500), _maybeVerifyPrompt);
+  }
+
+  // ---------------- Support: telefon qattiq silkitilsa ----------------
+  late final _shake = ShakeDetector(onShake: _onShake);
+  late final AppLifecycleListener _life;
+  bool _shakeOpen = false;
+
+  Future<void> _onShake() async {
+    if (_shakeOpen || !mounted) return;
+    // boshqa oyna (masalan, kamera yoki to'liq ekran video) ochiq bo'lsa ham kichik so'rov chiqadi
+    _shakeOpen = true;
+    HapticFeedback.heavyImpact();
+    try {
+      final yes = await showGlassSheet<bool>(context, (ctx) => const _ShakeSupportSheet());
+      if (yes == true && mounted) await showSupportCompose(context);
+    } finally {
+      _shakeOpen = false;
+    }
+  }
+
+  // ---------------- Tasdiqlash nishonini olish taklifi ----------------
+  /// har ilova ochilganda (jarayon boshida) bir marta, Asosiy bo'limda
+  static bool _verifyAsked = false;
+  Timer? _verifyTimer;
+
+  Future<void> _maybeVerifyPrompt() async {
+    if (_verifyAsked || !mounted) return;
+    final s = AppScope.read(context);
+    final me = s.me;
+    if (me == null || me.verified || me.staff) return;
+    if (_tab != _feed || (_navKeys[_feed].currentState?.canPop() ?? false)) {
+      // foydalanuvchi boshqa joyda — Asosiy'ga qaytganda
+      _verifyTimer = Timer(const Duration(seconds: 3), _maybeVerifyPrompt);
+      return;
+    }
+    _verifyAsked = true;
+    final key = 'verify_prompt_off_${me.id}';
+    final p = await SharedPreferences.getInstance();
+    if (p.getBool(key) ?? false) return;
+    try {
+      final r = await Api.instance.get('/verify');
+      final status = (r['request'] as Json?)?['status'];
+      if (status == 'pending' || r['verified'] == true) return;
+    } catch (_) {
+      return;
+    }
+    if (!mounted || _tab != _feed) return;
+    final res = await showGlassSheet<String>(context, (ctx) => const _VerifyPromptSheet());
+    if (!mounted) return;
+    if (res == 'never') {
+      await p.setBool(key, true);
+    } else if (res == 'get') {
+      _navKeys[_tab].currentState?.push(MaterialPageRoute(builder: (_) => const VerifyScreen()));
+    }
   }
 
   /// Pastki menyu sekin tuyulmasligi uchun: bo'limlar bosilgan zahoti emas, ilova ochilgach
@@ -100,6 +159,9 @@ class HomeShellState extends State<HomeShell> {
   @override
   void dispose() {
     _prebuildTimer?.cancel();
+    _verifyTimer?.cancel();
+    _shake.stop();
+    _life.dispose();
     if (Notifier.onTap == _onNotificationTap) Notifier.onTap = null;
     for (final h in _heroes) {
       h.dispose();
@@ -133,6 +195,11 @@ class HomeShellState extends State<HomeShell> {
     } else if (payload == 'notifications') {
       _select(_feed);
       _navKeys[_feed].currentState?.push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+    } else if (payload == 'staff:support') {
+      // foydalanuvchilar supportga yozgan — Xabarlar'dagi "Support" tabi
+      _navKeys[_inbox].currentState?.popUntil((r) => r.isFirst);
+      _select(_inbox);
+      inboxSupportRequest.value++;
     } else if (payload == 'support' || payload == 'verify' || payload == 'staff:verify' || payload == 'staff:reports') {
       final page = switch (payload) {
         'support' => const SupportScreen(),
@@ -772,4 +839,76 @@ class _Lens extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Telefon silkitilganda: "Supportga yozasizmi?"
+class _ShakeSupportSheet extends StatelessWidget {
+  const _ShakeSupportSheet();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Icon(Icons.support_agent_rounded, size: 40, color: Brand.verified),
+        const SizedBox(height: 10),
+        Text(
+          context.t('shake_support_q'),
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700, color: context.fg),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          context.t('shake_support_sub'),
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 13, color: context.fgMuted),
+        ),
+        const SizedBox(height: 16),
+        GlassButton(label: context.t('write_support'), icon: Icons.edit_rounded, onTap: () => Navigator.pop(context, true)),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: Text(context.t('no_thanks'), style: TextStyle(color: context.fgMuted)),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Ilova ochilganda: "Tasdiqlash nishonini oling" — Olish | Boshqa ko'rsatmaslik
+class _VerifyPromptSheet extends StatelessWidget {
+  const _VerifyPromptSheet();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Icon(Icons.verified_rounded, size: 44, color: Brand.verified),
+        const SizedBox(height: 10),
+        Text(
+          context.t('verify_prompt_title'),
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: context.fg),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          context.t('verify_prompt_body'),
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 13.5, height: 1.35, color: context.fgMuted),
+        ),
+        const SizedBox(height: 16),
+        GlassButton(label: context.t('verify_get'), icon: Icons.verified_rounded, onTap: () => Navigator.pop(context, 'get')),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: () => Navigator.pop(context, 'never'),
+          child: Text(context.t('dont_show_again'), style: TextStyle(color: context.fgMuted)),
+        ),
+      ],
+    ),
+  );
 }
