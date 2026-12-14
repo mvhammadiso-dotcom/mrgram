@@ -43,6 +43,8 @@ class User {
     this.storyMax = 0,
     this.note,
     this.collabStatus = '',
+    this.createdAt = 0,
+    this.nickname = '',
   });
 
   final int id;
@@ -103,7 +105,16 @@ class User {
   /// Xodim (@mrgram): arizalar va shikoyatlarni ko'radi
   bool staff;
 
+  /// Akkaunt ochilgan vaqt (ms)
+  final int createdAt;
+
+  /// Chatdagi taxallus (shu suhbat a'zolariga ko'rinadi)
+  final String nickname;
+
   String get displayName => name.isNotEmpty ? name : username;
+
+  /// Chatda ko'rsatiladigan ism: taxallus bo'lsa — u
+  String get chatName => nickname.isNotEmpty ? nickname : displayName;
 
   factory User.fromJson(Json j) => User(
     id: _i(j['id']),
@@ -141,6 +152,8 @@ class User {
     storyMax: _i(j['storyMax']),
     note: j['note'] is Map ? Note.fromJson((j['note'] as Map).cast<String, dynamic>()) : null,
     collabStatus: _s(j['status']),
+    createdAt: _i(j['createdAt']),
+    nickname: _s(j['nickname']),
   );
 }
 
@@ -339,9 +352,17 @@ class Comment {
     required this.replyCount,
     required this.createdAt,
     this.hidden = false,
+    this.mediaUrl = '',
+    this.mediaKind = '',
+    this.mediaW = 0,
+    this.mediaH = 0,
   });
   final int id;
   final int postId;
+
+  /// izohdagi rasm yoki GIF ('image' | 'gif'; bo'sh — yo'q)
+  final String mediaUrl, mediaKind;
+  final int mediaW, mediaH;
 
   /// post egasining yashirin so'zlariga mos kelgan (faqat yozganning o'ziga ko'rinadi)
   final bool hidden;
@@ -363,6 +384,10 @@ class Comment {
     replyCount: _i(j['replyCount']),
     createdAt: _i(j['createdAt']),
     hidden: _b(j['hidden']),
+    mediaUrl: j['media'] is Map ? _s(j['media']['url']) : '',
+    mediaKind: j['media'] is Map ? _s(j['media']['kind']) : '',
+    mediaW: j['media'] is Map ? _i(j['media']['w']) : 0,
+    mediaH: j['media'] is Map ? _i(j['media']['h']) : 0,
   );
 }
 
@@ -534,9 +559,14 @@ class Message {
     this.viewsLeft = 0,
     this.opened = 0,
     this.collabStatus,
+    this.expiresAt = 0,
   });
   final int id;
   final int conversationId;
+
+  /// Yo'qoladigan xabar: shu vaqtdan keyin ko'rinmaydi (ms; 0 — doimiy)
+  final int expiresAt;
+  bool get expired => expiresAt > 0 && expiresAt <= DateTime.now().millisecondsSinceEpoch;
 
   /// 1/2/5 marta ko'riladigan rasm/video (0 — doimiy). Manzil faqat ochilganda beriladi.
   final int viewLimit;
@@ -580,6 +610,7 @@ class Message {
     viewsLeft: j['viewsLeft'] == null ? 0 : _i(j['viewsLeft']),
     opened: j['opened'] == null ? 0 : _i(j['opened']),
     collabStatus: j['collabStatus'] as String?,
+    expiresAt: j['expiresAt'] == null ? 0 : _i(j['expiresAt']),
   );
 }
 
@@ -597,9 +628,19 @@ class Conversation {
     this.folder = 'primary',
     this.request = false,
     this.pending = false,
+    this.theme = '',
+    this.disappear = 0,
+    this.myNickname = '',
   });
   final int id;
   final bool isGroup;
+
+  /// Chat mavzusi ('' — oddiy) va yo'qoladigan xabarlar muddati (soniya, 0 — o'chiq)
+  final String theme;
+  final int disappear;
+
+  /// Boshqalar menga shu chatda qo'ygan taxallus
+  final String myNickname;
   final String title;
   final List<User> members;
   final Message? lastMessage;
@@ -620,7 +661,7 @@ class Conversation {
   String get displayTitle {
     if (title.isNotEmpty) return title;
     if (members.isEmpty) return '—';
-    return members.map((m) => isGroup ? m.username : m.displayName).join(', ');
+    return members.map((m) => m.nickname.isNotEmpty ? m.nickname : (isGroup ? m.username : m.displayName)).join(', ');
   }
 
   factory Conversation.fromJson(Json j) => Conversation(
@@ -636,5 +677,8 @@ class Conversation {
     folder: _s(j['folder']).isEmpty ? 'primary' : _s(j['folder']),
     request: _b(j['request']),
     pending: _b(j['pending']),
+    theme: _s(j['theme']),
+    disappear: _i(j['disappear']),
+    myNickname: _s(j['myNickname']),
   );
 }

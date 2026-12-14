@@ -5,7 +5,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const express = require('express');
 const { WebSocketServer } = require('ws');
-const { MEDIA_DIR } = require('./db');
+const { MEDIA_DIR, q } = require('./db');
 const { mediaFallback } = require('./storage');
 const { HttpError, userIdByToken, addSocket, removeSocket, push } = require('./core');
 const dm = require('./routes/dm');
@@ -101,6 +101,15 @@ server.on('upgrade', (req, socket, head) => {
     ws.send(JSON.stringify({ event: 'hello', data: { userId: uid } }));
   });
 });
+
+// yo'qoladigan xabarlar: muddati o'tganlari bazadan o'chiriladi (ro'yxatlarda ular baribir ko'rinmaydi)
+setInterval(() => {
+  try {
+    q.run('DELETE FROM messages WHERE expires_at IS NOT NULL AND expires_at <= ?', Date.now());
+  } catch (e) {
+    console.error('expire', e.message);
+  }
+}, 5 * 60 * 1000).unref();
 
 // uzilgan ulanishlarni tozalash
 setInterval(() => {

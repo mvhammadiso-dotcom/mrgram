@@ -302,9 +302,9 @@ class _PostCardState extends State<PostCard> {
             },
             child: AspectRatio(
               aspectRatio: aspect,
-              child: Hero(
+              child: KeepHero(
                 tag: _tag,
-                flightShuttleBuilder: (_, _, _, _, _) => ClipRect(child: _coverAt(_page)),
+                shuttle: (_) => ClipRect(child: _coverAt(_page)),
                 child: ColoredBox(
                   color: context.isDark ? const Color(0xFF0E0E10) : const Color(0xFFF2F2F4),
                   child: Stack(

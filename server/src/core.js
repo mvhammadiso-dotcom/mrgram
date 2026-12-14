@@ -138,8 +138,9 @@ function hasActiveStory(viewer, ownerId) {
   const r = q.get(
     `SELECT id FROM stories WHERE user_id=? AND expires_at>? AND
       (close_friends=0 OR user_id=? OR EXISTS(SELECT 1 FROM close_friends WHERE user_id=stories.user_id AND friend_id=?))
+      AND (user_id=? OR NOT EXISTS(SELECT 1 FROM story_hidden h WHERE h.owner_id=stories.user_id AND h.user_id=?))
      ORDER BY id DESC LIMIT 1`,
-    ownerId, t, viewer, viewer,
+    ownerId, t, viewer, viewer, viewer, viewer,
   );
   if (!r) return 'none';
   const unseen = q.get(
@@ -298,6 +299,7 @@ function serializeComment(viewer, c) {
     parentId: c.parent_id,
     user: storyMini(viewer, c.user_id),
     text: c.text,
+    media: c.media ? JSON.parse(c.media) : null,
     likeCount: r.likes,
     liked: !!r.liked,
     replyCount: r.replies,

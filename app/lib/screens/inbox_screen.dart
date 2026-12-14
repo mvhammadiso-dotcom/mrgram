@@ -184,6 +184,8 @@ class _InboxScreenState extends State<InboxScreen> {
     final m = c.lastMessage;
     if (m == null) return '';
     final me = AppScope.read(context).me!;
+    // tizim xabarida kim qilgani matnning o'zida bor
+    if (m.kind == 'system') return systemMessageText(context, m, c.members);
     final prefix = c.isGroup && m.userId != me.id ? '${c.members.firstWhere((u) => u.id == m.userId, orElse: () => User(id: 0, username: '')).username}: ' : '';
     final body = switch (m.kind) {
       'image' ||
@@ -198,11 +200,11 @@ class _InboxScreenState extends State<InboxScreen> {
       'post' => context.t('sent_post'),
       'file' => '📎 ${m.meta?['name'] ?? context.t('file')}',
       'location' => '📍 ${context.t('location')}',
+      'location_request' => '📍 ${context.t(m.userId == me.id ? 'loc_req_mine' : 'loc_req_theirs')}',
       'gif' => '🎞️ GIF',
       'story_reply' => '${context.t('replied_story')}: ${m.text}',
       'deleted' => context.t('msg_deleted'),
       'like' => '❤️',
-      'system' => context.t(m.text),
       _ => m.text,
     };
     return '$prefix$body';

@@ -355,6 +355,10 @@ class _LiquidNavBarState extends State<LiquidNavBar> with TickerProviderStateMix
   /// Surish paytida ochilgan bo'lim (ota vidjet hali qayta qurilmagan bo'lishi mumkin)
   int _liveIndex = 0;
 
+  /// Surilayotganda bo'lim barmoq bir zum to'xtagandagina ochiladi: har belgi ustidan o'tishda butun
+  /// bo'limni qayta chizish tomchini qotirib qo'yardi
+  Timer? _liveTimer;
+
   /// Kapsulaning to'liq eni (shisha chekkasi bilan)
   double get _pillW => _tabW * _n + _pad * 2;
 
@@ -380,6 +384,7 @@ class _LiquidNavBarState extends State<LiquidNavBar> with TickerProviderStateMix
 
   @override
   void dispose() {
+    _liveTimer?.cancel();
     _pos.dispose();
     _lift.dispose();
     _show.dispose();
@@ -410,10 +415,20 @@ class _LiquidNavBarState extends State<LiquidNavBar> with TickerProviderStateMix
 
   /// Surilayotganda barmoq ostidagi bo'lim darhol ochiladi (qo'yib yuborishni kutmaydi)
   void _switchLive(int index) {
+    _liveTimer?.cancel();
+    _liveTimer = null;
     if (index == _liveIndex) return;
     _liveIndex = index;
-    HapticFeedback.selectionClick();
     widget.onTap(index);
+  }
+
+  /// Barmoq shu bo'lim ustida 180 ms tursa — ochiladi; tebranish esa darhol (sezgi uchun)
+  void _switchSoon(int index) {
+    _liveTimer?.cancel();
+    HapticFeedback.selectionClick();
+    _liveTimer = Timer(const Duration(milliseconds: 180), () {
+      if (mounted && _downX != null) _switchLive(index);
+    });
   }
 
   void _move(PointerMoveEvent e) {
@@ -424,9 +439,9 @@ class _LiquidNavBarState extends State<LiquidNavBar> with TickerProviderStateMix
     if (!_dragging) return;
     // kapsuladan chiqib qidiruv doirasiga o'tsa — qidiruv bo'limi
     if (_overSide(x)) {
+      if (_hapticSlot != -1) _switchSoon(widget.side);
       _hapticSlot = -1;
       _show.animateTo(0, curve: Curves.easeInCubic);
-      _switchLive(widget.side);
       return;
     }
     if (_show.value < 0.99 && _show.status != AnimationStatus.forward) _show.animateTo(1, curve: Curves.easeOutCubic);
@@ -434,7 +449,7 @@ class _LiquidNavBarState extends State<LiquidNavBar> with TickerProviderStateMix
     final t = _slotAt(x);
     if (t != _hapticSlot) {
       _hapticSlot = t;
-      _switchLive(widget.pill[t]);
+      _switchSoon(widget.pill[t]);
     }
   }
 
@@ -464,6 +479,7 @@ class _LiquidNavBarState extends State<LiquidNavBar> with TickerProviderStateMix
   }
 
   void _cancel() {
+    _liveTimer?.cancel();
     if (_downX == null) return;
     _release(_slot(widget.index));
     if (!_inPill) _show.animateTo(0);

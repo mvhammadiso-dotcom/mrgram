@@ -89,7 +89,9 @@ class _ExploreScreenState extends State<ExploreScreen> {
       final list = (r['posts'] as List).cast<Json>().map(Post.fromJson).toList();
       if (mounted) {
         setState(() {
-          _posts.addAll(list);
+          // tartib vaqtga qarab o'zgaradi: oldingi sahifadagilar qayta kelsa — tashlab ketiladi
+          final have = _posts.map((p) => p.id).toSet();
+          _posts.addAll(list.where((p) => have.add(p.id)));
           _next = (r['next'] as num).toInt();
           _more = list.length >= 30;
         });

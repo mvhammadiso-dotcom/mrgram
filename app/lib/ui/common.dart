@@ -29,7 +29,12 @@ void openTag(BuildContext context, String tag) => push(context, TagScreen(tag: t
 void openPost(BuildContext context, Post post, {List<Post>? list, String? heroTag}) {
   final all = list ?? [post];
   if (post.firstIsVideo) {
-    final videos = all.where((p) => p.firstIsVideo).toList();
+    // bir post ro'yxatda ikki marta bo'lsa (masalan, sahifalar orasida takrorlansa) — bittasi qoladi
+    final seen = <int>{};
+    final videos = [
+      for (final p in all)
+        if (p.firstIsVideo && seen.add(p.id)) p,
+    ];
     // butun ekran: pastki menyu yashiriladi, pastda "Izoh qo'shish" qatori
     Navigator.of(context, rootNavigator: true).push(
       ZoomRoute(
@@ -72,11 +77,42 @@ Widget postCover(Post p) {
 /// Media atrofidagi Hero (tag bo'lmasa — o'zgarishsiz)
 Widget mediaHero(String? tag, Post post, Widget child) => tag == null
     ? child
-    : Hero(
+    : KeepHero(
         tag: tag,
-        flightShuttleBuilder: (_, _, _, _, _) => ClipRect(child: postCover(post)),
+        shuttle: (_) => ClipRect(child: postCover(post)),
         child: child,
       );
+
+/// Hero, lekin uchish paytida ichidagi widget (video pleyer) o'chirilib qayta yaratilmaydi —
+/// joyida ko'rinmas holda qoladi. Shunda lentaga qaytilganda video boshidan yuklanmaydi
+/// (qora miltillash yo'q), ochilayotgan reels esa uchish paytidayoq yuklana boshlaydi.
+class KeepHero extends StatefulWidget {
+  const KeepHero({super.key, required this.tag, required this.shuttle, required this.child});
+  final Object tag;
+  final WidgetBuilder shuttle;
+  final Widget child;
+  @override
+  State<KeepHero> createState() => _KeepHeroState();
+}
+
+class _KeepHeroState extends State<KeepHero> {
+  final _key = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) => Hero(
+    tag: widget.tag,
+    flightShuttleBuilder: (ctx, _, _, _, _) => widget.shuttle(ctx),
+    placeholderBuilder: (ctx, size, child) => SizedBox.fromSize(
+      size: size,
+      // faqat ochiq (joriy) sahifadagi video ishlaydi: yopilayotgan reels darhol to'xtaydi
+      child: TickerMode(
+        enabled: ModalRoute.isCurrentOf(ctx) ?? true,
+        child: Opacity(opacity: 0, child: child),
+      ),
+    ),
+    child: KeyedSubtree(key: _key, child: widget.child),
+  );
+}
 
 /// Matndagi #hashtag va @mention'larni bosiladigan qiladi
 class RichCaption extends StatefulWidget {
@@ -611,8 +647,22 @@ class AutoVideoState extends State<AutoVideo> {
     });
   }
 
+  /// birinchi kadr haqiqatan chizildimi: shungacha muqova ustida turadi (qora miltillamasin)
+  bool _frame = false;
+
+  void _watchFrame() {
+    final ctrl = c;
+    if (ctrl == null || _frame) return;
+    if (ctrl.value.isInitialized && ctrl.value.position > Duration.zero) {
+      ctrl.removeListener(_watchFrame);
+      if (mounted) setState(() => _frame = true);
+    }
+  }
+
   void _attach(VideoPlayerController ctrl) {
     c = ctrl;
+    _frame = false;
+    ctrl.addListener(_watchFrame);
     ctrl
       ..setLooping(widget.loop)
       ..initialize()
@@ -636,7 +686,11 @@ class AutoVideoState extends State<AutoVideo> {
     final old = c;
     _manual = false;
     widget.onRelease?.call();
-    setState(() => c = null);
+    old?.removeListener(_watchFrame);
+    setState(() {
+      c = null;
+      _frame = false;
+    });
     old?.dispose();
   }
 
@@ -683,10 +737,14 @@ class AutoVideoState extends State<AutoVideo> {
       );
     }
     final aspect = v.value.aspectRatio;
+    final cover = _cover(aspect);
     return ColoredBox(
       color: Colors.black,
-      child: _cover(aspect)
-          ? FittedBox(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (cover)
+            FittedBox(
               fit: BoxFit.cover,
               clipBehavior: Clip.hardEdge,
               child: SizedBox(
@@ -695,12 +753,20 @@ class AutoVideoState extends State<AutoVideo> {
                 child: IgnorePointer(child: VideoPlayer(v)),
               ),
             )
-          : Center(
+          else
+            Center(
               child: AspectRatio(
                 aspectRatio: aspect,
                 child: IgnorePointer(child: VideoPlayer(v)),
               ),
             ),
+          // pleyer tayyor, lekin kadr hali yo'q — muqova ko'rinib turadi
+          if (!_frame && widget.thumb.isNotEmpty)
+            IgnorePointer(
+              child: VideoThumb(url: widget.url, thumb: widget.thumb, fit: cover ? BoxFit.cover : BoxFit.contain),
+            ),
+        ],
+      ),
     );
   }
 }

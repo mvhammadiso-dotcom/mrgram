@@ -17,6 +17,7 @@ import '../ui/story_layers.dart';
 import 'post_screen.dart';
 import 'profile_screen.dart';
 import 'reels_screen.dart';
+import 'story_viewers_panel.dart';
 
 /// Bitta odamning faol story'larini ochish (avatar bosilganda). Story qolmagan bo'lsa — [orElse] (odatda profil).
 Future<void> openUserStories(BuildContext context, User u, {VoidCallback? orElse}) async {
@@ -91,6 +92,8 @@ class _StoryViewerState extends State<StoryViewer> {
   late final PageController _pages = PageController(initialPage: widget.start);
   late int _group = widget.start;
   double _drag = 0;
+  double _up = 0;
+  final _keys = <int, GlobalKey<_GroupViewState>>{};
 
   void _nextGroup() {
     if (_group < widget.groups.length - 1) {
@@ -109,9 +112,23 @@ class _StoryViewerState extends State<StoryViewer> {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: GestureDetector(
-        onVerticalDragUpdate: (d) => setState(() => _drag = (_drag + d.delta.dy).clamp(0, 400)),
+        onVerticalDragUpdate: (d) {
+          // tepaga surish: o'z story'mda — kim ko'rgani, boshqanikida — javob yozish
+          if (_drag == 0 && d.delta.dy < 0) {
+            _up -= d.delta.dy;
+            return;
+          }
+          setState(() => _drag = (_drag + d.delta.dy).clamp(0, 400));
+        },
         onVerticalDragEnd: (d) {
-          if (_drag > 120 || (d.primaryVelocity ?? 0) > 800) {
+          final v = d.primaryVelocity ?? 0;
+          if (_drag == 0 && (_up > 50 || v < -700)) {
+            _up = 0;
+            _keys[_group]?.currentState?.swipeUp();
+            return;
+          }
+          _up = 0;
+          if (_drag > 120 || v > 800) {
             Navigator.pop(context);
           } else {
             setState(() => _drag = 0);
@@ -128,7 +145,7 @@ class _StoryViewerState extends State<StoryViewer> {
                 itemCount: widget.groups.length,
                 onPageChanged: (i) => setState(() => _group = i),
                 itemBuilder: (_, i) => _GroupView(
-                  key: ValueKey(i),
+                  key: _keys.putIfAbsent(i, GlobalKey<_GroupViewState>.new),
                   group: widget.groups[i],
                   active: i == _group,
                   paused: _drag > 0,
@@ -519,65 +536,33 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
     } catch (_) {}
   }
 
+  /// Tepaga surilganda
+  void swipeUp() {
+    if (_mine) {
+      _showViewers();
+    } else {
+      _focus.requestFocus();
+    }
+  }
+
+  /// Kim ko'rdi: storylarim qatori, ko'rganlar ro'yxati, highlight va o'chirish
   Future<void> _showViewers() async {
+    final id = _story.id;
     setState(() => _holding = true);
     _sync();
-    final r = await Api.instance.get('/stories/${_story.id}/viewers');
-    final viewers = (r['viewers'] as List).cast<Json>();
-    final poll = _story.layers.where((l) => l['t'] == 'poll').map(StoryLayer.new).firstOrNull;
-    final pollOpts = poll?.opts ?? const <String>[];
+    await openStoryViewersPanel(context, group: widget.group, index: _index);
     if (!mounted) return;
-    await showGlassSheet(
-      context,
-      (ctx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(
-              '${ctx.t('viewers')} · ${viewers.length}',
-              style: TextStyle(fontWeight: FontWeight.w700, color: ctx.fg),
-            ),
-          ),
-          Flexible(
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final v in viewers)
-                  UserTile(
-                    user: User.fromJson(v['user'] as Json),
-                    showFollow: false,
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (v['vote'] != null && pollOpts.length > (v['vote'] as num).toInt())
-                          Container(
-                            margin: const EdgeInsets.only(right: 6),
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(color: ctx.isDark ? Colors.white12 : Colors.black12, borderRadius: BorderRadius.circular(8)),
-                            child: Text(
-                              pollOpts[(v['vote'] as num).toInt()],
-                              style: TextStyle(color: ctx.fg, fontSize: 12, fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                        if ((v['reaction'] as String? ?? '').isNotEmpty) Text(v['reaction'] as String, style: const TextStyle(fontSize: 20)),
-                        if (v['liked'] == true)
-                          const Padding(
-                            padding: EdgeInsets.only(left: 6),
-                            child: Icon(Icons.favorite_rounded, color: Brand.like),
-                          ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-    if (mounted) {
-      setState(() => _holding = false);
+    final stories = widget.group.stories;
+    if (stories.isEmpty) return Navigator.pop(context);
+    final k = stories.indexWhere((x) => x.id == id);
+    setState(() {
+      _holding = false;
+      _index = k >= 0 ? k : _index.clamp(0, stories.length - 1);
+    });
+    if (k >= 0) {
       _sync();
+    } else {
+      _start();
     }
   }
 
@@ -602,6 +587,37 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
       _sync();
     }
   }
+
+  /// O'z story'm pastidagi tugma (belgi va ostida nomi)
+  Widget _ownAction(IconData icon, String label, VoidCallback onTap) => Expanded(
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            icon,
+            color: Colors.white,
+            size: 26,
+            shadows: const [Shadow(color: Color(0x66000000), offset: Offset(0, 1))],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              shadows: [Shadow(color: Color(0x66000000), offset: Offset(0, 1))],
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -1003,26 +1019,12 @@ class _GroupViewState extends State<_GroupView> with SingleTickerProviderStateMi
             child: Padding(
               padding: EdgeInsets.fromLTRB(12, 8, 12, 10 + MediaQuery.of(context).viewInsets.bottom),
               child: _mine
-                  ? Align(
-                      alignment: Alignment.centerLeft,
-                      child: GestureDetector(
-                        onTap: _showViewers,
-                        child: Glass(
-                          radius: 20,
-                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.visibility_outlined, color: Colors.white, size: 18),
-                              const SizedBox(width: 6),
-                              Text(
-                                '${s.viewCount ?? 0} ${context.t('views')}',
-                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                  ? Row(
+                      children: [
+                        _ownAction(Icons.people_outline_rounded, '${context.t('story_activity')} · ${s.viewCount ?? 0}', _showViewers),
+                        _ownAction(Icons.bookmark_add_outlined, context.t('story_highlight'), () => _paused(() => addStoryToHighlight(context, s.id))),
+                        _ownAction(Icons.more_horiz_rounded, context.t('options'), _ownerMenu),
+                      ],
                     )
                   : Column(
                       mainAxisSize: MainAxisSize.min,

@@ -1153,3 +1153,105 @@ test("chat: ovozli xabar, bir marta ko'riladigan media, repost, hamkorlik, zamet
   assert.equal(ub.story, 'unseen');
   assert.ok(ub.storyMax >= acc.story.id);
 });
+
+test("chat sozlamalari: mavzu, yo'qoladigan xabarlar, taxallus, qidiruv, media; izohda rasm va GIF", async () => {
+  const reg = async (u) => (await api('POST', '/api/auth/register', null, { username: u, password: 'secret12', email: `${u}@cs.uz`, phone: ph() }));
+  const a = await reg('chatseta');
+  const b = await reg('chatsetb');
+  await api('POST', '/api/users/chatseta/follow', b.token);
+  await api('POST', '/api/users/chatsetb/follow', a.token);
+  const conv = (await api('POST', `/api/dm/direct/${b.user.id}`, a.token)).conversation;
+  await api('POST', `/api/dm/${conv.id}/messages`, a.token, { text: 'salom dunyo' });
+  await api('POST', `/api/dm/${conv.id}/messages`, b.token, { text: 'yaxshimisan' });
+
+  // mavzu — ikkala tomonda bir xil, chatda tizim xabari
+  const th = await api('PATCH', `/api/dm/${conv.id}`, a.token, { theme: 'ocean' });
+  assert.equal(th.conversation.theme, 'ocean');
+  assert.equal((await api('PATCH', `/api/dm/${conv.id}`, a.token, { theme: 'nope' })).status, 400);
+  const cb = (await api('GET', `/api/dm/${conv.id}`, b.token)).conversation;
+  assert.equal(cb.theme, 'ocean');
+  let msgs = (await api('GET', `/api/dm/${conv.id}/messages`, b.token)).messages;
+  assert.equal(msgs.at(-1).kind, 'system');
+  assert.equal(msgs.at(-1).text, 'sys_theme');
+
+  // taxallus — hamma a'zolarga ko'rinadi
+  const nk = await api('POST', `/api/dm/${conv.id}/nickname`, a.token, { userId: b.user.id, nickname: 'Do\'stim' });
+  assert.equal(nk.conversation.members[0].nickname, "Do'stim");
+  assert.equal((await api('GET', `/api/dm/${conv.id}`, b.token)).conversation.myNickname, "Do'stim");
+
+  // qidiruv
+  const sr = await api('GET', `/api/dm/${conv.id}/search?q=dunyo`, b.token);
+  assert.equal(sr.messages.length, 1);
+  assert.equal(sr.messages[0].text, 'salom dunyo');
+  assert.equal((await api('GET', `/api/dm/${conv.id}/search?q=%25`, b.token)).messages.length, 0);
+
+  // umumiy media
+  const up = await api('POST', '/api/media', a.token, Buffer.from('89504e470d0a1a0a', 'hex'), { 'Content-Type': 'image/png' });
+  await api('POST', `/api/dm/${conv.id}/messages`, a.token, { kind: 'image', mediaUrl: up.url });
+  await api('POST', `/api/dm/${conv.id}/messages`, a.token, { kind: 'image', mediaUrl: up.url, viewLimit: 1 });
+  const md = await api('GET', `/api/dm/${conv.id}/media`, b.token);
+  assert.equal(md.messages.length, 1, "bir marta ko'riladigani kirmaydi");
+
+  // yo'qoladigan xabarlar: yoqilgandan keyingi xabarlar muddati o'tgach ko'rinmaydi
+  const ds = await api('PATCH', `/api/dm/${conv.id}`, a.token, { disappear: 3600 });
+  assert.equal(ds.conversation.disappear, 3600);
+  assert.equal((await api('PATCH', `/api/dm/${conv.id}`, a.token, { disappear: 5 })).status, 400);
+  const sent = (await api('POST', `/api/dm/${conv.id}/messages`, a.token, { text: 'yoqoladi' })).message;
+  const { q } = require('../src/db');
+  q.run('UPDATE messages SET expires_at=? WHERE id=?', Date.now() - 1000, sent.id);
+  msgs = (await api('GET', `/api/dm/${conv.id}/messages`, b.token)).messages;
+  assert.ok(!msgs.some((m) => m.id === sent.id), "muddati o'tgan xabar ko'rinmaydi");
+  assert.ok(msgs.some((m) => m.text === 'salom dunyo'), 'oldingi xabarlar qoladi');
+  await api('PATCH', `/api/dm/${conv.id}`, a.token, { disappear: 0 });
+  const kept = (await api('POST', `/api/dm/${conv.id}/messages`, a.token, { text: 'qoladi' })).message;
+  assert.equal(q.get('SELECT expires_at FROM messages WHERE id=?', kept.id).expires_at, null);
+
+  // joylashuvni so'rash
+  const lr = await api('POST', `/api/dm/${conv.id}/messages`, a.token, { kind: 'location_request' });
+  assert.equal(lr.message.kind, 'location_request');
+
+  // izoh: rasm, GIF, matnsiz bo'sh izoh — xato
+  const pu = await api('POST', '/api/media', b.token, Buffer.from('89504e470d0a1a0a', 'hex'), { 'Content-Type': 'image/png' });
+  const post = (await api('POST', '/api/posts', b.token, { caption: 'izoh test', media: [{ url: pu.url, kind: 'image' }] })).post;
+  const c1 = await api('POST', `/api/posts/${post.id}/comments`, a.token, { text: '', media: { url: up.url, kind: 'image', w: 10, h: 20 } });
+  assert.equal(c1.status, 200, JSON.stringify(c1));
+  assert.deepEqual(c1.comment.media, { url: up.url, kind: 'image', w: 10, h: 20 });
+  const gu = await api('POST', '/api/media', a.token, Buffer.from('474946383961', 'hex'), { 'Content-Type': 'image/gif' });
+  const c2 = await api('POST', `/api/posts/${post.id}/comments`, a.token, { text: 'kuldim', media: { url: gu.url, kind: 'gif', w: 30, h: 30 } });
+  assert.equal(c2.comment.media.kind, 'gif');
+  assert.equal((await api('POST', `/api/posts/${post.id}/comments`, a.token, { text: ' ' })).status, 400);
+  assert.equal((await api('POST', `/api/posts/${post.id}/comments`, a.token, { media: { url: '/x', kind: 'image' } })).status, 400);
+  const list = await api('GET', `/api/posts/${post.id}/comments`, b.token);
+  assert.equal(list.comments.filter((x) => x.media).length, 2);
+});
+
+test("story: ko'rganlar ro'yxati, storyni yashirish, obunachini olib tashlash", async () => {
+  const reg = async (u) => (await api('POST', '/api/auth/register', null, { username: u, password: 'secret12', email: `${u}@sh.uz`, phone: ph() }));
+  const own = await reg('storyhidea');
+  const fan = await reg('storyhideb');
+  await api('POST', '/api/users/storyhidea/follow', fan.token);
+  const up = await api('POST', '/api/media', own.token, Buffer.from('89504e470d0a1a0a', 'hex'), { 'Content-Type': 'image/png' });
+  const st = (await api('POST', '/api/stories', own.token, { url: up.url, kind: 'image' })).story;
+  await api('POST', `/api/stories/${st.id}/view`, fan.token);
+  await api('POST', `/api/stories/${st.id}/like`, fan.token, { liked: true });
+  let vw = await api('GET', `/api/stories/${st.id}/viewers`, own.token);
+  assert.equal(vw.viewers.length, 1);
+  assert.equal(vw.viewers[0].liked, true);
+  assert.equal(vw.viewers[0].follower, true);
+  assert.equal(vw.viewers[0].hidden, false);
+
+  // yashirildi: lentada, profil halqasida va to'g'ridan-to'g'ri ochishda ko'rinmaydi
+  await api('POST', `/api/stories/hidden/${fan.user.id}`, own.token);
+  assert.equal((await api('GET', `/api/stories/${st.id}/viewers`, own.token)).viewers[0].hidden, true);
+  const tray = await api('GET', '/api/stories/tray', fan.token);
+  assert.ok(!tray.tray.some((g) => g.user.id === own.user.id));
+  assert.equal((await api('GET', '/api/users/storyhidea', fan.token)).user.story, 'none');
+  assert.equal((await api('GET', `/api/stories/${st.id}`, fan.token)).status, 404);
+  await api('DELETE', `/api/stories/hidden/${fan.user.id}`, own.token);
+  assert.ok((await api('GET', '/api/stories/tray', fan.token)).tray.some((g) => g.user.id === own.user.id));
+
+  // obunachini olib tashlash
+  await api('DELETE', '/api/users/storyhideb/follower', own.token);
+  vw = await api('GET', `/api/stories/${st.id}/viewers`, own.token);
+  assert.equal(vw.viewers[0].follower, false);
+});

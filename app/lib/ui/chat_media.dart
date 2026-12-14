@@ -18,6 +18,7 @@ import '../core/api.dart';
 import '../core/i18n.dart';
 import '../core/media_cache.dart';
 import '../core/permissions.dart';
+import 'chat_theme.dart';
 import 'gallery.dart';
 import 'glass.dart';
 
@@ -1031,7 +1032,7 @@ class _VoiceBubbleState extends State<VoiceBubble> {
     final total = c != null && c.value.duration > Duration.zero ? c.value.duration.inMilliseconds : widget.durMs;
     final pos = c?.value.position.inMilliseconds ?? 0;
     final progress = total > 0 ? (pos / total).clamp(0.0, 1.0) : 0.0;
-    final fg = widget.mine ? context.onPill : context.fg;
+    final fg = widget.mine ? mineFg(context) : context.fg;
     final wave = widget.wave.isEmpty ? List.filled(40, 20) : widget.wave;
     final shown = playing || pos > 0 ? pos : total;
     final child = Padding(
@@ -1086,7 +1087,7 @@ class _VoiceBubbleState extends State<VoiceBubble> {
         ],
       ),
     );
-    return widget.mine ? GlassPill(radius: 24, shadow: false, child: child) : Glass(radius: 24, shadow: false, child: child);
+    return widget.mine ? mineBubble(context, radius: 24, child: child) : Glass(radius: 24, shadow: false, child: child);
   }
 }
 

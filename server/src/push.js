@@ -99,6 +99,7 @@ const T = {
   sent_post: ['Post ulaşdi', 'Поделился(-ась) публикацией', 'Shared a post'],
   sent_file: ['Fayl', 'Файл', 'File'],
   sent_location: ['Joylaşuv', 'Местоположение', 'Location'],
+  asked_location: ['Joylaşuvingizni söradi', 'Просит ваше местоположение', 'Asked for your location'],
   sent_gif: ['GIF', 'GIF', 'GIF'],
   replied_story: ['Storyʼga javob berdi', 'Ответил(а) на историю', 'Replied to a story'],
   replied_note: ['Zametkangizga javob berdi', 'Ответил(а) на вашу заметку', 'Replied to your note'],
@@ -137,6 +138,8 @@ function messageBody(lang, m) {
       return `📍 ${tr(lang, 'sent_location')}`;
     case 'gif':
       return `🎞️ ${tr(lang, 'sent_gif')}`;
+    case 'location_request':
+      return `📍 ${tr(lang, 'asked_location')}`;
     case 'like':
       return '❤️';
     case 'story_reply':

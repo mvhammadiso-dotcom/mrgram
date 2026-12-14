@@ -8,6 +8,7 @@ import '../core/models.dart';
 import '../ui/common.dart';
 import '../ui/gallery.dart';
 import '../ui/glass.dart';
+import '../ui/picked_video.dart';
 import '../ui/story_layers.dart';
 import 'photo_editor.dart';
 import 'search_people_screen.dart';
@@ -31,6 +32,9 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
   List<User> _collabs = const [];
   _Mode _mode = _Mode.none;
   bool _busy = false;
+
+  /// o'ngdagi asboblar ustunida yozuvlar ochiqmi
+  bool _toolsOpen = false;
   Size _canvas = Size.zero;
 
   // ---- matn ----
@@ -212,8 +216,7 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
     if (!mounted || pick == null) return;
     switch (pick) {
       case 'mention':
-        final u = await push<User>(context, const SearchPeopleScreen());
-        if (u != null) setState(() => _layers.add(StoryLayer.mention(u.username)));
+        await _mention();
       case 'collab':
         await _pickCollabs();
       case 'link':
@@ -245,6 +248,11 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
         if (v == null || v[0].trim().isEmpty) return;
         setState(() => _layers.add(StoryLayer.question(v[0].trim())));
     }
+  }
+
+  Future<void> _mention() async {
+    final u = await push<User>(context, const SearchPeopleScreen());
+    if (u != null && mounted) setState(() => _layers.add(StoryLayer.mention(u.username)));
   }
 
   Future<void> _pickCollabs() async {
@@ -382,6 +390,68 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
     ),
   );
 
+  /// O'ngdagi asboblar ustuni: pastdagi o'q bosilsa har birining nomi chiqadi
+  Widget _toolColumn() {
+    final tools = <(IconData, String, VoidCallback)>[
+      (Icons.text_fields_rounded, context.t('tool_text'), () => _startText()),
+      (Icons.add_reaction_outlined, context.t('tool_stickers'), _stickers),
+      (Icons.brush_rounded, context.t('tool_draw'), () => setState(() => _mode = _Mode.draw)),
+      (Icons.alternate_email_rounded, context.t('tool_mention'), _mention),
+      (Icons.group_add_outlined, context.t('collaborators'), _pickCollabs),
+      if (!_picked.isVideo) (Icons.tune_rounded, context.t('tool_edit'), _editPhoto),
+    ];
+    const shadow = [Shadow(color: Color(0x99000000), blurRadius: 6)];
+    Widget row(IconData icon, String? label, VoidCallback onTap) => GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedSize(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.centerRight,
+              child: label == null
+                  ? const SizedBox(height: 44)
+                  : Padding(
+                      padding: const EdgeInsets.only(right: 10),
+                      child: Text(
+                        label,
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14.5, shadows: shadow),
+                      ),
+                    ),
+            ),
+            _round(icon, onTap),
+          ],
+        ),
+      ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        for (final t in tools) row(t.$1, _toolsOpen ? t.$2 : null, t.$3),
+        GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _toolsOpen = !_toolsOpen);
+          },
+          child: SizedBox(
+            width: 44,
+            height: 30,
+            child: AnimatedRotation(
+              turns: _toolsOpen ? 0.5 : 0,
+              duration: const Duration(milliseconds: 200),
+              child: const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white, size: 30, shadows: shadow),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _palette(Color current, ValueChanged<Color> onPick) => SizedBox(
     height: 40,
     child: ListView(
@@ -418,18 +488,16 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
 
   Widget _media() {
     final m = _picked;
-    final img = m.isVideo ? m.thumb : m.bytes;
+    // video joyida aylanib ijro etiladi
+    if (m.isVideo) return PickedVideo(key: ObjectKey(m), media: m, blurBackground: true);
+    final img = m.bytes;
     // asl shakl va o'lchamda (kesilmaydi); atrofi — shu rasmning xira nusxasi
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (img != null) ...[
-          Image.memory(img, cacheWidth: 24, fit: BoxFit.cover, filterQuality: FilterQuality.medium, gaplessPlayback: true),
-          const ColoredBox(color: Color(0x47000000)),
-          Image.memory(img, fit: BoxFit.contain, gaplessPlayback: true),
-        ] else
-          const ColoredBox(color: Color(0xFF111111)),
-        if (m.isVideo) const Center(child: Icon(Icons.play_circle_outline_rounded, color: Colors.white70, size: 72)),
+        Image.memory(img, cacheWidth: 24, fit: BoxFit.cover, filterQuality: FilterQuality.medium, gaplessPlayback: true),
+        const ColoredBox(color: Color(0x47000000)),
+        Image.memory(img, fit: BoxFit.contain, gaplessPlayback: true),
       ],
     );
   }
@@ -565,16 +633,19 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
                     ),
                   ),
                 ],
-                const Spacer(),
-                if (!_picked.isVideo) ...[_round(Icons.tune_rounded, _editPhoto), const SizedBox(width: 8)],
-                _round(Icons.text_fields_rounded, () => _startText()),
-                const SizedBox(width: 8),
-                _round(Icons.brush_rounded, () => setState(() => _mode = _Mode.draw)),
-                const SizedBox(width: 8),
-                _round(Icons.add_reaction_outlined, _stickers),
+                const SizedBox(width: 60),
               ],
             ),
           ),
+        ),
+      ),
+    if (_drag == null)
+      Positioned(
+        top: 0,
+        right: 0,
+        child: SafeArea(
+          bottom: false,
+          child: Padding(padding: const EdgeInsets.fromLTRB(0, 6, 10, 0), child: _toolColumn()),
         ),
       ),
     if (_drag == null)

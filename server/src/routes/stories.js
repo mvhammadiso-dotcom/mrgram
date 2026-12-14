@@ -15,8 +15,9 @@ function visibleStoriesOf(viewer, ownerId, includeExpired = false) {
             (SELECT liked FROM story_views v WHERE v.story_id=s.id AND v.user_id=?) AS liked_me
      FROM stories s WHERE s.user_id=? ${includeExpired ? '' : 'AND s.expires_at>?'}
        AND (s.close_friends=0 OR s.user_id=? OR EXISTS(SELECT 1 FROM close_friends WHERE user_id=s.user_id AND friend_id=?))
+       AND (s.user_id=? OR NOT EXISTS(SELECT 1 FROM story_hidden h WHERE h.owner_id=s.user_id AND h.user_id=?))
      ORDER BY s.id ASC`,
-    ...(includeExpired ? [viewer, viewer, ownerId, viewer, viewer] : [viewer, viewer, ownerId, now(), viewer, viewer]),
+    ...(includeExpired ? [viewer, viewer, ownerId, viewer, viewer] : [viewer, viewer, ownerId, now(), viewer, viewer]), viewer, viewer,
   );
 }
 // ---------- story qatlamlari (muharrir) ----------
@@ -332,6 +333,7 @@ function loadStory(viewer, id) {
     if (s.close_friends && !q.get('SELECT 1 FROM close_friends WHERE user_id=? AND friend_id=?', s.user_id, viewer)) {
       fail(404, 'story_not_found');
     }
+    if (q.get('SELECT 1 FROM story_hidden WHERE owner_id=? AND user_id=?', s.user_id, viewer)) fail(404, 'story_not_found');
   }
   return s;
 }
@@ -410,12 +412,30 @@ r.get('/:id/viewers', (req, res) => {
   const s = q.get('SELECT * FROM stories WHERE id=? AND user_id=?', int(req.params.id), req.uid);
   if (!s) fail(404, 'story_not_found');
   const rows = q.all(
-    `SELECT u.*, v.liked, v.reaction, v.at, (SELECT opt FROM story_votes sv WHERE sv.story_id=v.story_id AND sv.user_id=v.user_id) AS vote
+    `SELECT u.*, v.liked, v.reaction, v.at, (SELECT opt FROM story_votes sv WHERE sv.story_id=v.story_id AND sv.user_id=v.user_id) AS vote,
+            EXISTS(SELECT 1 FROM story_hidden h WHERE h.owner_id=? AND h.user_id=u.id) AS hidden,
+            EXISTS(SELECT 1 FROM follows f WHERE f.follower_id=u.id AND f.followee_id=? AND f.status='accepted') AS follower
      FROM story_views v JOIN users u ON u.id=v.user_id
      WHERE v.story_id=? AND v.user_id<>? ORDER BY v.liked DESC, v.at DESC`,
-    s.id, req.uid,
+    req.uid, req.uid, s.id, req.uid,
   );
-  res.json({ viewers: rows.map((u) => ({ user: userMini(u), liked: !!u.liked, reaction: u.reaction, vote: u.vote, at: u.at })) });
+  res.json({
+    viewers: rows.map((u) => ({
+      user: userMini(u), liked: !!u.liked, reaction: u.reaction, vote: u.vote, at: u.at, hidden: !!u.hidden, follower: !!u.follower,
+    })),
+  });
+});
+
+// Story'ni shu odamdan yashirish / qayta ko'rsatish (hamma storylarim uchun)
+r.post('/hidden/:userId', (req, res) => {
+  const id = int(req.params.userId);
+  if (id === req.uid || !q.get('SELECT 1 FROM users WHERE id=?', id)) fail(404, 'user_not_found');
+  q.run('INSERT OR IGNORE INTO story_hidden(owner_id,user_id,created_at) VALUES(?,?,?)', req.uid, id, now());
+  res.json({ ok: true });
+});
+r.delete('/hidden/:userId', (req, res) => {
+  q.run('DELETE FROM story_hidden WHERE owner_id=? AND user_id=?', req.uid, int(req.params.userId));
+  res.json({ ok: true });
 });
 
 r.delete('/:id', (req, res) => {

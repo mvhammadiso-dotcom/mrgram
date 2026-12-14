@@ -16,6 +16,7 @@ import '../ui/chat_media.dart';
 import '../ui/gif_picker.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
+import 'chat_details.dart';
 import 'story_viewer.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -43,6 +44,7 @@ class _ChatScreenState extends State<ChatScreen> {
   DateTime _lastTypingSent = DateTime(2000);
   late final StreamSubscription<RtEvent> _sub;
   Timer? _typingTimer;
+  Timer? _expiryTick;
 
   // ---- ovozli xabar ----
   final _voice = VoiceRecorder();
@@ -67,6 +69,10 @@ class _ChatScreenState extends State<ChatScreen> {
       if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 300) _loadOlder();
     });
     _input.addListener(_onTyping);
+    // yo'qoladigan xabarlar: muddati o'tgani ochiq chatdan ham yo'qoladi
+    _expiryTick = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted && _messages.any((m) => m.expired)) setState(() => _messages.removeWhere((m) => m.expired));
+    });
   }
 
   @override
@@ -74,6 +80,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (AppState.openChatId == _conv.id) AppState.openChatId = null;
     _sub.cancel();
     _typingTimer?.cancel();
+    _expiryTick?.cancel();
     _voice.dispose();
     super.dispose();
   }
@@ -85,6 +92,9 @@ class _ChatScreenState extends State<ChatScreen> {
     switch (e.event) {
       case 'message':
         final m = Message.fromJson(e.data['message'] as Json);
+        if (e.data['conversation'] is Map && m.kind == 'system') {
+          setState(() => _conv = Conversation.fromJson((e.data['conversation'] as Map).cast<String, dynamic>()));
+        }
         if (_messages.any((x) => x.id == m.id)) return;
         setState(() {
           _messages.insert(0, m);
@@ -567,37 +577,9 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
-  void _chatMenu() {
-    showActions(context, [
-      SheetAction(context.t(_conv.muted ? 'unmute' : 'mute'), _conv.muted ? Icons.notifications_active_outlined : Icons.notifications_off_outlined, () async {
-        final r = await Api.instance.patch('/dm/${_conv.id}', {'muted': !_conv.muted});
-        setState(() => _conv = Conversation.fromJson(r['conversation'] as Json));
-      }),
-      if (_conv.isGroup) ...[
-        SheetAction(
-          context.t('members'),
-          Icons.group_outlined,
-          () => showGlassSheet(
-            context,
-            (ctx) => ListView(
-              shrinkWrap: true,
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              children: [for (final u in _conv.members) UserTile(user: u, showFollow: false)],
-            ),
-          ),
-        ),
-        SheetAction(context.t('leave_group'), Icons.logout_rounded, () async {
-          await Api.instance.delete('/dm/${_conv.id}/members/me');
-          if (mounted) Navigator.pop(context);
-        }, danger: true),
-      ] else if (_conv.members.isNotEmpty) ...[
-        SheetAction(context.t('profile'), Icons.person_outline_rounded, () => openProfile(context, _conv.members.first.username)),
-        SheetAction(context.t('block'), Icons.block_rounded, () async {
-          await Api.instance.post('/users/${_conv.members.first.username}/block');
-          if (mounted) Navigator.pop(context);
-        }, danger: true),
-      ],
-    ]);
+  void _openDetails() {
+    FocusScope.of(context).unfocus();
+    push(context, ChatDetailsScreen(conversation: _conv, onChanged: (c) => mounted ? setState(() => _conv = c) : null));
   }
 
   User? _member(int id) => _conv.members.where((u) => u.id == id).firstOrNull;
@@ -681,139 +663,149 @@ class _ChatScreenState extends State<ChatScreen> {
     // "Ko'rildi" belgisi qo'yiladigan oxirgi o'z xabarim
     final othersRead = _conv.members.isEmpty ? 0 : _conv.members.map((u) => _readBy[u.id] ?? 0).reduce((a, b) => a < b ? a : b);
     final lastMine = _messages.where((m) => m.userId == me.id).firstOrNull;
-    return Scaffold(
-      // yuqorida umumiy fon yo'q: orqaga, suhbatdosh nomi va info — alohida suzuvchi shisha bo'laklar,
-      // xabarlar ularning ostidan ko'rinib o'tadi
-      extendBodyBehindAppBar: true,
-      appBar: GlassTopBar(
-        titlePadding: EdgeInsets.fromLTRB(other != null ? 4 : 12, 0, 16, 0),
-        titleWidget: GestureDetector(
-          onTap: () => other != null ? openProfile(context, other.username) : _chatMenu(),
-          behavior: HitTestBehavior.opaque,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (other != null) Avatar(user: other, size: 36) else Icon(Icons.group_rounded, color: context.fg),
-              const SizedBox(width: 10),
-              Flexible(
+    // yo'qoladigan xabarlar: muddati o'tganlari darhol yashiriladi
+    final msgs = _messages.any((m) => m.expiresAt > 0) ? _messages.where((m) => !m.expired).toList() : _messages;
+    return ChatThemeScope(
+      theme: _conv.theme,
+      child: Scaffold(
+        // yuqorida umumiy fon yo'q: orqaga, suhbatdosh nomi va info — alohida suzuvchi shisha bo'laklar,
+        // xabarlar ularning ostidan ko'rinib o'tadi
+        extendBodyBehindAppBar: true,
+        appBar: GlassTopBar(
+          titlePadding: EdgeInsets.fromLTRB(other != null ? 4 : 12, 0, 16, 0),
+          titleWidget: GestureDetector(
+            onTap: _openDetails,
+            behavior: HitTestBehavior.opaque,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (other != null) Avatar(user: other, size: 36) else Icon(Icons.group_rounded, color: context.fg),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _conv.displayTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontWeight: FontWeight.w700, color: context.fg),
+                      ),
+                      if (_otherTyping != null)
+                        Text(
+                          context.t('typing'),
+                          style: TextStyle(fontSize: 12, color: context.fgMuted, fontStyle: FontStyle.italic),
+                        )
+                      else if (other?.online ?? false)
+                        Text(context.t('online'), style: TextStyle(fontSize: 12, color: context.fgMuted))
+                      else if (other?.lastSeen != null)
+                        Text(_lastSeen(context, other!.lastSeen!), style: TextStyle(fontSize: 12, color: context.fgMuted))
+                      else if (other != null)
+                        Text(other.username, style: TextStyle(fontSize: 12, color: context.fgMuted)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // "i": shaxsiy chatda — akkaunt haqida (qachon ochilgan), guruhda — chat tafsilotlari
+          actions: [GlassIconButton(icon: Icons.info_outline_rounded, onTap: () => other != null ? showAccountAbout(context, other) : _openDetails())],
+        ),
+        body: Stack(
+          children: [
+            Positioned.fill(
+              child: _loading
+                  ? const Loader()
+                  : ListView.builder(
+                      controller: _scroll,
+                      reverse: true,
+                      padding: EdgeInsets.fromLTRB(10, topInset(context) + 8, 10, _composerH + 6),
+                      // suhbatdosh yozayotganda — eng pastda uch nuqtali "yozmoqda" pufakchasi
+                      itemCount: msgs.length + 1 + (_otherTyping != null ? 1 : 0),
+                      itemBuilder: (_, j) {
+                        final off = _otherTyping != null ? 1 : 0;
+                        if (off == 1 && j == 0) return _TypingBubble(user: _member(_typingUid ?? -1) ?? other);
+                        final i = j - off;
+                        if (i == msgs.length) {
+                          return other == null ? const SizedBox(height: 20) : _ChatHeader(user: other);
+                        }
+                        final m = msgs[i];
+                        final prev = i + 1 < msgs.length ? msgs[i + 1] : null;
+                        final showTime = prev == null || m.createdAt - prev.createdAt > 30 * 60 * 1000;
+                        final mine = m.userId == me.id;
+                        return Column(
+                          children: [
+                            if (showTime)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 12),
+                                child: Text(_fmtTime(m.createdAt), style: TextStyle(fontSize: 12, color: context.fgMuted)),
+                              ),
+                            if (m.kind == 'system')
+                              Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 6),
+                                child: Text(
+                                  _systemText(m),
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(fontSize: 12, color: context.fgMuted),
+                                ),
+                              )
+                            else
+                              _Bubble(
+                                m: m,
+                                mine: mine,
+                                sender: _conv.isGroup && !mine && (prev == null || prev.userId != m.userId) ? _member(m.userId) : null,
+                                onLongPress: () => _messageMenu(m),
+                                onDoubleTap: () => _react(m, '❤️'),
+                                onSwipeReply: () => setState(() => _replyTo = m),
+                                onShareLocation: _sendLocation,
+                              ),
+                            if (lastMine != null && m.id == lastMine.id && i == 0 && othersRead >= m.id)
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 6, top: 2),
+                                  child: Text(context.t('seen'), style: TextStyle(fontSize: 11, color: context.fgMuted)),
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    ),
+            ),
+            // ---- yozish paneli: xabarlar ustida suzadi (orqasi shaffof liquid glass, qora fon yo'q) ----
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: _SizeReporter(
+                onSize: (s) {
+                  if ((s.height - _composerH).abs() > 0.5) setState(() => _composerH = s.height);
+                },
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      _conv.displayTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontWeight: FontWeight.w700, color: context.fg),
-                    ),
-                    if (_otherTyping != null)
-                      Text(
-                        context.t('typing'),
-                        style: TextStyle(fontSize: 12, color: context.fgMuted, fontStyle: FontStyle.italic),
-                      )
-                    else if (other?.online ?? false)
-                      Text(context.t('online'), style: TextStyle(fontSize: 12, color: context.fgMuted))
-                    else if (other?.lastSeen != null)
-                      Text(_lastSeen(context, other!.lastSeen!), style: TextStyle(fontSize: 12, color: context.fgMuted))
-                    else if (other != null)
-                      Text(other.username, style: TextStyle(fontSize: 12, color: context.fgMuted)),
+                    if (_conv.pending)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(24, 2, 24, 4),
+                        child: Text(
+                          context.t('pending_hint', {'u': other?.username ?? ''}),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 12, color: context.fgMuted),
+                        ),
+                      ),
+                    if (_conv.request) _requestBar(other) else _composer(context),
                   ],
                 ),
               ),
-            ],
-          ),
-        ),
-        actions: [GlassIconButton(icon: Icons.info_outline_rounded, onTap: _chatMenu)],
-      ),
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: _loading
-                ? const Loader()
-                : ListView.builder(
-                    controller: _scroll,
-                    reverse: true,
-                    padding: EdgeInsets.fromLTRB(10, topInset(context) + 8, 10, _composerH + 6),
-                    // suhbatdosh yozayotganda — eng pastda uch nuqtali "yozmoqda" pufakchasi
-                    itemCount: _messages.length + 1 + (_otherTyping != null ? 1 : 0),
-                    itemBuilder: (_, j) {
-                      final off = _otherTyping != null ? 1 : 0;
-                      if (off == 1 && j == 0) return _TypingBubble(user: _member(_typingUid ?? -1) ?? other);
-                      final i = j - off;
-                      if (i == _messages.length) {
-                        return other == null ? const SizedBox(height: 20) : _ChatHeader(user: other);
-                      }
-                      final m = _messages[i];
-                      final prev = i + 1 < _messages.length ? _messages[i + 1] : null;
-                      final showTime = prev == null || m.createdAt - prev.createdAt > 30 * 60 * 1000;
-                      final mine = m.userId == me.id;
-                      return Column(
-                        children: [
-                          if (showTime)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              child: Text(_fmtTime(m.createdAt), style: TextStyle(fontSize: 12, color: context.fgMuted)),
-                            ),
-                          if (m.kind == 'system')
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 6),
-                              child: Text(
-                                m.text == 'left_group' ? '${_member(m.userId)?.username ?? ''} ${context.t('left_group')}' : context.t(m.text),
-                                style: TextStyle(fontSize: 12, color: context.fgMuted),
-                              ),
-                            )
-                          else
-                            _Bubble(
-                              m: m,
-                              mine: mine,
-                              sender: _conv.isGroup && !mine && (prev == null || prev.userId != m.userId) ? _member(m.userId) : null,
-                              onLongPress: () => _messageMenu(m),
-                              onDoubleTap: () => _react(m, '❤️'),
-                              onSwipeReply: () => setState(() => _replyTo = m),
-                            ),
-                          if (lastMine != null && m.id == lastMine.id && i == 0 && othersRead >= m.id)
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: Padding(
-                                padding: const EdgeInsets.only(right: 6, top: 2),
-                                child: Text(context.t('seen'), style: TextStyle(fontSize: 11, color: context.fgMuted)),
-                              ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-          ),
-          // ---- yozish paneli: xabarlar ustida suzadi (orqasi shaffof liquid glass, qora fon yo'q) ----
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: _SizeReporter(
-              onSize: (s) {
-                if ((s.height - _composerH).abs() > 0.5) setState(() => _composerH = s.height);
-              },
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_conv.pending)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 2, 24, 4),
-                      child: Text(
-                        context.t('pending_hint', {'u': other?.username ?? ''}),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 12, color: context.fgMuted),
-                      ),
-                    ),
-                  if (_conv.request) _requestBar(other) else _composer(context),
-                ],
-              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
+
+  String _systemText(Message m) => systemMessageText(context, m, _conv.members);
 
   Widget _composer(BuildContext context) {
     final empty = _input.text.trim().isEmpty;
@@ -946,17 +938,18 @@ class _ChatScreenState extends State<ChatScreen> {
                         controller: _input,
                         minLines: 1,
                         maxLines: 5,
-                        style: TextStyle(color: context.fg),
+                        // qator balandligi qat'iy (20 px) va ustidan/ostidan teng 13 px — matn ham, "Xabar yozing" ham
+                        // har qanday shriftda tugmalar bilan bir chiziqda, aniq o'rtada turadi
+                        style: TextStyle(color: context.fg, fontSize: 15.5, height: 1.3),
+                        strutStyle: const StrutStyle(fontSize: 15.5, height: 1.3, forceStrutHeight: true),
                         textCapitalization: TextCapitalization.sentences,
-                        textAlignVertical: TextAlignVertical.center,
                         decoration: InputDecoration(
                           hintText: context.t('type_message'),
                           hintMaxLines: 1,
-                          hintStyle: TextStyle(color: context.fgMuted, overflow: TextOverflow.ellipsis),
+                          hintStyle: TextStyle(color: context.fgMuted, fontSize: 15.5, height: 1.3, overflow: TextOverflow.ellipsis),
                           border: InputBorder.none,
                           filled: false,
-                          constraints: const BoxConstraints(minHeight: _barH),
-                          contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+                          contentPadding: const EdgeInsets.fromLTRB(6, (_barH - 15.5 * 1.3) / 2, 6, (_barH - 15.5 * 1.3) / 2),
                           isDense: true,
                         ),
                       ),
@@ -1214,9 +1207,20 @@ class _ChatHeader extends StatelessWidget {
 }
 
 class _Bubble extends StatefulWidget {
-  const _Bubble({required this.m, required this.mine, required this.onLongPress, required this.onDoubleTap, required this.onSwipeReply, this.sender});
+  const _Bubble({
+    required this.m,
+    required this.mine,
+    required this.onLongPress,
+    required this.onDoubleTap,
+    required this.onSwipeReply,
+    this.sender,
+    this.onShareLocation,
+  });
   final Message m;
   final bool mine;
+
+  /// "Joylashuvni so'radi" kartasidagi tugma
+  final VoidCallback? onShareLocation;
   final User? sender;
   final VoidCallback onLongPress;
   final VoidCallback onDoubleTap;
@@ -1383,6 +1387,37 @@ class _BubbleState extends State<_Bubble> {
           size: (m.meta?['size'] as num?)?.toInt() ?? 0,
           mine: mine,
           maxWidth: maxW - 40,
+        );
+      case 'location_request':
+        content = Glass(
+          radius: 20,
+          shadow: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.near_me_rounded, size: 20, color: Brand.verified),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        context.t(mine ? 'loc_req_mine' : 'loc_req_theirs'),
+                        style: TextStyle(fontWeight: FontWeight.w600, color: context.fg),
+                      ),
+                    ),
+                  ],
+                ),
+                if (!mine && widget.onShareLocation != null) ...[
+                  const SizedBox(height: 10),
+                  _cardButton(context, context.t('share_location'), Icons.place_rounded, primary: true, onTap: widget.onShareLocation!),
+                ],
+              ],
+            ),
+          ),
         );
       case 'location':
         final lat = (m.meta?['lat'] as num?)?.toDouble(), lng = (m.meta?['lng'] as num?)?.toDouble();
@@ -1762,13 +1797,13 @@ class _BubbleState extends State<_Bubble> {
         : m.viewLimit == 1
         ? context.t('tap_to_view')
         : context.t('views_left', {'n': '$left'});
-    final fg = mine ? context.onPill : (active ? context.fg : context.fgMuted);
+    final fg = mine ? mineFg(context) : (active ? context.fg : context.fgMuted);
     final row = Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 16, 10),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ViewOnceIcon(count: m.viewLimit, size: 28, color: mine ? context.onPill : (active ? const Color(0xFF00E5B0) : context.fgMuted)),
+          ViewOnceIcon(count: m.viewLimit, size: 28, color: mine ? mineFg(context) : (active ? const Color(0xFF00E5B0) : context.fgMuted)),
           const SizedBox(width: 10),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1785,7 +1820,7 @@ class _BubbleState extends State<_Bubble> {
                   ),
                 ],
               ),
-              Text(sub, style: TextStyle(fontSize: 12, color: mine ? context.onPill.withValues(alpha: 0.75) : context.fgMuted)),
+              Text(sub, style: TextStyle(fontSize: 12, color: mine ? mineFg(context).withValues(alpha: 0.75) : context.fgMuted)),
             ],
           ),
         ],
@@ -1793,7 +1828,7 @@ class _BubbleState extends State<_Bubble> {
     );
     return GestureDetector(
       onTap: active ? () => _openLimited(context, m) : (mine ? () => toast(context, context.t('e_view_limited')) : null),
-      child: mine ? GlassPill(radius: 22, shadow: false, child: row) : Glass(radius: 22, shadow: false, child: row),
+      child: mine ? mineBubble(context, radius: 22, child: row) : Glass(radius: 22, shadow: false, child: row),
     );
   }
 
@@ -1845,13 +1880,13 @@ class _BubbleState extends State<_Bubble> {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: RichCaption(
         text: text,
-        style: TextStyle(color: mine ? context.onPill : context.fg, fontSize: 15, height: 1.3),
+        style: TextStyle(color: mine ? mineFg(context) : context.fg, fontSize: 15, height: 1.3),
       ),
     );
     if (mine) {
       return ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxW),
-        child: GlassPill(radius: 22, shadow: false, child: child),
+        child: mineBubble(context, radius: 22, child: child),
       );
     }
     return ConstrainedBox(
@@ -1901,4 +1936,36 @@ class _RenderSizeReporter extends RenderProxyBox {
       WidgetsBinding.instance.addPostFrameCallback((_) => onSize(s));
     }
   }
+}
+
+/// Tizim xabari matni: guruhdan chiqish, mavzu, yo'qoladigan xabarlar, taxallus (chat va inbox uchun)
+String systemMessageText(BuildContext context, Message m, List<User> members) {
+  User? member(int id) => members.where((u) => u.id == id).firstOrNull;
+  final me = AppScope.read(context).me!;
+  String nameOf(int id) => id == me.id ? context.t('you') : (member(id)?.chatName ?? '');
+  final who = nameOf(m.userId);
+  // o'zim qilgan bo'lsam — "Siz ... -dingiz" shakli
+  String k(String key) => m.userId == me.id ? '${key}_me' : key;
+  switch (m.text) {
+    case 'left_group':
+      return '${member(m.userId)?.username ?? ''} ${context.t('left_group')}';
+    case 'sys_theme':
+      final t = '${m.meta?['theme'] ?? ''}';
+      return context.t(k('sys_theme'), {'u': who, 't': context.t('theme_${t.isEmpty ? 'default' : t}')});
+    case 'sys_disappear':
+      final sec = (m.meta?['sec'] as num?)?.toInt() ?? 0;
+      if (sec == 0) return context.t(k('sys_disappear_off'), {'u': who});
+      final d = switch (sec) {
+        3600 => context.t('dis_1h'),
+        86400 => context.t('dis_24h'),
+        _ => context.t('dis_7d'),
+      };
+      return context.t(k('sys_disappear_on'), {'u': who, 't': d});
+    case 'sys_nickname':
+      final uid = (m.meta?['uid'] as num?)?.toInt() ?? 0;
+      final nick = '${m.meta?['nickname'] ?? ''}';
+      final target = uid == me.id ? context.t('you_lower') : (member(uid)?.username ?? '');
+      return nick.isEmpty ? context.t(k('sys_nickname_off'), {'u': who, 'x': target}) : context.t(k('sys_nickname'), {'u': who, 'x': target, 'n': nick});
+  }
+  return context.t(m.text);
 }

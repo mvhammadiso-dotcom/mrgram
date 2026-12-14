@@ -15,6 +15,7 @@ import '../core/permissions.dart';
 import '../ui/common.dart';
 import '../ui/gallery.dart';
 import '../ui/glass.dart';
+import '../ui/picked_video.dart';
 import 'drafts_screen.dart';
 import 'photo_editor.dart';
 import 'search_people_screen.dart';
@@ -805,21 +806,22 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
     }
   }
 
-  Widget _thumb(Picked m) {
-    final img = m.isVideo ? m.thumb : m.bytes;
+  Widget _thumb(Picked m, {bool play = true}) {
+    if (!m.isVideo) return Image.memory(m.bytes, fit: BoxFit.cover);
+    // video joyida aylanib ijro etiladi (bir vaqtda faqat bittasi)
+    if (play) return PickedVideo(key: ObjectKey(m), media: m, fit: BoxFit.cover);
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (img != null) Image.memory(img, fit: BoxFit.cover) else const ColoredBox(color: Colors.black),
-        if (m.isVideo)
-          const Center(
-            child: Icon(
-              Icons.play_arrow_rounded,
-              color: Colors.white,
-              size: 44,
-              shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
-            ),
+        if (m.thumb != null) Image.memory(m.thumb!, fit: BoxFit.cover) else const ColoredBox(color: Colors.black),
+        const Center(
+          child: Icon(
+            Icons.play_arrow_rounded,
+            color: Colors.white,
+            size: 44,
+            shadows: [Shadow(color: Color(0x99000000), offset: Offset(0, 1))],
           ),
+        ),
       ],
     );
   }
@@ -853,7 +855,10 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        GestureDetector(onTap: m.isVideo ? null : () => _edit(i), child: _thumb(m)),
+                        GestureDetector(
+                          onTap: m.isVideo ? null : () => _edit(i),
+                          child: _thumb(m, play: i == _media.indexWhere((x) => x.isVideo)),
+                        ),
                         if (!m.isVideo)
                           Positioned(
                             left: 6,

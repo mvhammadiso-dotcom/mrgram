@@ -52,7 +52,9 @@ class _ReelsScreenState extends State<ReelsScreen> {
   void initState() {
     super.initState();
     if (widget.list != null) {
-      _reels.addAll(widget.list!.where((p) => p.firstIsVideo));
+      // takroriy post bo'lsa sahifalar kaliti to'qnashmasin
+      final seen = <int>{};
+      _reels.addAll(widget.list!.where((p) => p.firstIsVideo && seen.add(p.id)));
       _loading = false;
       _more = false;
       final i = widget.initial == null ? 0 : _reels.indexWhere((p) => p.id == widget.initial!.id);

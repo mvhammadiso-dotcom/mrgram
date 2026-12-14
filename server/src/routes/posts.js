@@ -6,6 +6,7 @@ const {
   extractTags, extractMentions, notify, unnotify, int, str, parseWords, matchesHidden, push, isBlockedEither, allows, storyMini,
 } = require('../core');
 const { sendMessageInternal, directConversation } = require('./dm');
+const gifs = require('./gifs');
 
 const r = express.Router();
 r.use(auth);
@@ -575,18 +576,35 @@ r.post('/:id/comments', (req, res) => {
   const p = loadPost(req.uid, req.params.id);
   if (p.comments_off && p.user_id !== req.uid) fail(403, 'comments_off');
   const text = str(req.body.text, 2200).trim();
-  if (!text) fail(400, 'empty');
+  // izohga rasm yoki GIF qo'shsa bo'ladi (matnsiz ham)
+  let media = '';
+  const bm = req.body.media;
+  if (bm && typeof bm === 'object') {
+    const url = str(bm.url, 300);
+    if (bm.kind === 'gif') {
+      const g = gifs.useGif(req.uid, url, bm.w, bm.h);
+      media = JSON.stringify({ url: g.url, kind: 'gif', w: g.w, h: g.h });
+    } else if (bm.kind === 'image') {
+      if (!/^\/media\/[a-z0-9]{16,64}\.(jpg|png|webp|gif|heic)$/.test(url)) fail(400, 'bad_media');
+      const dim = (x) => Math.min(10000, Math.max(0, int(x, 0)));
+      media = JSON.stringify({ url, kind: 'image', w: dim(bm.w), h: dim(bm.h) });
+    } else {
+      fail(400, 'bad_media');
+    }
+  }
+  if (!text && !media) fail(400, 'empty');
   let parent = req.body.parentId ? q.get('SELECT * FROM comments WHERE id=? AND post_id=?', int(req.body.parentId), p.id) : null;
   if (parent && parent.parent_id) parent = q.get('SELECT * FROM comments WHERE id=?', parent.parent_id); // bitta daraja
   const hidden = p.user_id !== req.uid && matchesHidden(hiddenWordsOf(p.user_id), text);
   const info = q.run(
-    'INSERT INTO comments(post_id,user_id,parent_id,text,created_at,hidden) VALUES(?,?,?,?,?,?)',
-    p.id, req.uid, parent ? parent.id : null, text, now(), hidden ? 1 : 0,
+    'INSERT INTO comments(post_id,user_id,parent_id,text,created_at,hidden,media) VALUES(?,?,?,?,?,?,?)',
+    p.id, req.uid, parent ? parent.id : null, text, now(), hidden ? 1 : 0, media,
   );
   const cid = Number(info.lastInsertRowid);
   if (hidden) return res.json({ comment: serializeComment(req.uid, q.get('SELECT * FROM comments WHERE id=?', cid)) });
-  notify(p.user_id, req.uid, 'comment', { postId: p.id, commentId: cid, text: text.slice(0, 120) });
-  if (parent && parent.user_id !== p.user_id) notify(parent.user_id, req.uid, 'reply', { postId: p.id, commentId: cid, text: text.slice(0, 120) });
+  const short = text ? text.slice(0, 120) : media ? (JSON.parse(media).kind === 'gif' ? '🎞️ GIF' : '📷') : '';
+  notify(p.user_id, req.uid, 'comment', { postId: p.id, commentId: cid, text: short });
+  if (parent && parent.user_id !== p.user_id) notify(parent.user_id, req.uid, 'reply', { postId: p.id, commentId: cid, text: short });
   for (const m of extractMentions(text)) {
     const u = q.get('SELECT id FROM users WHERE username=?', m);
     if (u && u.id !== p.user_id) notify(u.id, req.uid, 'mention', { postId: p.id, commentId: cid, text: text.slice(0, 120) });

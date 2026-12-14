@@ -473,6 +473,24 @@ db.exec(`CREATE TABLE IF NOT EXISTS note_likes (
   PRIMARY KEY (owner_id, user_id)
 )`);
 
+// chat sozlamalari: mavzu (ikkala tomonga bir xil) va yo'qoladigan xabarlar (soniya; 0 — o'chiq);
+// a'zoning shu chatdagi taxallusi; xabarning o'chish vaqti
+addColumn('conversations', 'theme', "TEXT NOT NULL DEFAULT ''");
+addColumn('conversations', 'disappear', 'INTEGER NOT NULL DEFAULT 0');
+addColumn('conv_members', 'nickname', "TEXT NOT NULL DEFAULT ''");
+addColumn('messages', 'expires_at', 'INTEGER');
+db.exec('CREATE INDEX IF NOT EXISTS idx_messages_expires ON messages(expires_at) WHERE expires_at IS NOT NULL');
+// izohdagi rasm yoki GIF: {"url","kind":"image"|"gif","w","h"}
+addColumn('comments', 'media', "TEXT NOT NULL DEFAULT ''");
+
+// story'ni ayrim odamlardan yashirish (ko'rganlar ro'yxatidagi "Storyni yashirish")
+db.exec(`CREATE TABLE IF NOT EXISTS story_hidden (
+  owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (owner_id, user_id)
+)`);
+
 /** Bitta tranzaksiya ichida bajarish */
 function tx(fn) {
   db.exec('BEGIN');

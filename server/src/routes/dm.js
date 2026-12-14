@@ -12,8 +12,15 @@ const gifs = require('./gifs');
 const r = express.Router();
 
 function members(convId) {
-  return q.all('SELECT user_id, last_read, muted, hidden_before, folder, status FROM conv_members WHERE conv_id=?', convId);
+  return q.all('SELECT user_id, last_read, muted, hidden_before, folder, status, nickname FROM conv_members WHERE conv_id=?', convId);
 }
+
+/** Yo'qoladigan xabarlar: muddati o'tganlari hech qayerda ko'rinmaydi (keyin bazadan ham o'chiriladi) */
+const ALIVE = '(expires_at IS NULL OR expires_at > ?)';
+
+/** Chat mavzulari (ikkala tomonda bir xil) va yo'qoladigan xabarlar muddatlari (soniya) */
+const THEMES = ['', 'aurora', 'ocean', 'violet', 'mint', 'sunset', 'berry'];
+const DISAPPEAR = [0, 3600, 86400, 604800];
 function isMember(convId, uid) {
   return !!q.get('SELECT 1 FROM conv_members WHERE conv_id=? AND user_id=?', convId, uid);
 }
@@ -87,6 +94,7 @@ function serializeMessage(viewer, m) {
     meta,
     edited: !m.deleted && !!m.edited_at,
     forwarded: !m.deleted && !!m.forwarded,
+    ...(m.expires_at ? { expiresAt: m.expires_at } : {}),
     createdAt: m.created_at,
   };
 }
@@ -97,10 +105,11 @@ function serializeConversation(viewer, c) {
   const others = mem.filter((x) => x.user_id !== viewer);
   // o'chirilgan xabarlar va foydalanuvchi o'zi uchun tozalagan tarix ko'rinmaydi
   const hidden = me ? me.hidden_before : 0;
-  const last = q.get('SELECT * FROM messages WHERE conv_id=? AND id>? AND deleted=0 ORDER BY id DESC LIMIT 1', c.id, hidden);
+  const t = now();
+  const last = q.get(`SELECT * FROM messages WHERE conv_id=? AND id>? AND deleted=0 AND ${ALIVE} ORDER BY id DESC LIMIT 1`, c.id, hidden, t);
   const unread = q.get(
-    'SELECT COUNT(*) AS c FROM messages WHERE conv_id=? AND id>? AND deleted=0 AND user_id<>?',
-    c.id, Math.max(me ? me.last_read : 0, hidden), viewer,
+    `SELECT COUNT(*) AS c FROM messages WHERE conv_id=? AND id>? AND deleted=0 AND user_id<>? AND ${ALIVE}`,
+    c.id, Math.max(me ? me.last_read : 0, hidden), viewer, t,
   ).c;
   // boshqalar o'qigan oxirgi xabar ("Ko'rildi"); so'rovni hali qabul qilmagan odam o'qigani ko'rinmaydi
   const readOf = (x) => (x.status === 'request' ? 0 : x.last_read);
@@ -109,7 +118,12 @@ function serializeConversation(viewer, c) {
     id: c.id,
     isGroup: !!c.is_group,
     title: c.title,
-    members: others.map((x) => ({ ...storyMini(viewer, x.user_id), ...presence(viewer, x.user_id), lastRead: readOf(x) })),
+    members: others.map((x) => ({
+      ...storyMini(viewer, x.user_id), ...presence(viewer, x.user_id), lastRead: readOf(x), nickname: x.nickname || '',
+    })),
+    myNickname: me ? me.nickname || '' : '',
+    theme: c.theme || '',
+    disappear: c.disappear || 0,
     lastMessage: last ? serializeMessage(viewer, last) : null,
     unread,
     muted: !!(me && me.muted),
@@ -139,11 +153,13 @@ function sendMessageInternal(uid, convId, m) {
     }
   }
   const t = now();
+  // yo'qoladigan xabarlar yoqilgan bo'lsa — o'chish vaqti yozib qo'yiladi (tizim xabarlaridan tashqari)
+  const expires = c.disappear > 0 && m.kind !== 'system' ? t + c.disappear * 1000 : null;
   const info = q.run(
-    `INSERT INTO messages(conv_id,user_id,kind,text,media_url,post_id,story_id,reply_to,forwarded,created_at,meta,view_limit)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO messages(conv_id,user_id,kind,text,media_url,post_id,story_id,reply_to,forwarded,created_at,meta,view_limit,expires_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     convId, uid, m.kind || 'text', m.text || '', m.media_url || '', m.post_id || null, m.story_id || null,
-    m.reply_to || null, m.forwarded ? 1 : 0, t, m.meta || '', m.view_limit || 0,
+    m.reply_to || null, m.forwarded ? 1 : 0, t, m.meta || '', m.view_limit || 0, expires,
   );
   q.run('UPDATE conversations SET updated_at=? WHERE id=?', t, convId);
   q.run('UPDATE conv_members SET last_read=? WHERE conv_id=? AND user_id=?', Number(info.lastInsertRowid), convId, uid);
@@ -255,7 +271,62 @@ r.patch('/:id', (req, res) => {
     if (!['primary', 'general'].includes(req.body.folder)) fail(400, 'bad_folder');
     q.run('UPDATE conv_members SET folder=? WHERE conv_id=? AND user_id=?', req.body.folder, c.id, req.uid);
   }
+  // mavzu va yo'qoladigan xabarlar — hamma a'zolar uchun; o'zgarganini chatda tizim xabari bildiradi
+  if (req.body.theme !== undefined && String(req.body.theme) !== (c.theme || '')) {
+    const theme = String(req.body.theme);
+    if (!THEMES.includes(theme)) fail(400, 'bad_theme');
+    q.run('UPDATE conversations SET theme=? WHERE id=?', theme, c.id);
+    sendMessageInternal(req.uid, c.id, { kind: 'system', text: 'sys_theme', meta: JSON.stringify({ theme }) });
+  }
+  if (req.body.disappear !== undefined && int(req.body.disappear, 0) !== (c.disappear || 0)) {
+    const sec = int(req.body.disappear, 0);
+    if (!DISAPPEAR.includes(sec)) fail(400, 'bad_disappear');
+    q.run('UPDATE conversations SET disappear=? WHERE id=?', sec, c.id);
+    sendMessageInternal(req.uid, c.id, { kind: 'system', text: 'sys_disappear', meta: JSON.stringify({ sec }) });
+  }
   res.json({ conversation: serializeConversation(req.uid, q.get('SELECT * FROM conversations WHERE id=?', c.id)) });
+});
+
+// Taxallus: chatdagi istalgan a'zoga (o'zimga ham) — shu chatning hamma a'zolariga ko'rinadi
+r.post('/:id/nickname', (req, res) => {
+  const c = loadConv(req.uid, req.params.id);
+  const target = int(req.body.userId, 0);
+  if (!isMember(c.id, target)) fail(404, 'user_not_found');
+  const nick = str(req.body.nickname, 30).replace(/[\x00-\x1f]/g, '').trim();
+  const prev = q.get('SELECT nickname FROM conv_members WHERE conv_id=? AND user_id=?', c.id, target).nickname;
+  if (nick !== prev) {
+    q.run('UPDATE conv_members SET nickname=? WHERE conv_id=? AND user_id=?', nick, c.id, target);
+    sendMessageInternal(req.uid, c.id, { kind: 'system', text: 'sys_nickname', meta: JSON.stringify({ uid: target, nickname: nick }) });
+  }
+  res.json({ conversation: serializeConversation(req.uid, q.get('SELECT * FROM conversations WHERE id=?', c.id)) });
+});
+
+// Chat ichida qidiruv (matnli xabarlar, yangilari birinchi)
+r.get('/:id/search', (req, res) => {
+  const c = loadConv(req.uid, req.params.id);
+  const term = str(req.query.q, 80).trim();
+  if (!term) return res.json({ messages: [] });
+  const hidden = q.get('SELECT hidden_before FROM conv_members WHERE conv_id=? AND user_id=?', c.id, req.uid).hidden_before;
+  const like = `%${term.replace(/[\\%_]/g, (x) => `\\${x}`)}%`;
+  const rows = q.all(
+    `SELECT * FROM messages WHERE conv_id=? AND id>? AND deleted=0 AND kind='text' AND ${ALIVE}
+       AND text LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 60`,
+    c.id, hidden, now(), like,
+  );
+  res.json({ messages: rows.map((m) => serializeMessage(req.uid, m)) });
+});
+
+// Chatdagi umumiy rasm/video/GIF'lar (bir marta ko'riladiganlar kirmaydi)
+r.get('/:id/media', (req, res) => {
+  const c = loadConv(req.uid, req.params.id);
+  const before = int(req.query.before, 0) || Number.MAX_SAFE_INTEGER;
+  const hidden = q.get('SELECT hidden_before FROM conv_members WHERE conv_id=? AND user_id=?', c.id, req.uid).hidden_before;
+  const rows = q.all(
+    `SELECT * FROM messages WHERE conv_id=? AND id<? AND id>? AND deleted=0 AND view_limit=0
+       AND kind IN ('image','video','gif') AND ${ALIVE} ORDER BY id DESC LIMIT 60`,
+    c.id, before, hidden, now(),
+  );
+  res.json({ messages: rows.map((m) => serializeMessage(req.uid, m)), more: rows.length === 60 });
 });
 
 // Guruhga a'zo qo'shish / guruhdan chiqish
@@ -304,7 +375,7 @@ r.get('/:id/messages', (req, res) => {
   const before = int(req.query.before, 0) || Number.MAX_SAFE_INTEGER;
   const hidden = q.get('SELECT hidden_before FROM conv_members WHERE conv_id=? AND user_id=?', c.id, req.uid).hidden_before;
   const rows = q.all(
-    'SELECT * FROM messages WHERE conv_id=? AND id<? AND id>? AND deleted=0 ORDER BY id DESC LIMIT 50', c.id, before, hidden,
+    `SELECT * FROM messages WHERE conv_id=? AND id<? AND id>? AND deleted=0 AND ${ALIVE} ORDER BY id DESC LIMIT 50`, c.id, before, hidden, now(),
   );
   res.json({ messages: rows.reverse().map((m) => serializeMessage(req.uid, m)) });
 });
@@ -312,7 +383,7 @@ r.get('/:id/messages', (req, res) => {
 r.post('/:id/messages', (req, res) => {
   const c = loadConv(req.uid, req.params.id);
   const b = req.body;
-  const kind = ['text', 'image', 'video', 'voice', 'post', 'like', 'file', 'location', 'gif'].includes(b.kind) ? b.kind : 'text';
+  const kind = ['text', 'image', 'video', 'voice', 'post', 'like', 'file', 'location', 'gif', 'location_request'].includes(b.kind) ? b.kind : 'text';
   const text = str(b.text, 4000);
   const media = str(b.mediaUrl, 300);
   if (kind === 'text' && !text.trim()) fail(400, 'empty');
