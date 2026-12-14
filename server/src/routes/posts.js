@@ -33,18 +33,33 @@ function setTagsAndMentions(postId, caption, authorId, notifyMentions) {
 
 // ---------- lenta ----------
 r.get('/feed', (req, res) => {
-  const before = int(req.query.before, 0) || Number.MAX_SAFE_INTEGER;
+  const v = req.uid;
+  // tartib: post vaqti yoki obuna bo'lganim uni repost qilgan vaqt (qaysi biri keyin bo'lsa)
+  let cursor = int(req.query.cursor, 0) || Number.MAX_SAFE_INTEGER;
+  const cid = int(req.query.cid, 0) || Number.MAX_SAFE_INTEGER;
+  // eski ilova: before=<post id>
+  if (!req.query.cursor && req.query.before) {
+    const b = q.get('SELECT created_at FROM posts WHERE id=?', int(req.query.before, 0));
+    if (b) cursor = b.created_at;
+  }
+  const FOLLOWEES = "SELECT followee_id FROM follows WHERE follower_id=? AND status='accepted'";
   const rows = q.all(
-    `SELECT p.* FROM posts p WHERE p.archived=0 AND p.id<? AND (
-       p.user_id=? OR p.user_id IN (SELECT followee_id FROM follows WHERE follower_id=? AND status='accepted')
-       OR p.id IN (SELECT c.post_id FROM post_collabs c WHERE c.status='accepted' AND (c.user_id=? OR
-         c.user_id IN (SELECT followee_id FROM follows WHERE follower_id=? AND status='accepted'))))
-       AND p.user_id NOT IN (SELECT muted_id FROM mutes WHERE user_id=? AND posts=1)
-       AND p.user_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=?)
-     ORDER BY p.id DESC LIMIT 15`,
-    before, req.uid, req.uid, req.uid, req.uid, req.uid, req.uid,
+    `SELECT * FROM (
+       SELECT p.*, MAX(p.created_at, IFNULL((SELECT MAX(r.created_at) FROM reposts r WHERE r.post_id=p.id AND r.user_id IN (${FOLLOWEES})), 0)) AS feed_ts
+       FROM posts p JOIN users u ON u.id=p.user_id
+       WHERE p.archived=0 AND u.banned=0 AND (
+         p.user_id=? OR p.user_id IN (${FOLLOWEES})
+         OR p.id IN (SELECT c.post_id FROM post_collabs c WHERE c.status='accepted' AND (c.user_id=? OR c.user_id IN (${FOLLOWEES})))
+         -- obuna bolganlarim repost qilganlar (muallif ochiq akkaunt bolsa)
+         OR (p.id IN (SELECT r.post_id FROM reposts r WHERE r.user_id IN (${FOLLOWEES})) AND u.is_private=0))
+         AND p.user_id NOT IN (SELECT muted_id FROM mutes WHERE user_id=? AND posts=1)
+         AND p.user_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=?)
+         AND p.user_id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id=?)
+     ) WHERE feed_ts < ? OR (feed_ts = ? AND id < ?)
+     ORDER BY feed_ts DESC, id DESC LIMIT 15`,
+    v, v, v, v, v, v, v, v, v, cursor, cursor, cid,
   );
-  res.json({ posts: rows.map((p) => serializePost(req.uid, p)) });
+  res.json({ posts: rows.map((p) => ({ ...serializePost(v, p), feedTs: p.feed_ts })) });
 });
 
 // Explore: obuna bo'linmagan ochiq akkauntlardagi ommabop postlar
@@ -104,6 +119,32 @@ r.get('/reels', (req, res) => {
      ORDER BY p.id DESC LIMIT 600`,
     v, v, v, v, v, v, v,
   );
+  // obuna bo'lganlarim repost qilgan reels: eski bo'lsa ham nomzodga qo'shiladi va yuqoriroq chiqadi
+  const reposted = new Map();
+  for (const r0 of q.all(
+    `SELECT r.post_id AS id, COUNT(*) AS n, MAX(r.created_at) AS last FROM reposts r
+     WHERE r.user_id IN (SELECT followee_id FROM follows WHERE follower_id=? AND status='accepted')
+     GROUP BY r.post_id ORDER BY last DESC LIMIT 200`, v)) reposted.set(r0.id, r0);
+  const have = new Set(cands.map((c) => c.id));
+  const extra = [...reposted.keys()].filter((id) => !have.has(id));
+  if (extra.length) {
+    for (const p of q.all(
+      `SELECT p.*,
+         (SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id) AS lc,
+         (SELECT COUNT(*) FROM comments c WHERE c.post_id=p.id) AS cc,
+         (SELECT COUNT(*) FROM post_views pv WHERE pv.post_id=p.id) AS vc,
+         pv.watched_ms AS my_ms, pv.count AS my_views, IFNULL(pv.interest,0) AS my_interest
+       FROM posts p JOIN users u ON u.id=p.user_id
+       LEFT JOIN post_views pv ON pv.post_id=p.id AND pv.user_id=?
+       WHERE p.id IN (${extra.map(Number).join(',')}) AND p.archived=0 AND u.banned=0
+         AND (p.type='reel' OR EXISTS (SELECT 1 FROM post_media m WHERE m.post_id=p.id AND m.idx=0 AND m.kind='video'))
+         AND (u.is_private=0 OR p.user_id=? OR p.user_id IN (SELECT followee_id FROM follows WHERE follower_id=? AND status='accepted'))
+         AND p.user_id NOT IN (SELECT blocked_id FROM blocks WHERE blocker_id=?)
+         AND p.user_id NOT IN (SELECT blocker_id FROM blocks WHERE blocked_id=?)
+         AND p.user_id NOT IN (SELECT muted_id FROM mutes WHERE user_id=? AND posts=1)`,
+      v, v, v, v, v, v,
+    )) cands.push(p);
+  }
   if (!cands.length) return res.json({ posts: [], more: false });
 
   // foydalanuvchining qiziqishlari
@@ -148,6 +189,8 @@ r.get('/reels', (req, res) => {
     let score = Math.log1p(Math.max(0, aff)) * 1.6 + Math.log1p(Math.max(0, tagScore)) * 1.3 + pop * 0.8 + fresh * 2.2 + jitter(p.id) * 1.4;
     if (aff < 0) score += aff * 0.4;
     if (tagScore < 0) score += Math.max(-4, tagScore) * 0.4;
+    const rp = reposted.get(p.id);
+    if (rp) score += Math.log1p(rp.n) * 1.8 + Math.exp(-(t - rp.last) / 3600000 / 48) * 2.5;
     if (p.user_id === v) score -= 1.5;
     if (p.my_views) score -= 6 + Math.min(4, p.my_views); // ko'rilganlar oxirida
     scored.push({ p, score });

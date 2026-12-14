@@ -1065,9 +1065,18 @@ test("chat: ovozli xabar, bir marta ko'riladigan media, repost, hamkorlik, zamet
   // b a'ga obuna — a repost qilgani ko'rinadi
   const pb = (await api('GET', `/api/posts/${post.id}`, b.token)).post;
   assert.equal(pb.repostedBy[0].username, 'repostera');
+  // b c'ga obuna emas, lekin a repost qilgani uning lentasida chiqadi
+  const fb = (await api('GET', '/api/posts/feed', b.token)).posts;
+  const inFeed = fb.find((x) => x.id === post.id);
+  assert.ok(inFeed, "obuna bo'lganim repost qilgan post lentada");
+  assert.equal(inFeed.repostedBy[0].username, 'repostera');
+  assert.ok(inFeed.feedTs >= post.createdAt);
+  const after = (await api('GET', `/api/posts/feed?cursor=${inFeed.feedTs}&cid=${inFeed.id}`, b.token)).posts;
+  assert.ok(!after.some((x) => x.id === post.id), 'keyingi sahifada takrorlanmaydi');
   assert.ok((await api('GET', '/api/notifications', c.token)).notifications.some((n) => n.type === 'repost'));
   await api('DELETE', `/api/posts/${post.id}/repost`, a.token);
   assert.equal((await api('GET', `/api/posts/${post.id}`, a.token)).post.repostCount, 0);
+  assert.ok(!(await api('GET', '/api/posts/feed', b.token)).posts.some((x) => x.id === post.id), 'repost bekor qilinsa lentadan ketadi');
 
   // hamkorlikdagi post: taklif chatga boradi, qabul qilsa — uning profilida ham chiqadi
   const curl = await media(a.token);

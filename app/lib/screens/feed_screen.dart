@@ -171,11 +171,14 @@ class FeedScreenState extends State<FeedScreen> {
     if (!_more || _loadingMore || _posts.isEmpty) return;
     _loadingMore = true;
     try {
-      final r = await Api.instance.get('/posts/feed', {'before': _posts.last.id});
+      final last = _posts.last;
+      // repost qilinganlar ham lentada: tartib post yoki repost vaqtiga qarab
+      final r = await Api.instance.get('/posts/feed', last.feedTs > 0 ? {'cursor': last.feedTs, 'cid': last.id} : {'before': last.id});
       final posts = (r['posts'] as List).cast<Json>().map(Post.fromJson).toList();
       if (mounted) {
         setState(() {
-          _posts.addAll(posts);
+          final have = _posts.map((p) => p.id).toSet();
+          _posts.addAll(posts.where((p) => !have.contains(p.id)));
           _more = posts.length >= 15;
         });
       }

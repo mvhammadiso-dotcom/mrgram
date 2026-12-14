@@ -1198,7 +1198,7 @@ class _ChatHeader extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 24),
       child: Column(
         children: [
-          Avatar(user: user, size: 88),
+          Avatar(user: user, size: 76),
           const SizedBox(height: 10),
           Text(
             user.displayName,

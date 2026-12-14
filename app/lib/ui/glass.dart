@@ -1342,10 +1342,15 @@ class Avatar extends StatelessWidget {
 
   Widget _build(BuildContext context, String ringState) {
     final u = user;
+    // halqa avatar o'lchami ichida chiziladi: story bor-yo'qligidan qat'i nazar tashqi o'lcham — [size]
+    final gap = math.max(1.5, size * 0.03);
+    final stroke = math.max(1.5, size * 0.032);
+    final ringed = ringState != 'none' || reserveRing;
+    final photo = ringed ? size - 2 * (gap + stroke) : size;
     final inner = ClipOval(
       child: SizedBox(
-        width: size,
-        height: size,
+        width: photo,
+        height: photo,
         child: (u != null && u.avatar.isNotEmpty)
             ? NetImage(u.avatar)
             : Container(
@@ -1359,14 +1364,12 @@ class Avatar extends StatelessWidget {
                 alignment: Alignment.center,
                 child: Text(
                   (u?.username.isNotEmpty ?? false) ? u!.username[0].toUpperCase() : '?',
-                  style: TextStyle(color: context.isDark ? Colors.white : const Color(0xFF3A3A3C), fontWeight: FontWeight.w700, fontSize: size * 0.42),
+                  style: TextStyle(color: context.isDark ? Colors.white : const Color(0xFF3A3A3C), fontWeight: FontWeight.w700, fontSize: photo * 0.42),
                 ),
               ),
       ),
     );
     Widget w = inner;
-    final gap = size * 0.06 + 1;
-    final stroke = size * 0.05 + 1.2;
     if (ringState == 'none' && reserveRing) w = Padding(padding: EdgeInsets.all(gap + stroke), child: inner);
     if (ringState != 'none') {
       w = Container(

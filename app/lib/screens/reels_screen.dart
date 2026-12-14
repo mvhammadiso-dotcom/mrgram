@@ -557,7 +557,8 @@ class _ReelItemState extends State<_ReelItem> with SingleTickerProviderStateMixi
   }
 
   /// O'ng ustundagi amal: 3D xrom belgi + soni (bir xil kenglikda — ustun tekis turadi)
-  Widget _action(Widget icon, String? label, VoidCallback onTap) => GestureDetector(
+  /// Har bir amal ostida son uchun joy doim ajratilgan: son paydo bo'lsa/yo'qolsa ustun qimirlamaydi
+  Widget _action(Widget icon, String? label, VoidCallback onTap, {bool reserve = true}) => GestureDetector(
     onTap: onTap,
     behavior: HitTestBehavior.opaque,
     child: SizedBox(
@@ -568,18 +569,23 @@ class _ReelItemState extends State<_ReelItem> with SingleTickerProviderStateMixi
           mainAxisSize: MainAxisSize.min,
           children: [
             icon,
-            if (label != null) ...[
+            if (reserve || label != null) ...[
               const SizedBox(height: 4),
-              Text(
-                label,
-                maxLines: 1,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  height: 1,
-                  shadows: [Shadow(color: Colors.black54, offset: Offset(0, 1))],
-                ),
+              SizedBox(
+                height: 14,
+                child: label == null
+                    ? null
+                    : Text(
+                        label,
+                        maxLines: 1,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          height: 1,
+                          shadows: [Shadow(color: Colors.black54, offset: Offset(0, 1))],
+                        ),
+                      ),
               ),
             ],
           ],
@@ -740,7 +746,7 @@ class _ReelItemState extends State<_ReelItem> with SingleTickerProviderStateMixi
                       compactNum(p.shareCount),
                       () => showShareSheet(context, p).then((_) => setState(() {})),
                     ),
-                    _action(const Glyph3D(Icons.more_horiz_rounded, size: 26, color: Colors.white), null, _more),
+                    _action(const Glyph3D(Icons.more_horiz_rounded, size: 26, color: Colors.white), null, _more, reserve: false),
                   ],
                 ),
               ),

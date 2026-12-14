@@ -234,6 +234,7 @@ class Post {
     required this.pinned,
     required this.createdAt,
     this.repostCount = 0,
+    this.feedTs = 0,
     this.reposted = false,
     this.repostedBy = const [],
     this.collabs = const [],
@@ -245,6 +246,9 @@ class Post {
 
   /// repostlar soni, men repost qilganmanmi, obuna bo'lganlarimdan kimlar repost qilgan
   int repostCount;
+
+  /// Lentadagi o'rni: post vaqti yoki obuna bo'lganim repost qilgan vaqt (sahifalash uchun)
+  final int feedTs;
   bool reposted;
   List<User> repostedBy;
 
@@ -297,6 +301,7 @@ class Post {
     pinned: _b(j['pinned']),
     createdAt: _i(j['createdAt']),
     repostCount: _i(j['repostCount']),
+    feedTs: _i(j['feedTs']),
     reposted: _b(j['reposted']),
     repostedBy: _l(j['repostedBy']).map(User.fromJson).toList(),
     collabs: _l(j['collabs']).map(User.fromJson).toList(),
