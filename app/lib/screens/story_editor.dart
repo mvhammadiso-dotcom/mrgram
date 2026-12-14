@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/live_activity.dart';
 import '../core/api.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
@@ -70,6 +71,9 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
   Future<void> _share({required bool closeFriends}) async {
     if (_busy) return;
     setState(() => _busy = true);
+    final liveTitle = context.t('live_story_title');
+    final liveDone = context.t('live_done');
+    LiveActivity.progress(liveTitle, context.t('live_uploading'));
     try {
       final m = _picked;
       final r = await Api.instance.upload(m.bytes, m.mime);
@@ -85,10 +89,12 @@ class _StoryComposeScreenState extends State<StoryComposeScreen> {
         if (_layers.isNotEmpty) 'layers': _layers.map((l) => l.toJson()).toList(),
         if (_collabs.isNotEmpty) 'collabs': _collabs.map((u) => u.username).toList(),
       });
+      LiveActivity.done(liveDone, 'Story');
       if (!mounted) return;
       AppScope.read(context).bumpFeed();
       Navigator.pop(context, true);
     } catch (e) {
+      LiveActivity.cancel();
       if (mounted) toast(context, context.err(e));
     } finally {
       if (mounted) setState(() => _busy = false);

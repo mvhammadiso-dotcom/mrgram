@@ -96,9 +96,17 @@ class Storage {
     const res = await this._request('GET', key);
     if (res.status === 404) return false;
     if (!res.ok) throw new Error(`S3 GET ${key}: ${res.status} ${(await res.text()).slice(0, 200)}`);
-    const tmp = `${dest}.part${process.pid}`;
-    await require('node:stream/promises').pipeline(require('node:stream').Readable.fromWeb(res.body), fs.createWriteStream(tmp));
-    fs.renameSync(tmp, dest);
+    // har yuklash o'z vaqtinchalik faylida: bir vaqtdagi so'rovlar bir-birining faylini buzmasin
+    const tmp = `${dest}.part${process.pid}.${crypto.randomBytes(4).toString('hex')}`;
+    try {
+      await require('node:stream/promises').pipeline(require('node:stream').Readable.fromWeb(res.body), fs.createWriteStream(tmp));
+      const want = Number(res.headers.get('content-length'));
+      const got = fs.statSync(tmp).size;
+      if ((want && got !== want) || !got) throw new Error(`S3 GET ${key}: chala fayl (${got}/${want || '?'})`);
+      fs.renameSync(tmp, dest);
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
     return true;
   }
 
@@ -255,6 +263,16 @@ function uploadMedia(name, buf, s = storage) {
 
 /** Express middleware: mahalliy diskda bo'lmagan media faylni bulutdan olib keladi */
 function mediaFallback(mediaDir, s = storage) {
+  // bir faylni bulutdan bir vaqtda faqat bir marta olamiz; shu payt kelgan boshqa so'rovlar o'shani kutadi
+  const inflight = new Map();
+  const fetchOnce = (name, dest) => {
+    let job = inflight.get(name);
+    if (!job) {
+      job = (fs.existsSync(dest) ? Promise.resolve(true) : s.getToFile(`media/${name}`, dest)).finally(() => inflight.delete(name));
+      inflight.set(name, job);
+    }
+    return job;
+  };
   return async (req, res, next) => {
     if (!s.enabled || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
     const name = path.basename(req.path);
@@ -262,7 +280,7 @@ function mediaFallback(mediaDir, s = storage) {
     try {
       // diskka oqim bilan yoziladi va qismlab (Range) beriladi — video darhol ijro etiladi
       const dest = path.join(mediaDir, name);
-      if (!(await s.getToFile(`media/${name}`, dest))) return next();
+      if (!(await fetchOnce(name, dest))) return next();
       return res.sendFile(dest, { maxAge: '30d', immutable: true });
     } catch (e) {
       console.error('media tiklash xatosi:', e.message);

@@ -22,7 +22,7 @@ const kMaxGifMb = 20;
 final _gifMuted = ValueNotifier<bool>(true);
 
 bool isGifVideo(String url) {
-  final u = url.toLowerCase();
+  final u = url.toLowerCase().split('?').first;
   return u.endsWith('.mp4') || u.endsWith('.webm');
 }
 

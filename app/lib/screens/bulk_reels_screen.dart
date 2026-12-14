@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:video_player/video_player.dart';
 
+import '../core/live_activity.dart';
 import '../core/api.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
@@ -145,8 +146,15 @@ class _BulkReelsScreenState extends State<BulkReelsScreen> {
       _totalNow = todo.length;
     });
     var ok = 0;
+    final liveTitle = context.t('live_reel_title');
+    final liveText = context.t('live_uploading');
+    final liveDone = context.t('live_done');
+    LiveActivity.progress(liveTitle, liveText, total: todo.length, chip: '0/${todo.length}');
     for (final r in todo) {
-      if (!mounted) return;
+      if (!mounted) {
+        LiveActivity.cancel();
+        return;
+      }
       setState(() {
         r
           ..st = _St.uploading
@@ -173,6 +181,12 @@ class _BulkReelsScreenState extends State<BulkReelsScreen> {
           ..error = mounted ? context.err(e) : '$e';
       }
       if (mounted) setState(() => _doneNow++);
+      LiveActivity.progress(liveTitle, liveText, done: _doneNow, total: todo.length, chip: '$_doneNow/${todo.length}');
+    }
+    if (ok > 0) {
+      LiveActivity.done(liveDone, '$ok reels');
+    } else {
+      LiveActivity.cancel();
     }
     if (!mounted) return;
     if (ok > 0) AppScope.read(context).bumpFeed();

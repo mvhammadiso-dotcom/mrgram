@@ -82,6 +82,9 @@ class Api {
   String media(String? path) {
     if (path == null || path.isEmpty) return '';
     if (path.startsWith('http')) return path;
+    // Webda: server avval bir vaqtdagi so'rovlarda chala fayl berib yuborgan bo'lishi mumkin edi va brauzer uni
+    // 30 kunga saqlab qo'ygan — yangi manzil bilan o'sha eski kesh chetlab o'tiladi
+    if (kIsWeb && path.startsWith('/media/') && !path.contains('?')) return '$baseUrl$path?v=2';
     return '$baseUrl$path';
   }
 

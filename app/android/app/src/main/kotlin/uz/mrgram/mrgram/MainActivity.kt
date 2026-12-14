@@ -109,12 +109,31 @@ class MainActivity : FlutterActivity() {
                             "manufacturer" to Build.MANUFACTURER.lowercase(),
                             "sdk" to Build.VERSION.SDK_INT,
                             "batteryFree" to (pm?.isIgnoringBatteryOptimizations(packageName) ?: true),
+                            "liveUpdates" to LiveUpdate.promotedAllowed(applicationContext),
                         ),
                     )
                 }
                 "battery" -> result.success(requestBattery())
                 "autostart" -> result.success(openAutostart())
                 "channel" -> result.success(openChannel(call.argument<String>("id") ?: "messages"))
+                // yuklash jarayoni: Live Update (orol / Now Bar / status bar kapsulasi)
+                "live" -> {
+                    LiveUpdate.progress(
+                        applicationContext,
+                        call.argument<String>("title") ?: "mrgram",
+                        call.argument<String>("text") ?: "",
+                        call.argument<Int>("done") ?: 0,
+                        call.argument<Int>("total") ?: 0,
+                        call.argument<String>("chip"),
+                    )
+                    result.success(true)
+                }
+                "liveEnd" -> {
+                    val title = call.argument<String>("title")
+                    if (title == null) LiveUpdate.cancel(applicationContext) else LiveUpdate.finish(applicationContext, title, call.argument<String>("text") ?: "")
+                    result.success(true)
+                }
+                "liveSettings" -> result.success(openLiveSettings())
                 else -> result.notImplemented()
             }
         }
@@ -158,6 +177,17 @@ class MainActivity : FlutterActivity() {
         )
         for ((pkg, cls) in pages) {
             if (tryStart(Intent().setComponent(ComponentName(pkg, cls)))) return true
+        }
+        return appDetails()
+    }
+
+    /** Android 16+: "Jonli bildirishnomalar" (Live Updates) ruxsati sahifasi; bo'lmasa — bildirishnoma sozlamalari */
+    private fun openLiveSettings(): Boolean {
+        if (Build.VERSION.SDK_INT >= 36) {
+            if (tryStart(Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))) return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (tryStart(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))) return true
         }
         return appDetails()
     }

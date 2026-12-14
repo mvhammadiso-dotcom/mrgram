@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
 
+import '../core/live_activity.dart';
 import '../core/api.dart';
 import '../core/app_state.dart';
 import '../core/i18n.dart';
@@ -766,9 +767,14 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
       _busy = true;
       _progress = 0;
     });
+    // telefonning orolida / status bar kapsulasida jarayon (Android 16+)
+    final liveTitle = context.t(widget.reel ? 'live_reel_title' : 'live_post_title');
+    final liveText = context.t('live_uploading');
+    final liveDone = context.t(draft ? 'saved_to_drafts' : 'live_done');
+    final steps = _media.length + 1;
+    LiveActivity.progress(liveTitle, liveText, total: steps, chip: '0%');
     try {
       final uploaded = <Map<String, dynamic>>[];
-      final steps = _media.length + 1;
       for (var i = 0; i < _media.length; i++) {
         final m = _media[i];
         final r = await Api.instance.upload(m.bytes, m.mime);
@@ -778,6 +784,7 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
         }
         uploaded.add({'url': r['url'], 'kind': r['kind'], 'w': m.w, 'h': m.h, 'thumb': ?thumb});
         if (mounted) setState(() => _progress = (i + 1) / steps);
+        LiveActivity.progress(liveTitle, liveText, done: i + 1, total: steps, chip: '${((i + 1) * 100 / steps).round()}%');
       }
       await Api.instance.post('/posts', {
         'type': widget.reel ? 'reel' : 'post',
@@ -790,6 +797,7 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
         'commentsOff': _commentsOff,
         if (draft) 'draft': true else if (_publishAt != null) 'publishAt': _publishAt,
       });
+      LiveActivity.done(liveDone, _caption.text.trim());
       if (!mounted) return;
       if (draft) {
         toast(context, context.t('saved_to_drafts'));
@@ -800,6 +808,7 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
       }
       Navigator.pop(context, true);
     } catch (e) {
+      LiveActivity.cancel();
       if (mounted) toast(context, context.err(e));
     } finally {
       if (mounted) setState(() => _busy = false);

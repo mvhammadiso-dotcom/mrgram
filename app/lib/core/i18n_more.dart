@@ -205,4 +205,10 @@ const Map<String, List<String>> kMoreStrings = {
   ],
   'verify_get': ['Oliş', 'Получить', 'Get it'],
   'dont_show_again': ['Boşqa körsatmaslik', 'Больше не показывать', "Don't show again"],
+  // ---- yuklaş jarayoni (orol / Now Bar) ----
+  'live_post_title': ['Post joylanmoqda', 'Публикация поста', 'Posting'],
+  'live_reel_title': ['Reels joylanmoqda', 'Публикация Reels', 'Posting reel'],
+  'live_story_title': ['Story joylanmoqda', 'Публикация истории', 'Posting story'],
+  'live_uploading': ['Yuklanmoqda…', 'Загрузка…', 'Uploading…'],
+  'live_done': ['Joylandi', 'Опубликовано', 'Posted'],
 };

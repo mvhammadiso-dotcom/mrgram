@@ -133,6 +133,20 @@ test('zaxira: baza yuklanadi, yangi serverda tiklanadi; media bulutdan olinadi',
     assert.equal(String(sent), 'rasm');
     assert.ok(fs.existsSync(path.join(mediaDir, name)), 'diskka keshlanadi');
 
+    // bir xil rasmga bir vaqtda bir necha so'rov (web sahifa avatarni bir necha joyda so'raydi) — hammasiga beriladi
+    const many = 'mj3k2abc0123456789abcdea.png';
+    const bytes = Buffer.alloc(200 * 1024, 9);
+    await uploadMedia(many, bytes, s);
+    const results = await Promise.all(
+      Array.from({ length: 6 }, () =>
+        new Promise((resolve) => {
+          const res = { sendFile: (f) => resolve(fs.readFileSync(f).length) };
+          mw({ method: 'GET', path: `/${many}` }, res, () => resolve('next'));
+        }),
+      ),
+    );
+    assert.deepEqual(results, Array(6).fill(bytes.length), JSON.stringify(results));
+
     // katta fayl diskdan oqim bilan yuklanadi
     const big = path.join(dir, 'big.mp4');
     fs.writeFileSync(big, Buffer.alloc(3 * 1024 * 1024, 7));
