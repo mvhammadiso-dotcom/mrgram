@@ -101,7 +101,12 @@ class _WebAppBannerState extends State<WebAppBanner> {
     );
     return Column(
       children: [
-        SizedBox(height: h, child: _bar(context, top)),
+        // fokus tizimiga kirmaydi: aks holda sahifa fokus olganda Flutter hali joylashtirilmagan
+        // elementlarni o'lçab xato beradi (RenderBox was not laid out)
+        SizedBox(
+          height: h,
+          child: ExcludeFocus(child: _bar(context, top)),
+        ),
         Expanded(
           child: MediaQuery(data: inner, child: widget.child),
         ),

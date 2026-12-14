@@ -154,4 +154,23 @@ const Map<String, List<String>> kMoreStrings = {
   'get_android_app': ['Android uçun ilovani yuklab oling!', 'Скачайте приложение для Android!', 'Get the Android app!'],
   'android_app_latest': ['Eng söngği versiya: {v}', 'Последняя версия: {v}', 'Latest version: {v}'],
   'web_refresh': ['Yangilaş', 'Обновить', 'Refresh'],
+  // ---- @video: köp reels yuklaş ----
+  'bulk_reels': ['Köp reels yuklaş', 'Массовая загрузка Reels', 'Bulk upload reels'],
+  'bulk_reels_sub': [
+    'Bir neçta videoni birdaniga reels qilib joylaş',
+    'Опубликовать сразу несколько видео как Reels',
+    'Publish several videos as reels at once',
+  ],
+  'bulk_reels_hint': [
+    'Har bir video tagidagi yozuvi bilan reels bölib profilingizga joylanadi. Çeklov yöq: «Yana qöşiş» bosilsa yangi qator qöşiladi.',
+    'Каждое видео будет опубликовано в вашем профиле как Reels со своей подписью. Без ограничений: «Добавить ещё» добавляет новую строку.',
+    'Each video is posted to your profile as a reel with its own caption. No limit: "Add more" adds a new row.',
+  ],
+  'pick_video': ['Video tanlaş', 'Выбрать видео', 'Choose video'],
+  'pick_many_videos': ['Bir neçta tanlaş', 'Выбрать несколько', 'Choose several'],
+  'add_selected': ['Qöşiş ({n})', 'Добавить ({n})', 'Add ({n})'],
+  'publish_all': ['Hammasini joylaş ({n})', 'Опубликовать все ({n})', 'Publish all ({n})'],
+  'bulk_progress': ['Yuklanmoqda: {i} / {n}', 'Загрузка: {i} из {n}', 'Uploading {i} of {n}'],
+  'bulk_done': ['{n} ta reels joylandi', 'Опубликовано Reels: {n}', '{n} reels published'],
+  'bulk_wait': ['Yuklaş tugaşini kuting', 'Дождитесь окончания загрузки', 'Wait for the upload to finish'],
 };

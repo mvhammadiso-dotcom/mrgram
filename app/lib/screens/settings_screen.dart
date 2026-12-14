@@ -11,6 +11,7 @@ import '../ui/liquid_glass.dart';
 import '../core/updater.dart';
 import 'accounts_sheet.dart';
 import 'auth_screen.dart';
+import 'bulk_reels_screen.dart';
 import 'contacts_screen.dart';
 import 'drafts_screen.dart';
 import 'follow_list_screen.dart';
@@ -90,6 +91,15 @@ class SettingsScreen extends StatelessWidget {
             ),
           ]),
           _section(context, context.t('your_activity'), [
+            // @video akkaunti uçun: köp videoni birdaniga reels qilib joylaş
+            if (me.username == 'video')
+              _tile(
+                context,
+                Icons.video_library_outlined,
+                context.t('bulk_reels'),
+                () => push(context, const BulkReelsScreen()),
+                subtitle: context.t('bulk_reels_sub'),
+              ),
             _tile(context, Icons.bookmark_border_rounded, context.t('saved'), () => push(context, const SavedScreen())),
             _tile(context, Icons.archive_outlined, context.t('archive'), () => push(context, const ArchiveScreen())),
             _tile(context, Icons.edit_note_rounded, context.t('drafts'), () => push(context, const DraftsScreen())),
