@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import androidx.core.app.NotificationCompat
@@ -121,6 +123,75 @@ object LiveUpdate {
 
     fun cancel(ctx: Context) {
         NotificationManagerCompat.from(ctx).cancel(ID)
+    }
+
+    // ---------------- xabar va bildirishnomalar orolda ----------------
+
+    private const val ISLAND_CHANNEL = "island"
+    private const val ISLAND_TAG = "mrgram_island"
+
+    /** Orolda turish vaqti: keyin o'zi yo'qoladi (bildirishnomaning o'zi panelda qoladi) */
+    private const val ISLAND_MS = 20_000L
+
+    /** orolda hozir qaysi bildirishnoma ko'rinyapti (o'qilsa — oroldan ham olinadi) */
+    @Volatile
+    private var islandFor: String? = null
+
+    /**
+     * Android 16+ da va foydalanuvchi "jonli bildirishnomalar"ni o'chirmagan bo'lsa — har yangi xabar va
+     * bildirishnoma orolga (Live Update) chiqadi. Aks holda odatdagidek ekran tepasida chiqadi.
+     */
+    fun islandOn(ctx: Context): Boolean = Build.VERSION.SDK_INT >= 36 && promotedAllowed(ctx) != false && canNotify(ctx)
+
+    private fun ensureIslandChannel(ctx: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        if (nm.getNotificationChannel(ISLAND_CHANNEL) != null) return
+        // ovoz va tebranish bor, lekin ekran tepasida oddiy oynacha bo'lib "sakramaydi" — o'rniga orolda chiqadi
+        val ch = NotificationChannel(ISLAND_CHANNEL, "Orol (xabarlar)", NotificationManager.IMPORTANCE_DEFAULT)
+        ch.enableVibration(true)
+        ch.setShowBadge(false)
+        nm.createNotificationChannel(ch)
+    }
+
+    /**
+     * Yangi xabar/bildirishnoma orolda. true — chiqdi (unda oddiy bildirishnoma ovozsiz qo'yiladi).
+     * forTag — panelda turgan asl bildirishnoma (u o'qilsa yoki o'chirilsa, orol ham yopiladi).
+     */
+    fun island(ctx: Context, forTag: String, title: String, text: String, chip: String, avatar: Bitmap?, open: PendingIntent): Boolean {
+        if (!islandOn(ctx)) return false
+        return try {
+            ensureIslandChannel(ctx)
+            val b = Notification.Builder(ctx, ISLAND_CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_mrgram)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setOngoing(true)
+                .setAutoCancel(true)
+                .setWhen(System.currentTimeMillis())
+                .setShowWhen(true)
+                .setTimeoutAfter(ISLAND_MS)
+                .setContentIntent(open)
+            if (avatar != null) b.setLargeIcon(Icon.createWithBitmap(avatar))
+            if (Build.VERSION.SDK_INT >= 36) {
+                b.setShortCriticalText(chip.take(12))
+                b.addExtras(Bundle().apply { putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+            }
+            focusExtras(ctx, title, text.take(40))?.let { b.addExtras(it) }
+            NotificationManagerCompat.from(ctx).notify(ISLAND_TAG, 1, b.build())
+            islandFor = forTag
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** Asl bildirishnoma o'qildi/o'chirildi — orolda shu turgan bo'lsa, yopiladi */
+    fun islandDone(ctx: Context, forTag: String) {
+        if (islandFor != forTag) return
+        islandFor = null
+        NotificationManagerCompat.from(ctx).cancel(ISLAND_TAG, 1)
     }
 
     /** Xiaomi HyperOS: jarayon "focus"/orolda (tizim ruxsat bergan bo'lsa); aks holda e'tiborsiz qoladi */

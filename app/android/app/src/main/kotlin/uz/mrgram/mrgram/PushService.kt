@@ -108,6 +108,7 @@ class PushService : FlutterFirebaseMessagingService() {
 
         fun cancel(ctx: Context, tag: String) {
             NotificationManagerCompat.from(ctx).cancel(tag, 0)
+            LiveUpdate.islandDone(ctx, tag)
             PushStore.dropData(ctx, tag)
         }
 
@@ -253,10 +254,37 @@ class PushService : FlutterFirebaseMessagingService() {
                 val time = d["ts"]?.toLongOrNull() ?: System.currentTimeMillis()
                 style.addMessage(d["body"] ?: "", time, sender(d, avatar))
                 PushStore.saveData(ctx, tag, d)
-                NotificationManagerCompat.from(ctx).notify(tag, 0, build(ctx, d, style, avatar, silent = false))
+                // avval orolga; chiqsa — paneldagi oddiy bildirishnoma ovozsiz (ekran tepasida sakramaydi)
+                val island = toIsland(ctx, d, tag, avatar)
+                NotificationManagerCompat.from(ctx).notify(tag, 0, build(ctx, d, style, avatar, silent = island))
             } else {
-                NotificationManagerCompat.from(ctx).notify(tag, 0, build(ctx, d, null, avatar, silent = false))
+                val island = toIsland(ctx, d, tag, avatar)
+                NotificationManagerCompat.from(ctx).notify(tag, 0, build(ctx, d, null, avatar, silent = island))
             }
+        }
+
+        /** Orolda: kimdan va nima. Guruhda — "Guruh" sarlavha, "ism: matn" */
+        private fun toIsland(ctx: Context, d: Map<String, String>, tag: String, avatar: Bitmap?): Boolean {
+            val account = d["account"].orEmpty()
+            val multi = (d["multi"] == "1" || PushStore.accountCount(ctx) > 1) && account.isNotBlank()
+            val body = d["body"] ?: ""
+            val title: String
+            val text: String
+            val chip: String
+            if (d["type"] == "msg") {
+                val who = d["sender"]?.takeIf { it.isNotBlank() } ?: d["title"] ?: "mrgram"
+                val group = d["group"] == "1"
+                val conv = d["convTitle"]?.takeIf { it.isNotBlank() } ?: d["title"] ?: who
+                title = if (group) conv else who
+                text = if (group) "$who: $body" else body
+                chip = (if (group) conv else who).removeSuffix(" ✓")
+            } else {
+                title = d["title"] ?: "mrgram"
+                text = body
+                chip = d["sender"]?.takeIf { it.isNotBlank() }?.removeSuffix(" ✓") ?: "mrgram"
+            }
+            val head = if (multi) "$account • $title" else title
+            return LiveUpdate.island(ctx, tag, head, text, chip, avatar, openIntent(ctx, d["payload"] ?: "notifications", tag, d["uid"] ?: ""))
         }
 
         /** Bildirishnomadan javob yuborildi (yoki yuborilmadi) — suhbatga qo'shib, ovozsiz qayta chiziladi */
