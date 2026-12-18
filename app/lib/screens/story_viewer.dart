@@ -40,7 +40,7 @@ Future<void> openUserStories(BuildContext context, User u, {VoidCallback? orElse
 
 /// Keyingi [count] ta story mediasini oldindan yuklab qo'yish: video — diskka, rasm — keshga.
 /// [index] < 0 bo'lsa — har bir guruhning birinchi ko'rilmagan story'sidan boshlanadi.
-void preloadStories(List<StoryGroup> groups, int group, int index, {int count = 10}) {
+void preloadStories(List<StoryGroup> groups, int group, int index, {int count = 3}) {
   final videos = <String>[];
   final images = <String>[];
   var n = 0;

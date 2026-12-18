@@ -8,7 +8,8 @@ import 'package:video_player/video_player.dart';
 import 'api.dart';
 
 /// Videolar diskda saqlanadi: bir marta yuklangan video qayta yuklanmaydi.
-/// Reels (oldinda 30 tagacha) va story'lar (oldinda 10 tagacha) navbat bilan oldindan yuklab qo'yiladi.
+/// Reels va story'larning keyingi 3 tasi navbat bilan oldindan yuklab qo'yiladi (ko'proq — server trafigini
+/// keraksiz sarflaydi: foydalanuvchi ko'pincha hammasini ko'rmaydi).
 class MediaCache {
   MediaCache._();
   static final MediaCache instance = MediaCache._();
@@ -52,14 +53,16 @@ class MediaCache {
     return null;
   }
 
-  /// Pleyer: video diskda bo'lsa — fayldan (darhol, internetsiz), aks holda oqim bilan
-  /// ochiladi va keyingi safar uchun fonda saqlab qo'yiladi.
+  /// Pleyer: video diskda bo'lsa — fayldan (darhol, internetsiz), aks holda oqim bilan ochiladi.
+  /// Oqim bilan ochilgan videoni fonda alohida yana yuklamaymiz — trafik ikki barobar bo'lardi.
   Future<VideoPlayerController> controller(String url, {VideoPlayerOptions? options}) async {
     final u = _abs(url);
     if (!kIsWeb && u.isNotEmpty) {
-      final f = await _cached(u);
+      var f = await _cached(u);
+      // oldindan yuklash aynan shu videoni hozir yuklayotgan bo'lsa — biroz kutamiz (ikki marta yuklanmasin)
+      final job = _jobs[u];
+      if (f == null && job != null) f = await job.timeout(const Duration(seconds: 3), onTimeout: () => null);
       if (f != null) return VideoPlayerController.file(f, videoPlayerOptions: options);
-      _enqueue([u], urgent: false);
     }
     return VideoPlayerController.networkUrl(Uri.parse(u), videoPlayerOptions: options);
   }

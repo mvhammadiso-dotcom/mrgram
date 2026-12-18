@@ -163,12 +163,14 @@ class ReelsScreenState extends State<ReelsScreen> {
     } finally {
       _loadingMore = false;
     }
-    // 30 ta oldinda bo'lguncha zanjir bo'lib davom etadi
+    // ro'yxatda yetarlicha oldinda bo'lguncha zanjir bo'lib davom etadi
     if (mounted && added > 0) _preloadAhead();
   }
 
-  /// Ko'rilayotgan reel'dan keyingi 30 tasi diskka oldindan yuklanadi; ro'yxatda 30 ta qolmasa — yana olinadi
-  static const _ahead = 30;
+  /// Ko'rilayotgan reel'dan keyingi 3 tasi diskka oldindan yuklanadi (aylantirganda darhol ochiladi);
+  /// ro'yxatda 10 ta qolmasa — yana olinadi (faqat ma'lumot, video emas)
+  static const _ahead = 3;
+  static const _aheadList = 10;
   void _preloadAhead() {
     if (_reels.isEmpty) return;
     final next = _reels.skip(_index + 1).take(_ahead).toList();
@@ -180,7 +182,7 @@ class ReelsScreenState extends State<ReelsScreen> {
       for (final p in next.take(8))
         if (p.media.isNotEmpty && p.media.first.thumb.isNotEmpty) p.media.first.thumb,
     ]);
-    if (_reels.length - 1 - _index < _ahead) _loadMore();
+    if (_reels.length - 1 - _index < _aheadList) _loadMore();
   }
 
   void _next() {
