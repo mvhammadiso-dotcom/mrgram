@@ -60,6 +60,12 @@ async function drain() {
   }
 }
 
+/** Asosiy server boshqa joyga ko'chdi: yozish butunlay to'xtatiladi (qayta davom etmaydi) */
+function freeze() {
+  if (!drainedAt) drainedAt = Date.now();
+  clearTimeout(resumeTimer);
+}
+
 /** Express: topshirilgandan keyin yozuvchi so'rovlarga 503 */
 function guard(req, res, next) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
@@ -124,4 +130,4 @@ function _reset() {
   clearTimeout(resumeTimer);
 }
 
-module.exports = { INSTANCE, readOnly, setHooks, drain, guard, route, takeOver, keyOk, secret, _reset };
+module.exports = { INSTANCE, readOnly, setHooks, drain, freeze, guard, route, takeOver, keyOk, secret, _reset };

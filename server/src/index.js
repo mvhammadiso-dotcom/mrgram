@@ -4,6 +4,7 @@ const http = require('node:http');
 const path = require('node:path');
 const fs = require('node:fs');
 const express = require('express');
+const compression = require('compression');
 const { WebSocketServer } = require('ws');
 const { MEDIA_DIR, q } = require('./db');
 const { mediaFallback } = require('./storage');
@@ -22,6 +23,10 @@ app.use((req, res, next) => {
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
+
+// Matn javoblari (web ilova fayllari, JSON) siqilib yuboriladi — trafik 3-5 barobar kam.
+// Video, rasm va APK allaqachon siqilgan — ularga tegilmaydi (Range so'rovlari ham buzilmaydi).
+app.use(compression({ filter: (req, res) => !req.path.startsWith('/media') && req.path !== '/api/app/download' && compression.filter(req, res) }));
 
 app.get('/health', (_req, res) => res.json({ ok: true, name: 'mrgram', instance: handover.INSTANCE }));
 // hujjatlar brauzerda ochilmaydi (faqat yuklab olinadi) — boshqa sahifa sifatida ishlatib bo'lmasin

@@ -143,6 +143,14 @@ class Storage {
     return true;
   }
 
+  /** Fayl haqida (HEAD): { size, modified } yoki yo'q bo'lsa null */
+  async head(key) {
+    const res = await this._request('HEAD', key);
+    if (res.status === 404) return null;
+    if (!res.ok) throw new Error(`S3 HEAD ${key}: ${res.status}`);
+    return { size: Number(res.headers.get('content-length')) || 0, modified: Date.parse(res.headers.get('last-modified') || '') || 0 };
+  }
+
   /** Faylni o'chirish (yo'q bo'lsa ham xato emas) */
   async del(key) {
     const res = await this._request('DELETE', key);
@@ -159,15 +167,35 @@ class Storage {
 }
 
 const storage = new Storage(config());
-const DB_KEY = 'db/mrgram.db';
+// Baza zaxirasi siqilgan holda saqlanadi (gzip: 3-5 barobar kichik — Render trafigi kamayadi).
+// Eski versiyalar yozgan siqilmagan nusxa (DB_KEY_OLD) tiklashda hamon o'qiladi.
+const DB_KEY = 'db/mrgram.db.gz';
+const DB_KEY_OLD = 'db/mrgram.db';
+// Siqilgan zaxiraga o'tilgach eski kalit o'rniga shu kichik belgi yoziladi: eski kodli server
+// (masalan, to'xtab qolgan nusxa qayta yoqilsa) eski bazani tiklab, ma'lumotni ikkiga bo'lib yubormasin.
+const TOMBSTONE = Buffer.from("mrgram: baza zaxirasi db/mrgram.db.gz ga ko'chdi\n");
+const SQLITE_MAGIC = Buffer.from('SQLite format 3\0');
+const zlib = require('node:zlib');
+const { promisify } = require('node:util');
+const gzip = promisify(zlib.gzip);
 
-/** Server ishga tushishidan oldin: mahalliy baza yo'q bo'lsa — zaxiradan tiklash */
+/** Server ishga tushishidan oldin: mahalliy baza yo'q bo'lsa — zaxiradan tiklash (eng yangi nusxa) */
 async function restoreDb(dbFile, s = storage) {
   if (!s.enabled) return 'disabled';
   if ((await s.ensureBucket()) === 'created') console.log(`zaxira: "${s.cfg.bucket}" bucket yaratildi`);
   if (fs.existsSync(dbFile) && fs.statSync(dbFile).size > 0) return 'local';
-  const buf = await s.get(DB_KEY);
+  const [gz, old] = await Promise.all([s.head(DB_KEY), s.head(DB_KEY_OLD)]);
+  // eski kalitdagi belgi (yoki bo'sh fayl) baza emas; teng vaqtda siqilgani afzal
+  const oldOk = old && old.size >= 4096;
+  let buf = null;
+  if (gz && (!oldOk || gz.modified >= old.modified)) {
+    const raw = await s.get(DB_KEY);
+    if (raw) buf = zlib.gunzipSync(raw);
+  } else if (oldOk) {
+    buf = await s.get(DB_KEY_OLD);
+  }
   if (!buf) return 'empty';
+  if (!buf.subarray(0, 16).equals(SQLITE_MAGIC)) throw new Error('zaxiradagi fayl SQLite baza emas');
   fs.mkdirSync(path.dirname(dbFile), { recursive: true });
   for (const ext of ['-wal', '-shm']) fs.rmSync(dbFile + ext, { force: true });
   fs.writeFileSync(dbFile, buf);
@@ -175,15 +203,18 @@ async function restoreDb(dbFile, s = storage) {
 }
 
 /**
- * Bazani davriy zaxiralash: o'zgarish bo'lsa — VACUUM INTO bilan izchil nusxa olib yuklash.
- * Har kuni bitta kunlik nusxa ham qoladi (db/daily/YYYY-MM-DD.db).
+ * Bazani davriy zaxiralash: o'zgarish bo'lsa — VACUUM INTO bilan izchil nusxa olib, siqib yuklash.
+ * Har kuni bitta kunlik nusxa ham qoladi (db/daily/YYYY-MM-DD.db.gz).
+ * Sukut bo'yicha 10 daqiqada bir marta (har yuklash serverdan chiquvchi trafik); server to'xtaganda
+ * va deploy paytida oxirgi holat baribir majburan saqlanadi. Doimiy diskli serverda BACKUP_INTERVAL_SEC=3600.
  */
-function startDbBackup(db, { intervalSec = Number(process.env.BACKUP_INTERVAL_SEC) || 60, s = storage, tmpDir = require('node:os').tmpdir() } = {}) {
+function startDbBackup(db, { intervalSec = Number(process.env.BACKUP_INTERVAL_SEC) || 600, s = storage, tmpDir = require('node:os').tmpdir() } = {}) {
   if (!s.enabled) return { flush: async () => {}, handoff: async () => false, resume: () => {}, stop: () => {} };
   const changes = db.prepare('SELECT total_changes() AS n');
   let last = -1;
   let lastDay = '';
   let running = null;
+  let tombstoned = false;
 
   const backup = async (force = false) => {
     const n = changes.get().n;
@@ -192,10 +223,14 @@ function startDbBackup(db, { intervalSec = Number(process.env.BACKUP_INTERVAL_SE
     const snap = path.join(tmpDir, `mrgram-snap-${process.pid}.db`);
     fs.rmSync(snap, { force: true });
     db.exec(`VACUUM INTO '${snap.replace(/'/g, "''")}'`);
-    const buf = fs.readFileSync(snap);
+    const buf = await gzip(fs.readFileSync(snap), { level: 6 });
     fs.rmSync(snap, { force: true });
     await s.put(DB_KEY, buf);
-    if (day !== lastDay) await s.put(`db/daily/${day}.db`, buf);
+    if (!tombstoned) {
+      await s.put(DB_KEY_OLD, TOMBSTONE);
+      tombstoned = true;
+    }
+    if (day !== lastDay) await s.put(`db/daily/${day}.db.gz`, buf);
     last = n;
     lastDay = day;
     return true;
@@ -289,4 +324,4 @@ function mediaFallback(mediaDir, s = storage) {
   };
 }
 
-module.exports = { signV4, config, Storage, storage, restoreDb, startDbBackup, uploadMedia, mediaFallback, DB_KEY };
+module.exports = { signV4, config, Storage, storage, restoreDb, startDbBackup, uploadMedia, mediaFallback, DB_KEY, DB_KEY_OLD };

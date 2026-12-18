@@ -3,6 +3,11 @@ name: health
 
 on:
   workflow_dispatch:
+    inputs:
+      url:
+        description: "Server manzili (bo'sh bo'lsa — Variables -> API_URL yoki mrgram.onrender.com)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -13,8 +18,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Server javobi
+        env:
+          IN_URL: ${{ inputs.url }}
+          VAR_URL: ${{ vars.API_URL }}
         run: |
-          URL=https://mrgram.onrender.com
+          URL="${IN_URL:-${VAR_URL:-https://mrgram.onrender.com}}"
+          URL="${URL%/}"
+          echo "server: $URL"
           for i in 1 2 3 4 5 6; do
             echo "--- urinish $i ($(date -u +%H:%M:%S))"
             curl -sS -o /tmp/h -w 'health: HTTP %{http_code}, %{time_total}s\n' --max-time 90 "$URL/health" || echo "health: ulanib bo'lmadi"

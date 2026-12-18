@@ -67,17 +67,26 @@ r.get('/download', async (req, res, next) => {
     if (!d) return fail(404, 'not_found');
     const gh = await fetch(`https://api.github.com/repos/${repo()}/releases/assets/${d.assetId}`, {
       headers: ghHeaders({ accept: 'application/octet-stream' }),
-      redirect: 'follow',
+      redirect: 'manual',
     });
-    if (!gh.ok || !gh.body) return fail(502, 'download_failed');
+    // GitHub bir necha daqiqa amal qiladigan imzoli havola beradi: APK'ni foydalanuvchi to'g'ridan-to'g'ri
+    // GitHub'dan yuklaydi, server trafigi sarflanmaydi (havolada kalit yo'q, faqat shu fayl uchun).
+    const loc = gh.headers.get('location');
+    if (gh.status >= 300 && gh.status < 400 && loc && /^https:\/\//.test(loc) && process.env.APK_PROXY !== '1') {
+      res.set('cache-control', 'no-store');
+      return res.redirect(302, loc);
+    }
+    // APK_PROXY=1 bo'lsa yoki havola kelmasa — server orqali uzatiladi
+    const body = loc ? await fetch(loc) : gh;
+    if (!body.ok || !body.body) return fail(502, 'download_failed');
     res.set({
       'content-type': 'application/vnd.android.package-archive',
       'content-disposition': `attachment; filename="mrgram-${d.build}.apk"`,
       'cache-control': 'no-store',
     });
-    const len = gh.headers.get('content-length');
+    const len = body.headers.get('content-length');
     if (len) res.set('content-length', len);
-    Readable.fromWeb(gh.body).on('error', next).pipe(res);
+    Readable.fromWeb(body.body).on('error', next).pipe(res);
   } catch (e) {
     if (res.headersSent) return next(e);
     console.error('APK yuklab berish:', e.message);
