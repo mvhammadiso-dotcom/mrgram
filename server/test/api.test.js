@@ -1276,6 +1276,31 @@ test("web versiya belgisi: main.dart.js o'zgarsa belgi ham o'zgaradi", async () 
   assert.equal(typeof r.v, 'string');
 });
 
+test("sayt alohida hostingda (WEB_URL): sahifalar o'sha yerga yo'naltiriladi, API va media — yo'q", async () => {
+  process.env.WEB_URL = 'https://mrgram.pages.dev/';
+  try {
+    const page = await fetch(`${base}/@ali?x=1`, { redirect: 'manual' });
+    assert.equal(page.status, 302);
+    assert.equal(page.headers.get('location'), 'https://mrgram.pages.dev/@ali?x=1');
+    const root = await fetch(`${base}/`, { redirect: 'manual' });
+    assert.equal(root.headers.get('location'), 'https://mrgram.pages.dev/');
+    assert.equal((await fetch(`${base}/api/app/web`, { redirect: 'manual' })).status, 200);
+    assert.equal((await fetch(`${base}/health`, { redirect: 'manual' })).status, 200);
+    assert.notEqual((await fetch(`${base}/media/yoq.jpg`, { redirect: 'manual' })).status, 302);
+    // boshqa manzildagi sayt API'ga murojaat qila oladi (CORS: ilovaning o'z sarlavhasi ham ruxsat etilgan)
+    const pre = await fetch(`${base}/api/auth/me`, { method: 'OPTIONS', headers: { origin: 'https://mrgram.pages.dev', 'access-control-request-method': 'GET', 'access-control-request-headers': 'authorization,x-mrgram-device' } });
+    assert.equal(pre.status, 204);
+    assert.match(pre.headers.get('access-control-allow-headers'), /X-Mrgram-Device/i);
+    assert.equal(pre.headers.get('access-control-max-age'), '7200');
+    // noto'g'ri qiymat — e'tiborsiz (sayt serverning o'zidan beriladi)
+    process.env.WEB_URL = 'javascript:alert(1)';
+    assert.notEqual((await fetch(`${base}/`, { redirect: 'manual' })).status, 302);
+  } finally {
+    delete process.env.WEB_URL;
+  }
+  assert.notEqual((await fetch(`${base}/`, { redirect: 'manual' })).status, 302);
+});
+
 test("lenta: yangilaganda ko'rilmagan tavsiya videolar; reels 'yangi' rejimi", async () => {
   const reg = async (u) => (await api('POST', '/api/auth/register', null, { username: u, password: 'secret12', email: `${u}@fd.uz`, phone: ph() }));
   const fa = await reg('feedviewer');

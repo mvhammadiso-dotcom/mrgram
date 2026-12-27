@@ -18,8 +18,11 @@ app.set('trust proxy', true);
 
 app.use((req, res, next) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+  // X-Mrgram-Device — qurilma nomi (kirilgan qurilmalar ro'yxati uchun). Sayt boshqa manzilda (Cloudflare Pages)
+  // turganda brauzer avval OPTIONS so'raydi: javob 2 soat eslab qolinadi — har so'rovga qo'shimcha kutish bo'lmaydi.
+  res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Mrgram-Device');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Max-Age', '7200');
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
@@ -65,6 +68,24 @@ app.use('/api/support', json, require('./routes/support'));
 app.use('/api/notes', json, require('./routes/notes'));
 app.use('/api/app', require('./routes/app'));
 app.use('/api', (req, res, next) => (req.path === '/media' ? next() : json(req, res, next)), require('./routes/misc'));
+
+// Sayt alohida joylangan bo'lsa (WEB_URL, masalan Cloudflare Pages: bepul, cheksiz trafik, CDN) — sahifa
+// so'rovlari o'sha yerga yo'naltiriladi: serverdan web fayllari (birinchi ochilishda ~4 MB) ketmaydi.
+// Eski havolalar (https://mrgram.onrender.com/@nom) ham ishlayveradi.
+const webUrl = () => {
+  try {
+    const u = new URL(process.env.WEB_URL || '');
+    return /^https?:$/.test(u.protocol) ? u.origin : '';
+  } catch {
+    return '';
+  }
+};
+app.get(/^\/(?!api|media|ws|health).*/, (req, res, next) => {
+  const w = webUrl();
+  if (!w) return next();
+  res.set('cache-control', 'no-store');
+  res.redirect(302, w + req.originalUrl);
+});
 
 // Flutter web versiyasi (agar yig'ilgan bo'lsa) — brauzerda ham ishlaydi
 const WEB_DIR = process.env.WEB_DIR || path.join(__dirname, '..', 'web');

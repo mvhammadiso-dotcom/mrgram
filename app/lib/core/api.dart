@@ -6,15 +6,19 @@ import 'package:flutter/foundation.dart' show compute, kIsWeb, defaultTargetPlat
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Server manzili. Web versiyada — sayt joylashgan serverning o'zi.
+/// Server manzili. Web versiyada — sayt joylashgan serverning o'zi; sayt alohida statik hostingda
+/// (Cloudflare Pages: bepul, cheksiz trafik, CDN) ochilgan bo'lsa — asosiy server.
 /// Android uchun: build paytida --dart-define=API_URL=... berilsa o'sha, aks holda asosiy server.
-const String kProductionApiUrl = 'https://mrgram.onrender.com';
+const String kProductionApiUrl = String.fromEnvironment('PROD_API_URL', defaultValue: 'https://mrgram.onrender.com');
 const String _envApiUrl = String.fromEnvironment('API_URL');
 String get kDefaultApiUrl {
-  if (kIsWeb) return Uri.base.origin;
+  if (kIsWeb) return isStaticWebHost(Uri.base.host) ? kProductionApiUrl : Uri.base.origin;
   if (_envApiUrl.isNotEmpty) return _envApiUrl;
   return kProductionApiUrl;
 }
+
+/// Sayt fayllarigina turadigan hosting (API u yerda yo'q)
+bool isStaticWebHost(String host) => host == 'pages.dev' || host.endsWith('.pages.dev');
 
 class ApiException implements Exception {
   ApiException(this.status, this.code, [this.detail]);

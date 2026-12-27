@@ -16,7 +16,7 @@ function start({ target, s, env = process.env, port = Number(env.PORT) || 3000, 
     }
     const cors = {
       'access-control-allow-origin': '*',
-      'access-control-allow-headers': 'Authorization, Content-Type',
+      'access-control-allow-headers': 'Authorization, Content-Type, X-Mrgram-Device',
       'access-control-allow-methods': 'GET, POST, PATCH, PUT, DELETE, OPTIONS',
     };
     if (req.method === 'OPTIONS') {
