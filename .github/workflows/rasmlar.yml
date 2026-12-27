@@ -36,7 +36,7 @@ jobs:
         with: { flutter-version: '3.50.3', channel: stable, cache: true }
 
       # Haqiqiy server va hisoblarga tegmaslik uchun: shu mashinadagi namuna serverga ulanadigan APK
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: apk
         with:
           path: ilova.apk
@@ -52,6 +52,11 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk ../ilova.apk
         env:
           GH_TOKEN: ${{ github.token }}
+      - uses: actions/cache/save@v4
+        if: steps.apk.outputs.cache-hit != 'true'
+        with:
+          path: ilova.apk
+          key: ${{ steps.apk.outputs.cache-primary-key }}
 
       - name: Emulator (Android 17)
         run: |

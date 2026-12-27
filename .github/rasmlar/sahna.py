@@ -102,5 +102,8 @@ shot('04-suhbat')
 back(3)
 at(288 / 412, 850 / 892, 5)
 shot('05-profil')
-at(370 / 412, 850 / 892, 5)
-shot('06-qidiruv')
+try:
+    at(370 / 412, 850 / 892, 5)
+    shot('06-qidiruv')
+except (Exception, SystemExit) as e:  # emulator oxirida o'chib qolsa, olingan rasmlar baribir saqlanadi
+    print('oxirgi rasm olinmadi:', str(e)[:200])
