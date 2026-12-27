@@ -82,7 +82,7 @@ dm(2, [(2, T('Yangi dizayn tayyor')), (2, T('Ertaga ko‘rsataman'))])
 dm(1, [(1, T('Salom! Dam olish kuni toqqa chiqamizmi?')), (0, T('Zo‘r fikr! Qayerga?')), (1, T('Chimyonga. Soat 8 da yo‘lga chiqamiz')),
        (0, T('Kelishdik')), (1, dict(kind='post', postId=ids[0])), (1, T('Mana bu yerga boramiz'))])
 
-begin('uz.mrgram.mrgram', 'ilova.apk')
+PKG = begin('uz.mrgram.mrgram', 'ilova.apk')
 start(wait=8)
 sh('am', 'force-stop', PKG)
 # namuna hisob bilan kirilgan holat
