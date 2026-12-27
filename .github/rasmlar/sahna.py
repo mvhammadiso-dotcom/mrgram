@@ -86,15 +86,10 @@ begin('uz.mrgram.mrgram', 'ilova.apk')
 start(wait=8)
 sh('am', 'force-stop', PKG)
 # namuna hisob bilan kirilgan holat
-own = sh('stat', '-c', '%U', f'/data/data/{PKG}').split()[0]
 xml = ("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
        f'<string name="flutter.token">{us[0][0]}</string>\n<string name="flutter.lang">uz</string>\n<boolean name="flutter.verify_prompt_off_{us[0][2]}" value="true" />\n</map>\n')
 open('/tmp/p.xml', 'w').write(xml)
-F = f'/data/data/{PKG}/shared_prefs/FlutterSharedPreferences.xml'
-sh('mkdir', '-p', os.path.dirname(F))
-adb('push', '/tmp/p.xml', F, check=True)
-sh('chown', '-R', f'{own}:{own}', os.path.dirname(F))
-sh('restorecon', '-R', f'/data/data/{PKG}')
+put('/tmp/p.xml', f'/data/data/{PKG}/shared_prefs/FlutterSharedPreferences.xml')
 start(wait=15)
 shot('01-yangilandi')
 tap('Davom etiş', tries=3, wait=4)

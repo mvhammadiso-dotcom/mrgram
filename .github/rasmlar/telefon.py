@@ -39,7 +39,7 @@ def nodes():
 def find(*texts):
     """Matni (yoki tavsifi) shu so'zlardan biriga teng, bo'lmasa shundan boshlangan element markazi."""
     ns = [(n, [n.get('text') or '', n.get('content-desc') or '']) for n in nodes()]
-    for test in (lambda v, t: v == t, lambda v, t: v.startswith(t)):
+    for test in (lambda v, t: v.lower() == t.lower(), lambda v, t: v.lower().startswith(t.lower())):
         for t in texts:
             for n, vs in ns:
                 if any(test(v, t) for v in vs):
@@ -101,11 +101,30 @@ def dark(on):
 def shot(name):
     if name != 'xato' and PKG and not sh('pidof', PKG):
         crash()
+    if "isn't responding" in sh('dumpsys', 'window', 'windows') or 'Application Not Responding' in sh('dumpsys', 'window', 'windows'):
+        tap('Wait', wait=4, tries=2)
     os.makedirs(OUT, exist_ok=True)
     png = adb('exec-out', 'screencap', '-p', binary=True)
     assert png[:4] == b'\x89PNG', png[:200]
     open(f'{OUT}/{name}.png', 'wb').write(png)
     print('rasm:', name)
+
+
+def red_dot():
+    """Ekrandagi qizil doira (kalendarda bugungi kun) markazi."""
+    import io
+    from PIL import Image
+    im = Image.open(io.BytesIO(adb('exec-out', 'screencap', '-p', binary=True))).convert('RGB').resize((W // 6, H // 6))
+    c = {}
+    for y in range(int(im.height * .17), int(im.height * .86)):
+        for x in range(im.width):
+            r, g, b = im.getpixel((x, y))
+            if r > 215 and g < 95 and b < 90:
+                c.setdefault((x // 8, y // 8), []).append((x, y))
+    if not c:
+        return None
+    p = max(c.values(), key=len)
+    return sum(a for a, _ in p) / len(p) * 6 / W, sum(b for _, b in p) / len(p) * 6 / H
 
 
 def crash():
@@ -119,6 +138,22 @@ def start(activity=None, wait=6):
     else:
         sh('monkey', '-p', PKG, '-c', 'android.intent.category.LAUNCHER', '1')
     time.sleep(wait)
+
+
+def put(local, path):
+    """Namuna faylni ilova papkasiga qo'yadi (egasi va SELinux belgisi ilovaniki bo'lib)."""
+    d = os.path.dirname(path)
+    base = '/data/data/' + PKG
+    own = sh('stat', '-c', '%u:%g', base).split()[0]
+    ctx = sh('stat', '-c', '%C', base).split()[0]
+    sh('mkdir', '-p', d)
+    adb('push', local, path, check=True)
+    for p in (d, path):
+        sh('chown', own, p)
+        sh('chcon', ctx, p)
+    # ilova fonda qayta yongan bo'lsa, eski ma'lumotni xotirada ushlab turmasin
+    sh('am', 'force-stop', PKG)
+    print(sh('ls', '-la', d), sh('md5sum', path), subprocess.run(['md5sum', local], capture_output=True, text=True).stdout)
 
 
 def status_bar():
@@ -150,6 +185,10 @@ def begin(pkg, apk, perms=()):
         sh('pm', 'grant', pkg, p)
     sh('cmd', 'locale', 'set-app-locales', pkg, '--locales', 'uz-UZ')
     sh('settings', 'put', 'global', 'heads_up_notifications_enabled', '0')
+    # sekin mashinada chiqadigan "javob bermayapti" oynalari ekranni to'smasin
+    sh('settings', 'put', 'global', 'hide_error_dialogs', '1')
+    sh('settings', 'put', 'secure', 'show_ime_with_hard_keyboard', '1')
+    sh('dumpsys', 'deviceidle', 'whitelist', '+' + pkg)
     adb('logcat', '-b', 'crash', '-c')
     dark(False)
     status_bar()
