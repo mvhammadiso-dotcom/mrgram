@@ -92,7 +92,9 @@ open('/tmp/p.xml', 'w').write(xml)
 put('/tmp/p.xml', f'/data/data/{PKG}/shared_prefs/FlutterSharedPreferences.xml')
 start(wait=15)
 shot('01-yangilandi')
-tap('Davom etiş', tries=3, wait=4)
+for _ in range(3):  # yangilanish xabari, keyin ruxsatlar oynasi
+    if not tap('Davom etiş', tries=3, wait=5):
+        break
 tap('Boşqa körsatmaslik', 'Keyinroq', 'Hozir emas', tries=2, wait=3)
 shot('02-lenta')
 at(208 / 412, 850 / 892, 5)
