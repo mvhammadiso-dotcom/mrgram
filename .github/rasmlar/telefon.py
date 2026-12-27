@@ -12,6 +12,20 @@ def adb(*a, check=False, binary=False, timeout=90):
     return r.stdout if binary else (r.stdout + r.stderr).decode(errors='replace').strip()
 
 
+def screen():
+    """Ekran surati (PNG). Sekin mashinada javob kechiksa qayta so'raydi."""
+    for i in range(5):
+        try:
+            png = adb('exec-out', 'screencap', '-p', binary=True, timeout=120)
+            if png[:4] == b'\x89PNG':
+                return png
+        except subprocess.TimeoutExpired:
+            pass
+        print('ekran surati kechikdi, qayta')
+        time.sleep(10)
+    raise SystemExit('Ekran surati olinmadi')
+
+
 def sh(*a, **k):
     return adb('shell', ' '.join(shlex.quote(str(x)) for x in a), **k)
 
@@ -27,6 +41,7 @@ def insert(uri, **vals):
 
 def nodes():
     for _ in range(4):
+        sh('rm', '-f', '/sdcard/w.xml')  # eski ekran o'qilib qolmasin
         sh('uiautomator', 'dump', '/sdcard/w.xml')
         x = adb('exec-out', 'cat', '/sdcard/w.xml', binary=True)
         try:
@@ -101,7 +116,7 @@ def dark(on):
 def small():
     import io
     from PIL import Image
-    im = Image.open(io.BytesIO(adb('exec-out', 'screencap', '-p', binary=True))).convert('L')
+    im = Image.open(io.BytesIO(screen())).convert('L')
     return list(im.crop((0, int(H * .06), W, int(H * .97))).resize((54, 110)).getdata())
 
 
@@ -118,16 +133,25 @@ def settle(limit=60):
     print('ekran tinchimadi')
 
 
+def close_anr():
+    for _ in range(6):
+        w = sh('dumpsys', 'window', 'windows')
+        if "isn't responding" not in w and 'Application Not Responding' not in w:
+            return
+        print('tizim oynasi yopildi')
+        tap('Wait', tries=1, wait=8)
+
+
 def shot(name):
     if name != 'xato':
+        close_anr()
         settle()
     if name != 'xato' and PKG and not sh('pidof', PKG):
         crash()
     if "isn't responding" in sh('dumpsys', 'window', 'windows') or 'Application Not Responding' in sh('dumpsys', 'window', 'windows'):
         tap('Wait', wait=4, tries=2)
     os.makedirs(OUT, exist_ok=True)
-    png = adb('exec-out', 'screencap', '-p', binary=True)
-    assert png[:4] == b'\x89PNG', png[:200]
+    png = screen()
     open(f'{OUT}/{name}.png', 'wb').write(png)
     print('rasm:', name)
 
@@ -136,7 +160,7 @@ def red_dot():
     """Ekrandagi qizil doira (kalendarda bugungi kun) markazi."""
     import io
     from PIL import Image
-    im = Image.open(io.BytesIO(adb('exec-out', 'screencap', '-p', binary=True))).convert('RGB').resize((W // 6, H // 6))
+    im = Image.open(io.BytesIO(screen())).convert('RGB').resize((W // 6, H // 6))
     c = {}
     for y in range(int(im.height * .17), int(im.height * .86)):
         for x in range(im.width):

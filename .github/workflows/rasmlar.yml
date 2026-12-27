@@ -36,12 +36,18 @@ jobs:
         with: { flutter-version: '3.50.3', channel: stable, cache: true }
 
       # Haqiqiy server va hisoblarga tegmaslik uchun: shu mashinadagi namuna serverga ulanadigan APK
+      - uses: actions/cache@v4
+        id: apk
+        with:
+          path: ilova.apk
+          key: rasm-apk-${{ hashFiles('app/lib/**', 'app/pubspec.*', 'app/android/**', 'app/assets/**') }}
       - name: APK
         run: |
+          pip install --quiet --break-system-packages pillow
+          (cd server && npm ci --omit=dev)
+          [ -f ilova.apk ] && exit 0
           V=$(gh release view --json name --jq .name | grep -oE '[0-9]+(\.[0-9]+)+' || true)
           [ -n "$V" ] || V=17.0.0
-          (cd server && npm ci --omit=dev)
-          pip install --quiet --break-system-packages pillow
           cd app && flutter pub get && flutter build apk --release --target-platform android-x64 --build-name="$V" --build-number=1 --dart-define=BUILD_NUMBER=1 --dart-define=APP_VERSION="$V" --dart-define=API_URL=http://10.0.2.2:8392
           cp build/app/outputs/flutter-apk/app-release.apk ../ilova.apk
         env:
