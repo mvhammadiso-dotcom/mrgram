@@ -18,6 +18,7 @@ import 'drafts_screen.dart';
 import 'follow_list_screen.dart';
 import 'permissions_screen.dart';
 import 'post_screen.dart';
+import 'report_sheet.dart';
 import 'search_people_screen.dart';
 import 'staff_screens.dart';
 import 'update_screen.dart';
@@ -200,6 +201,7 @@ class SettingsScreen extends StatelessWidget {
             ),
           ]),
           _section(context, context.t('settings'), [
+            _tile(context, Icons.bug_report_outlined, context.t('report_problem'), () => showReportSheet(context)),
             if (Updater.supported)
               _tile(
                 context,

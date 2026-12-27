@@ -28,6 +28,7 @@ import 'permissions_screen.dart';
 import 'post_screen.dart';
 import 'profile_screen.dart';
 import 'reels_screen.dart';
+import 'report_sheet.dart';
 import 'staff_screens.dart';
 import 'verify_screen.dart';
 
@@ -117,7 +118,7 @@ class HomeShellState extends State<HomeShell> {
     final s = AppScope.read(context);
     final me = s.me;
     if (me == null || me.verified || me.staff) return;
-    if (_tab != _feed || (_navKeys[_feed].currentState?.canPop() ?? false)) {
+    if (_introOpen || _tab != _feed || (_navKeys[_feed].currentState?.canPop() ?? false)) {
       // foydalanuvchi boshqa joyda — Asosiy'ga qaytganda
       _verifyTimer = Timer(const Duration(seconds: 3), _maybeVerifyPrompt);
       return;
@@ -170,7 +171,13 @@ class HomeShellState extends State<HomeShell> {
   }
 
   /// Ro'yxatdan o'tgan / shu telefonda birinchi kirgan zahoti — ilova ruxsatlari so'raladi
-  Future<void> _askOnce() => PermissionsIntroScreen.maybeShow(context);
+  bool _introOpen = false;
+  Future<void> _askOnce() async {
+    _introOpen = true;
+    await maybeShowUpdated(context);
+    _introOpen = false;
+    if (mounted) await PermissionsIntroScreen.maybeShow(context);
+  }
 
   Future<void> _onNotificationTap(String payload) async {
     if (!mounted) return;

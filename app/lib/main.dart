@@ -6,6 +6,7 @@ import 'core/background.dart';
 import 'core/notifier.dart';
 import 'core/realtime.dart';
 import 'core/updater.dart';
+import 'screens/report_sheet.dart';
 import 'core/volume_keys.dart';
 import 'screens/admin_screens.dart';
 import 'screens/auth_screen.dart';
@@ -24,6 +25,7 @@ Future<void> main() async {
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   // haqiqiy liquid glass (Android/iOS, Impeller) — bir necha millisekund
   await LiquidGlassShader.init();
+  await loadAndroidSdk();
   final state = AppState()..init();
   VolumeKeys.init(onUp: () => globalMuted.value = false);
   runApp(AppScope(state: state, child: const MrgramApp()));
@@ -31,6 +33,7 @@ Future<void> main() async {
   WidgetsBinding.instance.addPostFrameCallback((_) async {
     await Notifier.instance.init();
     Updater.instance.start();
+    await markFreshInstall();
     Background.register();
   });
 }

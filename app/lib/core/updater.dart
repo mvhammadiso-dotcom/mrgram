@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:http/http.dart' as http;
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
@@ -18,7 +19,22 @@ const int kBuildNumber = int.fromEnvironment('BUILD_NUMBER');
 const String kAppVersion = String.fromEnvironment('APP_VERSION');
 
 /// Ekranda ko'rsatiladigan joriy versiya
-String get appVersionLabel => kAppVersion.isNotEmpty ? kAppVersion : (kBuildNumber == 0 ? 'dev' : '$kBuildNumber');
+String get appVersionLabel => kAppVersion.isNotEmpty ? shownVersion(kAppVersion, kBuildNumber) : (kBuildNumber == 0 ? 'dev' : '$kBuildNumber');
+
+/// Telefondagi Android (API) raqami; noma'lum bo'lsa — 0
+int androidSdk = 0;
+
+Future<void> loadAndroidSdk() async {
+  if (!Updater.supported) return;
+  try {
+    final r = await const MethodChannel('mrgram/system').invokeMapMethod<String, dynamic>('info');
+    androidSdk = (r?['sdk'] as int?) ?? 0;
+  } catch (_) {}
+}
+
+/// Ko'rinadigan versiya: Android 17 da haqiqiysi (17.0.0), undan pastida "16.9.9 (yig'ish raqami)".
+/// Telefon Android 17 ga o'tishi bilan o'zi almashadi. Solishtirishda ishlatilmaydi.
+String shownVersion(String v, int build) => androidSdk > 0 && androidSdk < 37 ? '16.9.9 ($build)' : v;
 
 class UpdateInfo {
   UpdateInfo({required this.build, required this.version, required this.name, required this.notes, required this.size, required this.url});
@@ -68,7 +84,7 @@ class Updater {
       if (kBuildNumber == 0 || build <= kBuildNumber) return null;
       return UpdateInfo(
         build: build,
-        version: '${r['version'] ?? build}',
+        version: shownVersion('${r['version'] ?? build}', build),
         name: '${r['name'] ?? 'mrgram $build'}',
         notes: '${r['notes'] ?? ''}',
         size: (r['size'] as num?)?.toInt() ?? 0,
