@@ -11,6 +11,7 @@ import 'story_seen.dart';
 import 'notifier.dart';
 import 'push.dart';
 import 'realtime.dart';
+import 'tezlik.dart';
 import 'updater.dart';
 
 /// Qurilmada saqlangan akkaunt (bir nechta akkaunt orasida almashish uchun)
@@ -66,6 +67,7 @@ class AppState extends ChangeNotifier {
       lang = p.getString('lang') ?? _systemLang();
       themeIdx = p.getInt('theme');
       liquidGlassOn.value = p.getBool('liquid_glass') ?? true;
+      Tezlik.start(p);
     } catch (_) {
       lang = _systemLang();
     }
