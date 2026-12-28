@@ -16,6 +16,7 @@ import '../core/permissions.dart';
 import '../ui/common.dart';
 import '../ui/gallery.dart';
 import '../ui/glass.dart';
+import '../ui/kalit.dart';
 import '../ui/picked_video.dart';
 import 'drafts_screen.dart';
 import 'photo_editor.dart';
@@ -946,13 +947,13 @@ class _PostDetailsScreenState extends State<PostDetailsScreen> {
                     if (r != null) setState(() => _collabs = r.take(5).toList());
                   },
                 ),
-                SwitchListTile(
+                KalitTile(
                   secondary: Icon(Icons.favorite_border_rounded, color: context.fg),
                   title: Text(context.t('hide_likes'), style: TextStyle(color: context.fg)),
                   value: _hideLikes,
                   onChanged: (v) => setState(() => _hideLikes = v),
                 ),
-                SwitchListTile(
+                KalitTile(
                   secondary: Icon(Icons.comments_disabled_outlined, color: context.fg),
                   title: Text(context.t('turn_off_comments'), style: TextStyle(color: context.fg)),
                   value: _commentsOff,

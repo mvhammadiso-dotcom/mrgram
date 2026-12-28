@@ -350,6 +350,8 @@ const Map<String, List<String>> _t = {
   'settings': ['Sozlamalar', 'Настройки', 'Settings'],
   'language': ['Til', 'Язык', 'Language'],
   'theme': ['Mavzu', 'Тема', 'Theme'],
+  'dark_mode': ['Tungi rejim', 'Тёмная тема', 'Dark mode'],
+  'theme_match': ['Telefon mavzusiga moslaş', 'Как в телефоне', 'Match phone theme'],
   'theme_system': ['Tizim', 'Системная', 'System'],
   'theme_light': ['Yoruğ', 'Светлая', 'Light'],
   'theme_dark': ['Qoronği', 'Тёмная', 'Dark'],

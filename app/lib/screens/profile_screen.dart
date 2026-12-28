@@ -8,6 +8,7 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
+import '../ui/kalit.dart';
 import '../ui/notes.dart';
 import 'accounts_sheet.dart';
 import 'chat_screen.dart';
@@ -910,12 +911,12 @@ class _MuteSheetState extends State<_MuteSheet> {
                 style: TextStyle(fontSize: 13, color: context.fgMuted, height: 1.3),
               ),
             ),
-            SwitchListTile(
+            KalitTile(
               title: Text(context.t('mute_posts'), style: TextStyle(color: context.fg)),
               value: u.mutedPosts,
               onChanged: (v) => _set(posts: v),
             ),
-            SwitchListTile(
+            KalitTile(
               title: Text(context.t('stories'), style: TextStyle(color: context.fg)),
               value: u.mutedStories,
               onChanged: (v) => _set(stories: v),

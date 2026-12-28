@@ -8,6 +8,7 @@ import '../core/models.dart';
 import '../core/shake.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
+import '../ui/kalit.dart';
 import '../ui/liquid_glass.dart';
 import '../core/updater.dart';
 import 'accounts_sheet.dart';
@@ -221,20 +222,19 @@ class SettingsScreen extends StatelessWidget {
             ),
             _tile(
               context,
+              Icons.dark_mode_outlined,
+              context.t('dark_mode'),
+              () => s.setTheme(context.isDark ? ThemeMode.light : ThemeMode.dark),
+              trailing: ShishaKalit(value: context.isDark, night: true, onChanged: (v) => s.setTheme(v ? ThemeMode.dark : ThemeMode.light)),
+            ),
+            _tile(
+              context,
               Icons.contrast_rounded,
-              context.t('theme'),
-              () => showActions(context, [
-                SheetAction(context.t('theme_system'), Icons.brightness_auto_rounded, () => s.setTheme(ThemeMode.system)),
-                SheetAction(context.t('theme_light'), Icons.light_mode_rounded, () => s.setTheme(ThemeMode.light)),
-                SheetAction(context.t('theme_dark'), Icons.dark_mode_rounded, () => s.setTheme(ThemeMode.dark)),
-              ]),
-              trailing: Text(
-                context.t(switch (s.themeMode) {
-                  ThemeMode.light => 'theme_light',
-                  ThemeMode.dark => 'theme_dark',
-                  _ => 'theme_system',
-                }),
-                style: TextStyle(color: context.fgMuted),
+              context.t('theme_match'),
+              () => s.setTheme(s.themeMode != ThemeMode.system ? ThemeMode.system : (context.isDark ? ThemeMode.dark : ThemeMode.light)),
+              trailing: ShishaKalit(
+                value: s.themeMode == ThemeMode.system,
+                onChanged: (v) => s.setTheme(v ? ThemeMode.system : (context.isDark ? ThemeMode.dark : ThemeMode.light)),
               ),
             ),
             // haqiqiy suyuq shisha: chiroyli, lekin har kadrda orqa fonni qayta chizadi (sekinroq)
@@ -245,7 +245,7 @@ class SettingsScreen extends StatelessWidget {
                 context.t('liquid_glass'),
                 () => s.setLiquidGlass(!s.liquidGlass),
                 subtitle: context.t('liquid_glass_hint'),
-                trailing: Switch(value: s.liquidGlass, onChanged: s.setLiquidGlass),
+                trailing: ShishaKalit(value: s.liquidGlass, onChanged: s.setLiquidGlass),
               ),
           ]),
           _section(context, context.t('account'), [

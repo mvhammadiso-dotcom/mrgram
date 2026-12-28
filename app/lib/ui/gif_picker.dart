@@ -10,6 +10,7 @@ import '../core/api.dart';
 import '../core/i18n.dart';
 import '../core/models.dart';
 import 'common.dart';
+import 'kalit.dart';
 import 'glass.dart';
 
 /// mrgram'ning o'z GIF kutubxonasi: tashqi xizmat (Giphy/Tenor) kerak emas, hamma joyda ishlaydi.
@@ -453,7 +454,7 @@ class _AddSheetState extends State<_AddSheet> {
                     ],
                   ),
                 ),
-                Switch(value: _public, onChanged: (v) => setState(() => _public = v)),
+                ShishaKalit(value: _public, onChanged: (v) => setState(() => _public = v)),
               ],
             ),
           ),

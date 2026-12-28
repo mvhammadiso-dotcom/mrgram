@@ -7,6 +7,7 @@ import '../core/i18n.dart';
 import '../core/models.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
+import '../ui/kalit.dart';
 import '../ui/gif_picker.dart';
 import 'staff_screens.dart';
 
@@ -795,19 +796,19 @@ class _AdminEditUserState extends State<_AdminEditUser> {
                   onChanged: (v) => setState(() => _lang = v ?? _lang),
                 ),
               ),
-              SwitchListTile(
+              KalitTile(
                 secondary: Icon(Icons.lock_outline_rounded, color: context.fg),
                 title: Text(context.t('private_account'), style: TextStyle(color: context.fg)),
                 value: _private,
                 onChanged: (v) => setState(() => _private = v),
               ),
-              SwitchListTile(
+              KalitTile(
                 secondary: const Icon(Icons.verified_rounded, color: Brand.verified),
                 title: Text(context.t('verified'), style: TextStyle(color: context.fg)),
                 value: _verified,
                 onChanged: (v) => setState(() => _verified = v),
               ),
-              SwitchListTile(
+              KalitTile(
                 secondary: const Icon(Icons.block_rounded, color: Brand.like),
                 title: Text(context.t('ban'), style: const TextStyle(color: Brand.like)),
                 value: _banned,
@@ -926,9 +927,9 @@ class _AdminPostScreenState extends State<_AdminPostScreen> {
             radius: 22,
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Column(children: [
-              SwitchListTile(title: Text(context.t('turn_off_comments'), style: TextStyle(color: context.fg)), value: _commentsOff, onChanged: (v) => setState(() => _commentsOff = v)),
-              SwitchListTile(title: Text(context.t('hide_likes'), style: TextStyle(color: context.fg)), value: _likesHidden, onChanged: (v) => setState(() => _likesHidden = v)),
-              SwitchListTile(title: Text(context.t('archive_post'), style: TextStyle(color: context.fg)), value: _archived, onChanged: (v) => setState(() => _archived = v)),
+              KalitTile(title: Text(context.t('turn_off_comments'), style: TextStyle(color: context.fg)), value: _commentsOff, onChanged: (v) => setState(() => _commentsOff = v)),
+              KalitTile(title: Text(context.t('hide_likes'), style: TextStyle(color: context.fg)), value: _likesHidden, onChanged: (v) => setState(() => _likesHidden = v)),
+              KalitTile(title: Text(context.t('archive_post'), style: TextStyle(color: context.fg)), value: _archived, onChanged: (v) => setState(() => _archived = v)),
             ]),
           ),
           Padding(

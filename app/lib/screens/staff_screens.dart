@@ -11,6 +11,7 @@ import '../core/models.dart';
 import '../core/realtime.dart';
 import '../ui/common.dart';
 import '../ui/glass.dart';
+import '../ui/kalit.dart';
 import 'post_screen.dart';
 
 // Xodimlar (admin va @mrgram): tasdiqlash arizalari va shikoyatlar. Foydalanuvchi uchun: Support oynasi.
@@ -583,7 +584,7 @@ Future<bool> showSupportReply(BuildContext context, int reportId) async {
             ),
             const SizedBox(height: 12),
             GlassField(controller: c, hint: ctx.t('staff_reply_hint'), maxLines: 5, maxLength: 2000, autofocus: true),
-            SwitchListTile(
+            KalitTile(
               contentPadding: EdgeInsets.zero,
               value: resolve,
               onChanged: (v) => set(() => resolve = v),
